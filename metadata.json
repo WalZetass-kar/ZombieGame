@@ -1,0 +1,6 @@
+{
+  "name": "Project Zombied: Indonesia Survival",
+  "description": "Browser-based 3D isometric zombie survival sandbox set in post-apocalyptic Indonesia with chunk-based world streaming, crafting, farming, vehicles, PostgreSQL persistence, and real-time WebSocket co-op multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

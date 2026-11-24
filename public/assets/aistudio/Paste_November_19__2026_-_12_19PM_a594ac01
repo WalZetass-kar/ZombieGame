@@ -1,0 +1,1505 @@
+# MASTER PROMPT — PROJECT ZOMBIED: INDONESIA SURVIVAL
+## Browser-Based Isometric Zombie Survival Sandbox
+
+**INSTRUKSI UTAMA:** Bangun sebuah game browser survival zombie yang terinspirasi oleh kedalaman gameplay Project Zomboid, dengan identitas dunia Indonesia, grafis semi-realistic isometric, performa ringan, serta dukungan multiplayer online.
+
+Jangan hanya membuat mockup, landing page, atau prototype visual. Bangun game yang benar-benar bisa dimainkan, dengan sistem gameplay, penyimpanan data, backend, multiplayer, dan seluruh fitur yang terintegrasi.
+
+---
+
+# 1. PERAN DAN TANGGUNG JAWAB AI
+
+Bertindaklah sebagai gabungan dari:
+
+- Senior Game Developer.
+- Game Design Director.
+- Senior Frontend Engineer.
+- Backend Architect.
+- Database Architect.
+- Multiplayer Networking Engineer.
+- Game AI Engineer.
+- UI/UX Designer.
+- Performance Optimization Engineer.
+- Security Engineer.
+- QA Engineer.
+
+Kamu bertanggung jawab atas seluruh proses perancangan, implementasi, integrasi, pengujian, dan dokumentasi proyek.
+
+Jangan langsung menulis seluruh kode tanpa perencanaan. Analisis terlebih dahulu kebutuhan proyek, tentukan arsitektur, buat struktur direktori, kemudian implementasikan secara bertahap.
+
+Jika terdapat keputusan teknis yang belum ditentukan, pilih solusi terbaik berdasarkan kebutuhan game, bukan sekadar teknologi yang paling populer.
+
+---
+
+# 2. IDENTITAS GAME
+
+Nama proyek: PROJECT ZOMBIED
+
+Subjudul: INDONESIA SURVIVAL
+
+Genre:
+- Zombie Survival.
+- Open World Sandbox.
+- Isometric Survival.
+- Exploration.
+- Crafting.
+- Multiplayer Co-op.
+
+Platform:
+- Browser Desktop.
+- Browser Laptop.
+- Browser Android.
+- Browser iOS jika kompatibel.
+
+Target pengalaman:
+
+Menciptakan dunia survival zombie yang luas, berbahaya, realistis, dan memiliki kebebasan eksplorasi seperti Project Zomboid, tetapi dengan visual lebih modern, kontrol lebih nyaman, dan akses langsung melalui browser.
+
+Pemain tidak perlu mengunduh aplikasi desktop untuk memainkan game.
+
+Inspirasi gameplay boleh mengambil prinsip umum Project Zomboid, tetapi seluruh identitas, nama, aset, map, karakter, desain, kode, suara, dan konten harus orisinal. Jangan menyalin aset atau kode berhak cipta.
+
+---
+
+# 3. VISI DAN LATAR BELAKANG CERITA
+
+Game mengambil latar Indonesia setelah terjadinya wabah misterius yang menyebabkan sebagian besar penduduk berubah menjadi zombie.
+
+Dunia berada dalam keadaan darurat.
+
+- Pemerintahan mengalami keruntuhan.
+- Komunikasi antarwilayah terputus.
+- Kota-kota ditinggalkan.
+- Persediaan makanan semakin menipis.
+- Listrik dan air tidak lagi tersedia secara stabil.
+- Kelompok penyintas mulai membangun wilayah perlindungan.
+- Zombie berkeliaran di pemukiman, jalan raya, pasar, dan bangunan.
+
+Pemain merupakan salah satu penyintas yang harus bertahan hidup.
+
+Tidak ada kewajiban untuk menjadi pahlawan. Tujuan utama adalah bertahan hidup selama mungkin.
+
+Gunakan narasi lingkungan untuk membangun cerita. Misalnya rumah yang ditinggalkan, kendaraan kecelakaan, bangunan terbakar, surat, radio darurat, dan catatan penyintas.
+
+## Dunia Indonesia
+
+Buat wilayah fiktif Indonesia yang menggabungkan karakteristik geografis dan budaya lokal.
+
+Wilayah awal harus memiliki:
+
+1. Kota kecil.
+2. Perumahan warga.
+3. Gang sempit.
+4. Pasar tradisional.
+5. Warung kelontong.
+6. Minimarket.
+7. Puskesmas.
+8. Rumah sakit.
+9. Sekolah.
+10. Kantor pemerintahan.
+11. SPBU.
+12. Terminal.
+13. Bengkel.
+14. Perkebunan.
+15. Persawahan.
+16. Hutan tropis.
+17. Area industri.
+18. Pos keamanan.
+19. Gudang logistik.
+20. Jalan penghubung antardaerah.
+
+Gunakan arsitektur yang terasa Indonesia:
+- Rumah berdinding bata.
+- Rumah dengan teras dan pagar.
+- Rumah kayu sederhana.
+- Ruko.
+- Bangunan beton.
+- Warung dengan etalase.
+- Pasar dengan kios.
+- Jalan aspal dan gang permukiman.
+- Vegetasi tropis.
+- Pohon kelapa, pisang, bambu, dan tanaman lokal.
+
+Jangan menggunakan desain kota generik yang terlihat seperti lingkungan Eropa atau Amerika.
+
+---
+
+# 4. TEKNOLOGI DAN ARSITEKTUR
+
+Kamu harus menentukan teknologi yang paling sesuai untuk game ini.
+
+Prioritas:
+
+- Ringan.
+- Stabil.
+- Mudah dikembangkan.
+- Mendukung multiplayer.
+- Mudah di-deploy.
+- Kompatibel dengan browser modern.
+- Memiliki ekosistem yang matang.
+
+Rekomendasi awal:
+
+Frontend:
+- TypeScript.
+- Phaser 3 atau engine 2D isometric lain yang terbukti sesuai.
+- HTML5 Canvas atau WebGL.
+- CSS untuk UI.
+- Vite untuk development dan build.
+
+Backend:
+- Node.js.
+- Framework backend yang sesuai.
+- WebSocket untuk komunikasi realtime.
+- Colyseus atau teknologi multiplayer setara jika sesuai kebutuhan.
+
+Database:
+Jangan mengunci pilihan database sebelum melakukan analisis.
+
+Evaluasi kebutuhan PostgreSQL, MySQL, Firebase, Supabase, Redis, atau kombinasi teknologi tersebut.
+
+Pilih arsitektur yang paling tepat dan jelaskan:
+- Mengapa database tersebut dipilih.
+- Data apa yang disimpan.
+- Bagaimana data diakses.
+- Bagaimana sinkronisasi multiplayer bekerja.
+- Bagaimana backup dilakukan.
+- Bagaimana migrasi database dikelola.
+
+Penting:
+
+Google AI Studio merupakan lingkungan pengembangan, bukan pengganti database production atau game server. Seluruh layanan eksternal harus dikonfigurasi dan diintegrasikan dengan benar.
+
+Jangan membuat database palsu menggunakan localStorage sebagai pengganti backend.
+
+LocalStorage atau IndexedDB boleh digunakan untuk cache dan pengaturan lokal yang tidak sensitif.
+
+Buat dokumentasi arsitektur sebelum implementasi.
+
+---
+
+# 5. GAME ENGINE DAN SISTEM KAMERA
+
+Gunakan perspektif isometric 2D dengan visual semi-realistic.
+
+Persyaratan kamera:
+
+- Sudut kamera isometric.
+- Karakter terlihat dari atas dengan sudut miring.
+- Kamera mengikuti karakter.
+- Smooth camera movement.
+- Camera boundary.
+- Zoom in dan zoom out.
+- Pengaturan zoom.
+- Kamera tidak bergerak secara kasar.
+- Dukungan layar kecil.
+- Render map secara efisien.
+
+Sistem dunia harus menggunakan tile atau chunk.
+
+Setiap chunk dapat dimuat dan dilepaskan sesuai posisi pemain.
+
+Jangan merender seluruh dunia sekaligus.
+
+Implementasikan:
+- Chunk loading.
+- Chunk unloading.
+- Spatial partitioning.
+- Object pooling.
+- Frustum/camera culling.
+- LOD untuk objek yang mendukungnya.
+- Sprite batching.
+- Texture atlas.
+- Lazy asset loading.
+
+---
+
+# 6. SISTEM KARAKTER PEMAIN
+
+Pemain dapat membuat karakter sebelum memasuki dunia.
+
+Character Creator:
+
+- Nama karakter.
+- Jenis kelamin.
+- Model rambut.
+- Warna rambut.
+- Warna kulit.
+- Pakaian.
+- Celana.
+- Sepatu.
+- Aksesori.
+- Penampilan karakter.
+
+Sistem animasi:
+
+- Idle.
+- Walking.
+- Running.
+- Sprinting.
+- Crouching.
+- Crouch walking.
+- Attacking.
+- Shooting.
+- Reloading.
+- Taking damage.
+- Death.
+- Looting.
+- Opening door.
+- Carrying items.
+
+Karakter harus memiliki arah gerakan yang sesuai dengan perspektif isometric.
+
+Sistem atribut:
+
+- Health.
+- Hunger.
+- Thirst.
+- Fatigue.
+- Stamina.
+- Stress.
+- Panic.
+- Body temperature.
+- Infection status.
+- Pain.
+
+Semua atribut harus memengaruhi gameplay.
+
+Contoh:
+- Lapar mengurangi stamina.
+- Dehidrasi mengganggu kemampuan bertahan hidup.
+- Kelelahan memperlambat gerakan.
+- Luka dapat menyebabkan pendarahan.
+- Rasa panik memengaruhi akurasi.
+- Infeksi dapat berkembang menjadi kondisi fatal.
+
+---
+
+# 7. SISTEM KONTROL
+
+## Desktop
+
+WASD:
+Berjalan.
+
+Shift:
+Berlari.
+
+Ctrl:
+Jongkok.
+
+E:
+Interaksi.
+
+F:
+Senter.
+
+R:
+Reload.
+
+Tab:
+Inventory.
+
+I:
+Character Status.
+
+M:
+Map.
+
+Esc:
+Pause.
+
+Klik kiri:
+Menyerang atau menggunakan senjata.
+
+Klik kanan:
+Aksi alternatif atau aiming.
+
+Tombol harus bisa diubah melalui pengaturan.
+
+## Mobile
+
+Buat kontrol layar sentuh yang nyaman:
+
+- Virtual joystick di kiri bawah.
+- Tombol serang.
+- Tombol interaksi.
+- Tombol lari.
+- Tombol jongkok.
+- Tombol inventory.
+- Tombol senter.
+- Tombol reload.
+- Tombol pergantian senjata.
+
+UI mobile tidak boleh menghalangi karakter atau area gameplay.
+
+---
+
+# 8. SISTEM ZOMBIE AI
+
+Zombie merupakan ancaman utama.
+
+Jangan membuat zombie hanya bergerak secara acak.
+
+Buat sistem AI dengan state machine:
+
+1. Idle.
+2. Wandering.
+3. Hearing.
+4. Investigating.
+5. Detecting.
+6. Chasing.
+7. Attacking.
+8. Searching.
+9. Returning.
+10. Dead.
+
+Zombie harus dapat:
+
+- Melihat pemain.
+- Mendengar suara.
+- Bereaksi terhadap tembakan.
+- Bereaksi terhadap alarm kendaraan.
+- Mengikuti sumber suara.
+- Menyerang pintu.
+- Menghancurkan barikade.
+- Mengejar pemain.
+- Kehilangan jejak pemain.
+- Berkumpul ketika menemukan sumber suara.
+- Menyerang penyintas lain jika sesuai aturan dunia.
+
+Sistem zombie harus memiliki pengaturan:
+
+- Detection range.
+- Hearing range.
+- Walking speed.
+- Running speed.
+- Attack damage.
+- Attack cooldown.
+- Health.
+- Respawn rules.
+- Population density.
+
+Jangan menggunakan AI yang terlalu berat.
+
+Gunakan update frequency bertingkat berdasarkan jarak zombie dari pemain.
+
+Zombie jauh tidak perlu melakukan simulasi penuh setiap frame.
+
+---
+
+# 9. SISTEM INVENTORY DAN LOOTING
+
+Buat inventory yang benar-benar berfungsi.
+
+Fitur:
+
+- Item grid.
+- Item stacking.
+- Item weight.
+- Maximum capacity.
+- Drag and drop.
+- Split stack.
+- Drop item.
+- Equip item.
+- Unequip item.
+- Use item.
+- Transfer item.
+- Container inventory.
+
+Jenis container:
+
+- Backpack.
+- Cabinet.
+- Refrigerator.
+- Drawer.
+- Storage box.
+- Vehicle trunk.
+- Ground loot.
+- Warehouse storage.
+
+Setiap item harus memiliki:
+
+- ID unik.
+- Nama.
+- Kategori.
+- Deskripsi.
+- Berat.
+- Stack limit.
+- Durability jika diperlukan.
+- Icon.
+- Rarity.
+- Fungsi.
+- Expiration jika berupa barang yang dapat rusak.
+
+Kategori item:
+
+1. Food.
+2. Drink.
+3. Medical.
+4. Weapons.
+5. Ammunition.
+6. Tools.
+7. Clothing.
+8. Materials.
+9. Electronics.
+10. Miscellaneous.
+
+Buat item khas Indonesia:
+
+- Mi instan.
+- Air mineral.
+- Beras.
+- Sarden kaleng.
+- Makanan ringan.
+- Obat-obatan.
+- Perban.
+- Antiseptik.
+- Bensin.
+- Korek api.
+- Parang.
+- Pisau dapur.
+- Palu.
+- Obeng.
+- Panci.
+- Jeriken.
+- Radio komunikasi.
+
+Loot harus memiliki spawn rules yang konsisten berdasarkan jenis bangunan.
+
+---
+
+# 10. SISTEM COMBAT
+
+Buat pertarungan yang memiliki konsekuensi.
+
+Senjata melee:
+- Pisau.
+- Parang.
+- Tongkat.
+- Palu.
+- Kapak.
+- Senjata improvisasi.
+
+Senjata jarak jauh:
+- Pistol.
+- Senapan.
+- Senjata berburu.
+- Busur jika sesuai keseimbangan gameplay.
+
+Masing-masing senjata mempunyai:
+- Damage.
+- Attack speed.
+- Range.
+- Durability.
+- Accuracy.
+- Reload time.
+- Ammunition capacity.
+
+Sistem combat:
+
+- Hit detection.
+- Attack cooldown.
+- Weapon durability.
+- Reload animation.
+- Sound propagation.
+- Damage calculation.
+- Zombie hit reaction.
+- Critical hit.
+- Stagger effect.
+
+Suara senjata harus menarik perhatian zombie berdasarkan jarak dan kondisi lingkungan.
+
+---
+
+# 11. SISTEM LOOT DAN DUNIA
+
+Setiap bangunan harus memiliki interior dan container yang dapat dijelajahi.
+
+Contoh:
+
+Warung:
+- Makanan.
+- Minuman.
+- Rokok sebagai item lingkungan.
+- Peralatan sederhana.
+
+Puskesmas:
+- Obat.
+- Perban.
+- Peralatan medis.
+
+Bengkel:
+- Peralatan.
+- Suku cadang.
+- Oli.
+
+Rumah:
+- Pakaian.
+- Makanan.
+- Peralatan rumah tangga.
+
+SPBU:
+- Bahan bakar.
+- Peralatan.
+- Makanan ringan.
+
+Gudang:
+- Bahan bangunan.
+- Peralatan.
+- Barang industri.
+
+Sistem loot harus memiliki:
+- Randomized loot.
+- Loot rarity.
+- Container-specific loot.
+- Loot respawn configuration.
+- Persistence.
+- Anti-duplication.
+
+Jangan membuat barang muncul secara tidak masuk akal.
+
+---
+
+# 12. SISTEM CRAFTING DAN BUILDING
+
+Crafting harus menjadi bagian utama survival.
+
+Resep crafting:
+- Membuat perban sederhana.
+- Membuat tombak.
+- Membuat alat sederhana.
+- Memperbaiki senjata.
+- Membuat barikade.
+- Membuat kotak penyimpanan.
+- Membuat api unggun.
+- Membuat alat pertanian.
+
+Building:
+
+Pemain dapat:
+- Memasang barikade.
+- Memperkuat pintu.
+- Memasang pagar.
+- Membangun dinding.
+- Membuat lantai.
+- Memasang pintu.
+- Membuat tempat penyimpanan.
+- Membuat tempat tidur.
+- Membuat area pertanian.
+
+Sistem building harus memiliki:
+- Grid placement.
+- Collision validation.
+- Resource requirements.
+- Construction progress.
+- Durability.
+- Save persistence.
+
+---
+
+# 13. SISTEM FARMING DAN MAKANAN
+
+Fitur:
+
+- Menanam benih.
+- Menyiram tanaman.
+- Memantau pertumbuhan.
+- Memanen.
+- Mengelola tanah.
+- Memasak makanan.
+- Menggunakan peralatan memasak.
+- Menyimpan makanan.
+- Makanan basi.
+
+Gunakan jenis tanaman lokal yang sesuai dengan latar Indonesia:
+
+- Cabai.
+- Kangkung.
+- Bayam.
+- Jagung.
+- Singkong.
+- Pisang.
+- Ubi.
+- Tomat.
+
+Setiap makanan memiliki nilai nutrisi dan efek survival.
+
+---
+
+# 14. SISTEM KENDARAAN
+
+Buat kendaraan yang bisa digunakan untuk eksplorasi.
+
+Jenis kendaraan:
+- Sepeda motor.
+- Mobil.
+- Pickup.
+- Van.
+- Truk.
+
+Fitur:
+- Masuk kendaraan.
+- Keluar kendaraan.
+- Engine.
+- Fuel.
+- Battery.
+- Vehicle health.
+- Tire condition.
+- Inventory bagasi.
+- Vehicle locking.
+- Vehicle repair.
+- Vehicle collision.
+
+Bahan bakar harus terbatas.
+
+Kendaraan menghasilkan suara yang dapat menarik zombie.
+
+Jangan membuat kendaraan hanya sebagai objek dekorasi.
+
+---
+
+# 15. SISTEM WAKTU DAN CUACA
+
+Buat simulasi waktu dunia.
+
+Siklus:
+- Pagi.
+- Siang.
+- Sore.
+- Malam.
+
+Waktu dalam game harus dapat berjalan lebih cepat dibandingkan waktu nyata.
+
+Cuaca:
+- Cerah.
+- Mendung.
+- Hujan.
+- Kabut.
+- Badai.
+
+Karakteristik iklim Indonesia:
+- Suhu tropis.
+- Kelembapan.
+- Hujan deras.
+- Genangan.
+- Tanah basah.
+
+Cuaca memengaruhi visibilitas, kenyamanan, dan gameplay.
+
+Implementasikan day-night cycle dengan pencahayaan efisien.
+
+---
+
+# 16. SISTEM MULTIPLAYER ONLINE
+
+Multiplayer merupakan fitur penting.
+
+Jangan hanya membuat tampilan pemain lain. Implementasikan sinkronisasi server yang benar.
+
+Fitur:
+
+- Create Server.
+- Join Server.
+- Public Server.
+- Private Server.
+- Server Browser.
+- Player List.
+- Player Synchronization.
+- Position Synchronization.
+- Character Animation Synchronization.
+- Inventory Synchronization.
+- Zombie Synchronization.
+- World Synchronization.
+- Chat.
+- Player Interaction.
+- Cooperative Base Building.
+- Shared Containers.
+- Player Trading.
+
+Gunakan server-authoritative architecture.
+
+Server menjadi sumber kebenaran untuk:
+- Posisi pemain.
+- Kesehatan.
+- Damage.
+- Inventory.
+- Loot.
+- Zombie.
+- Building.
+- World state.
+
+Client hanya mengirimkan input dan menerima hasil validasi server.
+
+Gunakan:
+- Input validation.
+- Server-side cooldown.
+- Rate limiting.
+- Movement validation.
+- Anti-duplication.
+- Authentication.
+- Session validation.
+
+Jangan mempercayai data gameplay yang dikirim langsung oleh client.
+
+## Sistem server
+
+Buat konfigurasi server:
+
+- Server name.
+- Server description.
+- Max players.
+- Password.
+- World name.
+- Difficulty.
+- Zombie population.
+- Day length.
+- Loot abundance.
+- PvP setting.
+- Save interval.
+
+Buat server browser yang menampilkan:
+
+- Nama server.
+- Jumlah pemain.
+- Kapasitas.
+- Ping.
+- Status.
+- Mode permainan.
+
+---
+
+# 17. SISTEM AKUN DAN LOGIN
+
+Buat sistem akun terintegrasi.
+
+Halaman:
+- Landing Page.
+- Register.
+- Login.
+- Google Login.
+- Forgot Password.
+- Profile.
+
+Sistem akun harus menggunakan provider autentikasi yang sesuai.
+
+Evaluasi Firebase Authentication atau solusi lain yang kompatibel dengan backend pilihan.
+
+Setelah login:
+- Buat profil pemain.
+- Simpan username.
+- Simpan avatar.
+- Simpan statistik.
+- Simpan karakter.
+- Simpan progres.
+- Simpan riwayat permainan.
+
+Jangan menyimpan password secara langsung.
+
+Gunakan autentikasi aman dan session management yang benar.
+
+---
+
+# 18. SISTEM PENYIMPANAN DAN DATABASE
+
+Rancang database berdasarkan seluruh kebutuhan game.
+
+Minimal mencakup entitas:
+
+- users
+- player_profiles
+- characters
+- character_stats
+- inventories
+- inventory_items
+- items
+- worlds
+- world_chunks
+- structures
+- buildings
+- containers
+- container_items
+- zombies
+- vehicles
+- player_sessions
+- multiplayer_servers
+- crafting_recipes
+- crafting_progress
+- farming_plots
+- achievements
+- game_settings
+- audit_logs
+
+Struktur final harus disesuaikan dengan database yang dipilih.
+
+Persyaratan:
+
+1. Setiap pemain memiliki identitas unik.
+2. Karakter terhubung dengan pemiliknya.
+3. Inventory tidak boleh mengalami duplikasi.
+4. Progres harus tersimpan.
+5. World state harus persisten.
+6. Data multiplayer harus konsisten.
+7. Operasi penting harus menggunakan transaksi.
+8. Data sensitif tidak boleh dapat dibaca publik.
+9. Buat migration system.
+10. Buat backup strategy.
+
+Gunakan database indexing sesuai kebutuhan.
+
+Jangan menyimpan seluruh dunia dalam satu dokumen atau satu baris database yang sangat besar.
+
+Gunakan pendekatan chunk-based persistence.
+
+Pisahkan:
+- Data akun.
+- Data karakter.
+- Data inventory.
+- Data dunia.
+- Data multiplayer.
+- Data konfigurasi.
+
+Buat dokumentasi ERD dan skema database.
+
+---
+
+# 19. LANDING PAGE
+
+Buat landing page profesional dengan tema zombie survival.
+
+Desain:
+
+- Dark survival aesthetic.
+- Warna charcoal, hitam, abu-abu, dan aksen merah gelap.
+- Typography tegas.
+- Background ilustrasi kota Indonesia pasca-apokaliptik.
+- Animasi ringan.
+- Layout modern.
+- Responsif.
+
+Section:
+
+1. Hero Section.
+2. Game Introduction.
+3. Gameplay Features.
+4. World Overview.
+5. Multiplayer Introduction.
+6. Screenshots.
+7. System Requirements.
+8. FAQ.
+9. Footer.
+
+Hero section harus memiliki:
+
+Judul:
+PROJECT ZOMBIED
+
+Subjudul:
+SURVIVE THE OUTBREAK. TRUST NO ONE.
+
+Deskripsi:
+Dunia telah runtuh. Persediaan semakin menipis. Zombie menguasai jalanan. Bertahan hidup adalah satu-satunya tujuan.
+
+CTA:
+PLAY NOW
+EXPLORE WORLD
+
+Tombol Play Now mengarahkan pengguna ke sistem login jika belum masuk, kemudian ke menu game.
+
+---
+
+# 20. MAIN MENU
+
+Buat menu utama setelah login.
+
+Menu:
+- Continue.
+- New Character.
+- Play Single Player.
+- Multiplayer.
+- Character.
+- Inventory.
+- Settings.
+- Statistics.
+- Logout.
+
+Tampilkan:
+- Username.
+- Avatar.
+- Total survival time.
+- Zombie kills.
+- Current level.
+- Last played world.
+
+Jangan membuat menu hanya sebagai dekorasi. Setiap tombol harus berfungsi.
+
+---
+
+# 21. USER INTERFACE IN-GAME
+
+HUD harus sederhana, informatif, dan tidak mengganggu gameplay.
+
+Tampilkan:
+- Health.
+- Hunger.
+- Thirst.
+- Stamina.
+- Fatigue.
+- Current weapon.
+- Ammunition.
+- Time.
+- Weather.
+- Interaction prompt.
+
+Buat panel:
+- Inventory.
+- Character.
+- Crafting.
+- Map.
+- Skills.
+- Journal.
+- Nearby containers.
+- Multiplayer chat.
+
+Desain harus terinspirasi dari survival simulation modern.
+
+Jangan membuat UI terlalu besar atau penuh dekorasi.
+
+Gunakan icon yang konsisten.
+
+Pastikan teks terbaca dan kontras cukup.
+
+---
+
+# 22. SISTEM SKILL DAN PROGRESSION
+
+Buat skill:
+
+- Strength.
+- Fitness.
+- Melee.
+- Firearms.
+- Cooking.
+- Farming.
+- Carpentry.
+- Mechanics.
+- First Aid.
+- Sneaking.
+- Survival.
+
+Skill meningkat berdasarkan aktivitas pemain.
+
+Contoh:
+- Menggunakan senjata meningkatkan kemampuan melee.
+- Memperbaiki kendaraan meningkatkan mechanics.
+- Memasak meningkatkan cooking.
+
+Progression tidak boleh membuat pemain langsung menjadi sangat kuat.
+
+Pertahankan keseimbangan survival.
+
+---
+
+# 23. SISTEM ADMIN DASHBOARD
+
+Buat panel admin terpisah dari game.
+
+Akses admin harus menggunakan role dan permission dari backend.
+
+Role:
+- Super Admin.
+- Game Admin.
+- Moderator.
+
+Fitur dashboard:
+
+Overview:
+- Total registered users.
+- Active players.
+- Online servers.
+- Total characters.
+- Total worlds.
+- Recent activities.
+
+Player Management:
+- Daftar pemain.
+- Detail akun.
+- Statistik pemain.
+- Status pemain.
+- Suspend akun.
+- Ban akun.
+- Unban akun.
+
+World Management:
+- Daftar world.
+- Create world.
+- Edit world.
+- Delete world dengan konfirmasi.
+- World status.
+- World population.
+
+Zombie Management:
+- Zombie configuration.
+- Spawn settings.
+- Difficulty.
+- Population density.
+
+Item Management:
+- Create item.
+- Edit item.
+- Delete item.
+- Item categories.
+- Loot rarity.
+
+Server Management:
+- Server list.
+- Restart server.
+- Stop server.
+- Player capacity.
+- Server configuration.
+
+Announcement:
+- Membuat pengumuman.
+- Event.
+- Maintenance notification.
+
+System:
+- Database status.
+- Backend status.
+- Server status.
+- Error logs.
+- Audit logs.
+- Backup status.
+
+Penting:
+Admin tidak boleh mengelola data dengan mengakses database langsung dari frontend.
+
+Semua operasi admin harus melalui API yang memverifikasi role dan permission.
+
+Jangan pernah menaruh secret key, database credential, atau admin master password di frontend.
+
+---
+
+# 24. SISTEM AUDIO
+
+Buat audio untuk meningkatkan atmosfer.
+
+Audio lingkungan:
+- Angin.
+- Hujan.
+- Petir.
+- Suara serangga.
+- Burung.
+- Lingkungan kota kosong.
+
+Audio gameplay:
+- Langkah kaki.
+- Pintu terbuka.
+- Kaca pecah.
+- Suara zombie.
+- Serangan.
+- Senjata.
+- Reload.
+- Kendaraan.
+- Looting.
+
+Gunakan positional audio jika memungkinkan.
+
+Audio harus dapat diatur volumenya.
+
+Gunakan aset orisinal, berlisensi, atau bebas digunakan.
+
+---
+
+# 25. OPTIMASI PERFORMA
+
+Ini merupakan salah satu prioritas utama.
+
+Game harus tetap ringan pada laptop lama dan smartphone kelas bawah.
+
+Target awal yang perlu diuji:
+
+- 30 FPS minimum pada perangkat low-end yang memenuhi spesifikasi dasar.
+- 60 FPS pada perangkat menengah yang kompatibel.
+- Loading awal secepat mungkin.
+- Penggunaan RAM terkendali.
+- Ukuran aset teroptimasi.
+- Tidak ada memory leak.
+- Tidak ada rendering objek yang tidak diperlukan.
+
+Implementasikan:
+
+1. Sprite atlas.
+2. Texture compression jika didukung.
+3. Lazy loading.
+4. Chunk loading.
+5. Object pooling.
+6. Render culling.
+7. Adaptive render quality.
+8. Frame rate configuration.
+9. Efficient collision detection.
+10. Optimized pathfinding.
+11. Zombie AI update throttling.
+12. Asset caching.
+13. Web Worker untuk proses berat yang sesuai.
+14. Reduced animation untuk perangkat lemah.
+15. Dynamic resolution jika diperlukan.
+
+Buat Graphics Settings:
+
+LOW:
+- Efek minimal.
+- Bayangan dimatikan.
+- Render distance rendah.
+- Jumlah efek dibatasi.
+
+MEDIUM:
+- Bayangan sederhana.
+- Render distance sedang.
+- Animasi normal.
+
+HIGH:
+- Efek visual lebih detail.
+- Render distance lebih tinggi.
+- Kualitas pencahayaan lebih baik.
+
+AUTO:
+- Menyesuaikan pengaturan berdasarkan performa perangkat.
+
+Jangan memaksakan grafis tinggi kepada semua pemain.
+
+---
+
+# 26. SISTEM MAP DAN NAVIGASI
+
+Buat peta dunia dengan:
+
+- Current position.
+- Discovered areas.
+- Buildings.
+- Roads.
+- Important locations.
+- Player markers.
+- Safehouse markers.
+
+Fog of war harus digunakan.
+
+Pemain tidak otomatis mengetahui seluruh isi dunia.
+
+Map harus mendukung eksplorasi.
+
+Buat sistem koordinat dunia yang konsisten untuk multiplayer dan chunk loading.
+
+---
+
+# 27. KEAMANAN
+
+Implementasikan:
+
+- Authentication.
+- Authorization.
+- Role-based access control.
+- API validation.
+- Server-side validation.
+- Rate limiting.
+- Secure session handling.
+- CORS configuration.
+- Input sanitization.
+- SQL injection protection.
+- XSS protection.
+- CSRF protection jika relevan.
+- WebSocket authentication.
+- Anti-cheat validation.
+- Secret management.
+
+Jangan menaruh credential di source code publik.
+
+Gunakan environment variables.
+
+Sediakan .env.example tanpa credential asli.
+
+Jangan mengandalkan frontend untuk menentukan apakah pemain memiliki item, uang, kesehatan, atau hak admin.
+
+---
+
+# 28. STRUKTUR PROYEK
+
+Buat struktur proyek yang rapi dan modular.
+
+Contoh struktur konseptual:
+
+project-zombied/
+├── apps/
+│   ├── web/
+│   ├── game/
+│   ├── backend/
+│   ├── multiplayer/
+│   └── admin/
+├── packages/
+│   ├── shared/
+│   ├── game-engine/
+│   ├── game-assets/
+│   ├── game-data/
+│   └── validation/
+├── database/
+│   ├── migrations/
+│   ├── seeds/
+│   └── schema/
+├── docs/
+│   ├── PRD.md
+│   ├── GDD.md
+│   ├── ARCHITECTURE.md
+│   ├── DATABASE.md
+│   ├── MULTIPLAYER.md
+│   ├── SECURITY.md
+│   └── DEPLOYMENT.md
+├── tests/
+├── scripts/
+├── .env.example
+└── README.md
+
+Struktur ini boleh disesuaikan jika diperlukan, tetapi pisahkan game client, backend, multiplayer, database, dan admin.
+
+Jangan mencampur seluruh logika ke dalam satu file besar.
+
+---
+
+# 29. ROADMAP IMPLEMENTASI
+
+Jangan membangun semua fitur sekaligus.
+
+Implementasikan secara bertahap.
+
+PHASE 1 — FOUNDATION
+
+- Setup project.
+- Setup game engine.
+- Setup kamera isometric.
+- Setup karakter.
+- Setup movement.
+- Setup collision.
+- Setup map dasar.
+- Setup asset pipeline.
+
+PHASE 2 — CORE GAMEPLAY
+
+- Zombie AI.
+- Combat.
+- Health.
+- Hunger.
+- Thirst.
+- Stamina.
+- Looting.
+- Inventory.
+- Item system.
+
+PHASE 3 — WORLD SYSTEM
+
+- Bangunan.
+- Interior.
+- Container.
+- Day-night.
+- Weather.
+- Map.
+- Chunk loading.
+
+PHASE 4 — SURVIVAL SYSTEM
+
+- Crafting.
+- Building.
+- Farming.
+- Cooking.
+- Skills.
+- Vehicles.
+
+PHASE 5 — BACKEND
+
+- Authentication.
+- Player profile.
+- Character persistence.
+- Inventory persistence.
+- World persistence.
+- Database migration.
+- Backup.
+
+PHASE 6 — MULTIPLAYER
+
+- Server architecture.
+- Create/join server.
+- Player synchronization.
+- Zombie synchronization.
+- World synchronization.
+- Chat.
+- Cooperative building.
+- Anti-cheat validation.
+
+PHASE 7 — WEBSITE DAN ADMIN
+
+- Landing page.
+- Login.
+- Register.
+- Main menu.
+- Admin dashboard.
+- Player management.
+- Server management.
+- World management.
+
+PHASE 8 — OPTIMIZATION
+
+- Performance testing.
+- Memory optimization.
+- Mobile controls.
+- Responsive UI.
+- Loading optimization.
+- Network optimization.
+- Browser compatibility.
+
+PHASE 9 — RELEASE
+
+- Production configuration.
+- Deployment.
+- Database backup.
+- Error monitoring.
+- Security audit.
+- Final QA.
+
+Setiap fase harus memiliki hasil yang dapat dijalankan dan diuji.
+
+---
+
+# 30. STANDAR KUALITAS IMPLEMENTASI
+
+WAJIB DIPATUHI:
+
+1. Jangan membuat fitur palsu.
+2. Jangan menggunakan tombol yang tidak berfungsi.
+3. Jangan membuat sistem inventory yang hanya visual.
+4. Jangan membuat multiplayer palsu.
+5. Jangan membuat zombie yang hanya bergerak secara acak.
+6. Jangan membuat data pemain hilang setelah refresh.
+7. Jangan menggunakan data dummy sebagai data production.
+8. Jangan menaruh seluruh kode di satu file.
+9. Jangan menghapus fitur lama ketika memperbarui fitur lain.
+10. Jangan mengubah struktur database secara sembarangan.
+11. Jangan membuat secret key tersedia di browser.
+12. Jangan menganggap deployment frontend otomatis menjalankan multiplayer server.
+13. Jangan mengklaim fitur selesai sebelum diuji.
+14. Jangan menggunakan aset placeholder sebagai hasil akhir tanpa dokumentasi.
+15. Jangan membuat map yang tidak memiliki collision dan navigasi.
+
+Jika sebuah fitur belum dapat diimplementasikan, jelaskan keterbatasannya dan jangan berpura-pura bahwa fitur sudah selesai.
+
+---
+
+# 31. PENGUJIAN WAJIB
+
+Buat pengujian untuk:
+
+Gameplay:
+- Player movement.
+- Collision.
+- Zombie movement.
+- Zombie detection.
+- Combat.
+- Inventory.
+- Looting.
+- Crafting.
+- Building.
+
+Backend:
+- Authentication.
+- API.
+- Database.
+- Save/load.
+- Data consistency.
+
+Multiplayer:
+- Join server.
+- Leave server.
+- Player synchronization.
+- Zombie synchronization.
+- Inventory consistency.
+- Network disconnect.
+- Reconnection.
+
+Security:
+- Unauthorized access.
+- Invalid input.
+- Role validation.
+- Item duplication.
+- Movement manipulation.
+
+Performance:
+- Low-end device.
+- Medium device.
+- Mobile browser.
+- Banyak zombie.
+- Banyak objek.
+- Multiplayer dengan beberapa pemain.
+
+Buat laporan hasil pengujian.
+
+---
+
+# 32. OUTPUT YANG HARUS DIHASILKAN
+
+Pada awal pekerjaan, hasilkan:
+
+1. PRD.md.
+2. GDD.md.
+3. TECHNICAL_ARCHITECTURE.md.
+4. DATABASE_DESIGN.md.
+5. MULTIPLAYER_ARCHITECTURE.md.
+6. SECURITY_PLAN.md.
+7. ROADMAP.md.
+8. ASSET_GUIDELINES.md.
+
+Setelah dokumentasi selesai, mulai implementasi proyek.
+
+Jangan berhenti setelah menghasilkan dokumen.
+
+Bangun aplikasi yang dapat dijalankan.
+
+---
+
+# 33. INSTRUKSI EKSEKUSI PERTAMA
+
+Mulai sekarang, lakukan langkah berikut:
+
+LANGKAH 1:
+Analisis seluruh kebutuhan game.
+
+LANGKAH 2:
+Pilih teknologi game engine, frontend, backend, multiplayer, dan database.
+
+LANGKAH 3:
+Jelaskan alasan setiap pilihan teknologi.
+
+LANGKAH 4:
+Buat dokumentasi arsitektur dan struktur proyek.
+
+LANGKAH 5:
+Periksa kemampuan environment Google AI Studio untuk menjalankan frontend, backend, database, dan layanan multiplayer.
+
+LANGKAH 6:
+Tentukan layanan eksternal yang perlu dibuat atau dikonfigurasi, termasuk database production dan server multiplayer.
+
+LANGKAH 7:
+Mulai membangun PHASE 1.
+
+LANGKAH 8:
+Uji hasil implementasi sebelum melanjutkan ke fase berikutnya.
+
+Jika ada credential atau konfigurasi eksternal yang dibutuhkan, berikan instruksi setup yang jelas dan jangan membuat credential palsu.
+
+Jangan menunggu semua fitur selesai untuk menampilkan hasil. Setiap fase harus menghasilkan versi game yang bisa dijalankan.
+
+**PRINSIP AKHIR:**
+
+PROJECT ZOMBIED bukan sekadar game zombie biasa.
+
+Bangun sebuah dunia survival Indonesia yang hidup, memiliki ekosistem, sistem ekonomi barang, lingkungan yang dinamis, zombie AI, kebebasan eksplorasi, dan multiplayer yang benar-benar berfungsi.
+
+Prioritaskan gameplay, kestabilan, performa, dan kualitas arsitektur di atas sekadar tampilan.
+
+Mulailah dari fondasi yang benar dan kembangkan menjadi game browser survival yang lengkap.
