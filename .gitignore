@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+tools/sprite-gen-runs/
+tools/raea-intro/
+tools/raea-qa/

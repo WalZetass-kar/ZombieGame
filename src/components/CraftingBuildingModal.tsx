@@ -1,35 +1,52 @@
 import React, { useEffect, useState } from 'react';
-import { X, Hammer, Sprout, Home, Activity, Droplets, Sparkles, Wrench, Shield, Swords, Flame } from 'lucide-react';
+import { Hammer, Home, Shield, Sprout, Wrench, Flame, Droplets, Sparkles, Swords, Clock, X, PackageCheck, Zap, ArrowUpCircle, Lock } from 'lucide-react';
 import {
   BaseSiegeState,
   BuildingPartType,
-  InventoryItemInstance,
   CharacterAttributes,
   CharacterSkills,
+  CraftingCategory,
+  CraftingWorkbenchState,
+  FarmingPlotState,
+  InventoryItemInstance,
   MarkasRoomId,
   MarkasRoomType,
   PlayerStructure,
-  FarmingPlotState,
   VehicleInstance,
-  WorldBuilding,
   WorkstationType,
+  WorldBuilding,
 } from '../game/types';
 import {
-  CRAFTING_RECIPES,
-  INDONESIAN_ITEMS,
   BUILDING_BLUEPRINTS,
+  CRAFTING_RECIPES,
   INDONESIAN_CROPS,
+  INDONESIAN_ITEMS,
 } from '../game/itemsData';
+import {
+  CRAFTING_CATEGORIES,
+  WORKBENCH_TIERS,
+  checkCanQueueRecipe,
+  createInitialCraftingWorkbenchState,
+  getAvailableMaterialCount,
+  getRecipeCraftDurationSeconds,
+  getRecipeCraftingCategory,
+  getRecipeWorkbenchTier,
+} from '../game/craftingSystem';
+import {
+  MINECRAFT_GRID_PATTERNS,
+  countGridIngredients,
+  matchMinecraftGridPattern,
+} from '../game/craftingGridSystem';
 import {
   BASE_UPGRADE_TIERS,
   BUILDING_PART_UPGRADE_CONFIGS,
-  canCraftRecipe,
   MARKAS_ROOM_UPGRADE_CONFIGS,
   WEAPON_UPGRADE_TIERS,
 } from '../game/rules';
 import { createInitialBuildingParts, createInitialMarkasRooms } from '../game/worldGen';
+import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
 
-export type CraftingModalTab = 'markas_upgrade' | 'crafting' | 'building' | 'farming' | 'skills';
+export type CraftingModalTab = 'crafting' | 'building' | 'markas_upgrade' | 'farming';
 
 interface CraftingBuildingModalProps {
   isOpen: boolean;
@@ -38,6 +55,9 @@ interface CraftingBuildingModalProps {
   activeMarkasRoom?: MarkasRoomType | null;
   buildings?: WorldBuilding[];
   baseSiegeState?: BaseSiegeState;
+  workbenchState?: CraftingWorkbenchState;
+  generatorPowered?: boolean;
+  crafterNpcCount?: number;
   inventory: InventoryItemInstance[];
   attributes: CharacterAttributes;
   skills: CharacterSkills;
@@ -46,6 +66,11 @@ interface CraftingBuildingModalProps {
   vehicles: VehicleInstance[];
   playerPos: { x: number; z: number };
   onCraftRecipe: (recipeCode: string) => void;
+  onGridCraft?: (slots: (string | null)[]) => void;
+  onCancelCraftQueue?: (queueItemId: string) => void;
+  onClaimCraftOutput?: (outputItemId: string) => void;
+  onUpgradeWorkbench?: () => void;
+  onRepairInventoryItem?: (itemId: string) => void;
   onBuildStructure: (type: PlayerStructure['type'], name: string, woodCost: number, maxHealth: number) => void;
   onPlantCrop: (cropType: FarmingPlotState['cropType']) => void;
   onWaterPlot: (plotId: string) => void;
@@ -53,45 +78,60 @@ interface CraftingBuildingModalProps {
   onRepairVehicle: (vehicleId: string) => void;
   onUpgradeBuildingLevel?: (buildingId: string) => void;
   onRepairBuildingHealth?: (buildingId: string) => void;
+  onBarricadeWindows?: (buildingId: string) => void;
+  onRepairStructure?: (structureId: string) => void;
+  onDemolishStructure?: (structureId: string) => void;
+  onMoveStructure?: (structureId: string) => void;
   onUnlockOrUpgradeRoom?: (buildingId: string, roomId: MarkasRoomId) => void;
   onUpgradeBuildingPart?: (buildingId: string, partType: BuildingPartType) => void;
   onRepairBuildingPart?: (buildingId: string, partType: BuildingPartType) => void;
   onUpgradeWeaponTier?: (weaponInstanceId: string) => void;
   onTriggerZombieSiegeNow?: () => void;
-  onSetSiegeCycleMinutes?: (minutes: 10 | 15) => void;
+  onSetSiegeCycleMinutes?: (minutes: 5 | 10 | 15) => void;
+  onTabChange?: (tab: CraftingModalTab) => void;
 }
 
 export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
   isOpen,
   onClose,
-  initialTab = 'markas_upgrade',
-  activeMarkasRoom,
+  initialTab = 'crafting',
   buildings = [],
   baseSiegeState,
+  workbenchState,
+  generatorPowered = true,
+  crafterNpcCount = 0,
   inventory,
-  attributes,
-  skills,
   structures,
   farmingPlots,
-  vehicles,
-  playerPos,
   onCraftRecipe,
+  onGridCraft,
+  onCancelCraftQueue,
+  onClaimCraftOutput,
+  onUpgradeWorkbench,
+  onRepairInventoryItem,
   onBuildStructure,
   onPlantCrop,
   onWaterPlot,
   onHarvestPlot,
-  onRepairVehicle,
   onUpgradeBuildingLevel,
   onRepairBuildingHealth,
+  onBarricadeWindows,
+  onRepairStructure,
+  onDemolishStructure,
+  onMoveStructure,
   onUnlockOrUpgradeRoom,
   onUpgradeBuildingPart,
   onRepairBuildingPart,
   onUpgradeWeaponTier,
   onTriggerZombieSiegeNow,
   onSetSiegeCycleMinutes,
+  onTabChange,
 }) => {
   const [activeTab, setActiveTab] = useState<CraftingModalTab>(initialTab);
-  const [selectedWorkstation, setSelectedWorkstation] = useState<'ALL' | WorkstationType>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<'ALL' | CraftingCategory>('ALL');
+  const [craftMode, setCraftMode] = useState<'recipes' | 'grid3x3'>('recipes');
+  const [gridSlots, setGridSlots] = useState<(string | null)[]>(Array(9).fill(null));
+  const [selectedBrushItem, setSelectedBrushItem] = useState<string>('kayu_papan');
 
   useEffect(() => {
     if (isOpen && initialTab) {
@@ -101,1099 +141,1188 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
 
   if (!isOpen) return null;
 
-  const workstations: Array<'ALL' | WorkstationType> = [
-    'ALL',
-    'Basic Workbench',
-    'Weapon Workbench',
-    'Medical Station',
-    'Engineering Station',
-    'Cooking Station',
-  ];
+  const wb = workbenchState || createInitialCraftingWorkbenchState();
+  const wbSpec = WORKBENCH_TIERS[wb.tier];
+  const nextWbSpec = wb.tier < 3 ? WORKBENCH_TIERS[(wb.tier + 1) as 2 | 3] : null;
+  const canUpgradeWb =
+    nextWbSpec !== null &&
+    nextWbSpec.upgradeCost.every((c) => getAvailableMaterialCount(inventory, c.itemCode) >= c.quantity);
 
-  const filteredRecipes = CRAFTING_RECIPES.filter((r) => {
-    if (selectedWorkstation === 'ALL') return true;
-    return (r.workstation || 'Basic Workbench') === selectedWorkstation;
-  });
-
-  const getItemCount = (itemCode: string) =>
-    inventory.filter((i) => i.itemCode === itemCode).reduce((acc, s) => acc + s.quantity, 0);
+  const getItemCount = (itemCode: string) => getAvailableMaterialCount(inventory, itemCode);
 
   const mainBase = buildings.find((b) => b.isMainBase) || buildings[0];
   const mainBaseLvl = mainBase?.level || 1;
-  const mainBaseTierSpec =
-    BASE_UPGRADE_TIERS[mainBaseLvl] || BASE_UPGRADE_TIERS[1];
+  const mainBaseTierSpec = BASE_UPGRADE_TIERS[mainBaseLvl] || BASE_UPGRADE_TIERS[1];
   const nextBaseTierSpec = BASE_UPGRADE_TIERS[mainBaseLvl + 1] || null;
   const mainBaseHp = Math.round(mainBase?.health ?? mainBaseTierSpec.maxHealth);
   const mainBaseMaxHp = Math.round(mainBase?.maxHealth ?? mainBaseTierSpec.maxHealth);
-  const mainBaseDestruction = Math.round(mainBase?.destructionPercent ?? 0);
 
   const canUpgradeMainBase =
     nextBaseTierSpec !== null &&
     nextBaseTierSpec.cost.every((c) => getItemCount(c.itemCode) >= c.quantity);
-
   const canRepairMainBase =
     mainBaseHp < mainBaseMaxHp &&
     (getItemCount('kayu_papan') >= 1 || getItemCount('batu_bata') >= 1);
 
-  const weaponInventoryItems = inventory.filter(
-    (item) => Boolean(INDONESIAN_ITEMS[item.itemCode]?.weaponStats)
-  );
-
   const mainBaseRooms = mainBase?.rooms || createInitialMarkasRooms();
   const mainBaseParts = mainBase?.parts || createInitialBuildingParts();
+  const roomOrder: MarkasRoomId[] = ['workshop', 'storage', 'kitchen', 'medical', 'defense', 'living'];
+  const partOrder: BuildingPartType[] = ['dinding', 'pintu', 'jendela', 'lantai', 'ruangan', 'fasilitas'];
+  const weaponItems = inventory.filter((item) => Boolean(INDONESIAN_ITEMS[item.itemCode]?.weaponStats));
+  const repairableGear = inventory.filter((item) => {
+    const def = INDONESIAN_ITEMS[item.itemCode];
+    const maxDur = item.maxDurability || def?.maxDurability;
+    return typeof maxDur === 'number' && item.durability < maxDur;
+  });
 
-  const roomOrder: MarkasRoomId[] = [
-    'workshop',
-    'storage',
-    'kitchen',
-    'medical',
-    'defense',
-    'living',
-  ];
-  const partOrder: BuildingPartType[] = [
-    'dinding',
-    'pintu',
-    'jendela',
-    'lantai',
-    'ruangan',
-    'fasilitas',
-  ];
-
-  const siegeMins = Math.floor((baseSiegeState?.countdownSeconds || 0) / 60);
-  const siegeSecs = Math.floor((baseSiegeState?.countdownSeconds || 0) % 60);
-  const siegeTimerFormatted = `${String(siegeMins).padStart(2, '0')}:${String(siegeSecs).padStart(2, '0')}`;
+  const filteredRecipes = CRAFTING_RECIPES.filter((r) =>
+    selectedCategory === 'ALL' ? true : getRecipeCraftingCategory(r) === selectedCategory
+  );
 
   return (
-    <div
-      data-testid="crafting-building-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#090B0A]/85 p-4 font-sans text-[#E8E4D9]"
+    <GameModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Craft & Base"
+      icon={<Hammer className="w-5 h-5" />}
+      testId="crafting-building-modal"
+      headerRight={
+        <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-[#a8a29e]">
+          <span>🪵 {getItemCount('kayu_papan')}</span>
+          <span>🪨 {getItemCount('batu_bata')}</span>
+          <span>⚙️ {getItemCount('besi_logam')}</span>
+          <span>🔌 {getItemCount('komponen_elektronik')}</span>
+        </div>
+      }
     >
-      <div className="w-full max-w-6xl bg-[#111412] border border-[#2D352E] shadow-2xl flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-[#161A17] border-b border-[#2D352E]">
-          <div className="flex items-center gap-3">
-            <Hammer className="w-5 h-5 text-[#D96B27]" />
-            <div>
-              <h2 className="text-base font-bold tracking-wider uppercase">
-                Markas Cutaway (6 Ruangan & 6 Bagian Bangunan: Kayu → Batu → Besi)
-              </h2>
-              <p className="text-[11px] font-mono text-[#949E95]">
-                KOORDINAT ({Math.round(playerPos.x)}, {Math.round(playerPos.z)}) •{' '}
-                {activeMarkasRoom
-                  ? `DI DALAM RUANGAN: ${activeMarkasRoom}`
-                  : 'BERPETUALANG DI LUAR MARKAS'}
-              </p>
+      <GameTabs<CraftingModalTab>
+        active={activeTab}
+        onChange={(nextTab) => {
+          setActiveTab(nextTab);
+          onTabChange?.(nextTab);
+        }}
+        tabs={[
+          { id: 'crafting', label: 'Craft', icon: <Hammer className="w-3.5 h-3.5" />, badge: CRAFTING_RECIPES.length },
+          { id: 'building', label: 'Build', icon: <Home className="w-3.5 h-3.5" />, badge: structures.length },
+          { id: 'markas_upgrade', label: 'Base Upgrade', icon: <Shield className="w-3.5 h-3.5" />, badge: `Lv.${mainBaseLvl}` },
+          { id: 'farming', label: 'Farm', icon: <Sprout className="w-3.5 h-3.5" />, badge: farmingPlots.length },
+        ]}
+      />
+
+      <div className="flex-1 p-3 sm:p-4 overflow-y-auto min-h-0">
+        {/* TAB 1: ADVANCED CRAFTING WORKBENCH (RECIPE LIST + MINECRAFT-STYLE 3x3 CRAFTING TABLE GRID!) */}
+        {activeTab === 'crafting' && (
+          <div className="space-y-3">
+            {/* Mode Switcher: Daftar Resep vs Meja Craft 3x3 Ala Minecraft */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-[#101512] border border-[#2a372d] rounded">
+              <div className="text-[11px] font-mono text-[#a8a29e]">
+                <span className="text-[#fde047] font-bold">RUANG CRAFT SENJATA & PERALATAN</span> · Susun pola 3×3 atau pilih resep cepat
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="craft-mode-recipes"
+                  onClick={() => setCraftMode('recipes')}
+                  className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold border cursor-pointer ${
+                    craftMode === 'recipes'
+                      ? 'bg-[#b91c1c] border-[#ef4444] text-white'
+                      : 'bg-[#161d18] border-[#2d3a31] text-[#a8a29e] hover:text-white'
+                  }`}
+                >
+                  📋 Daftar Resep ({CRAFTING_RECIPES.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="craft-mode-grid3x3"
+                  onClick={() => setCraftMode('grid3x3')}
+                  className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold border cursor-pointer ${
+                    craftMode === 'grid3x3'
+                      ? 'bg-[#b45309] border-[#f59e0b] text-white'
+                      : 'bg-[#161d18] border-[#2d3a31] text-[#fde047] hover:text-white'
+                  }`}
+                >
+                  🧱 Meja Grid 3×3 (Minecraft)
+                </button>
+              </div>
             </div>
-          </div>
-          <button
-            type="button"
-            data-testid="close-crafting-modal-btn"
-            onClick={onClose}
-            className="p-1.5 bg-[#1A201C] hover:bg-[#28312A] border border-[#2D352E] text-[#949E95] hover:text-white cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex shrink-0 border-b border-[#2D352E] bg-[#0D100E] overflow-x-auto">
-          <button
-            type="button"
-            data-testid="tab-markas-upgrade"
-            onClick={() => setActiveTab('markas_upgrade')}
-            className={`flex shrink-0 whitespace-nowrap items-center gap-2 px-4 py-3 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'markas_upgrade'
-                ? 'border-[#facc15] text-[#fef08a] bg-[#161A17] font-bold'
-                : 'border-transparent text-[#949E95] hover:text-white'
-            }`}
-          >
-            <Shield className="w-4 h-4 shrink-0 text-[#facc15]" /> Building Upgrade (6 Ruangan & Bagian)
-          </button>
-          <button
-            type="button"
-            data-testid="tab-crafting"
-            onClick={() => setActiveTab('crafting')}
-            className={`flex shrink-0 whitespace-nowrap items-center gap-2 px-4 py-3 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'crafting'
-                ? 'border-[#D96B27] text-[#E8E4D9] bg-[#161A17] font-bold'
-                : 'border-transparent text-[#949E95] hover:text-white'
-            }`}
-          >
-            <Hammer className="w-4 h-4 shrink-0 text-[#D96B27]" /> Merakit & Memasak ({CRAFTING_RECIPES.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('building')}
-            className={`flex shrink-0 whitespace-nowrap items-center gap-2 px-4 py-3 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'building'
-                ? 'border-[#D96B27] text-[#E8E4D9] bg-[#161A17] font-bold'
-                : 'border-transparent text-[#949E95] hover:text-white'
-            }`}
-          >
-            <Home className="w-4 h-4 shrink-0 text-[#E5A93C]" /> Barikade & Fasilitas ({structures.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('farming')}
-            className={`flex shrink-0 whitespace-nowrap items-center gap-2 px-4 py-3 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'farming'
-                ? 'border-[#D96B27] text-[#E8E4D9] bg-[#161A17] font-bold'
-                : 'border-transparent text-[#949E95] hover:text-white'
-            }`}
-          >
-            <Sprout className="w-4 h-4 shrink-0 text-[#3B8246]" /> Pertanian Nusantara ({farmingPlots.length})
-          </button>
-          <button
-            type="button"
-            data-testid="tab-character-status"
-            onClick={() => setActiveTab('skills')}
-            className={`flex shrink-0 whitespace-nowrap items-center gap-2 px-4 py-3 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'skills'
-                ? 'border-[#D96B27] text-[#E8E4D9] bg-[#161A17] font-bold'
-                : 'border-transparent text-[#949E95] hover:text-white'
-            }`}
-          >
-            <Activity className="w-4 h-4 shrink-0 text-[#38BDF8]" /> Character Status & 11 Skill
-          </button>
-        </div>
+            {craftMode === 'grid3x3' && (() => {
+              const matchedPattern = matchMinecraftGridPattern(gridSlots);
+              const gridCounts = countGridIngredients(gridSlots);
+              const hasAllGridMats =
+                matchedPattern !== null &&
+                Object.entries(gridCounts).every(([code, qty]) => getItemCount(code) >= qty);
+              const paletteItems = Array.from(
+                new Set([
+                  'kayu_papan',
+                  'batu_bata',
+                  'besi_logam',
+                  'inti_baja',
+                  'komponen_elektronik',
+                  'bambu_batang',
+                  'kain_perca',
+                  'antiseptik',
+                  'buah_kelapa',
+                  'daging_ayam_mentah',
+                  'daging_rusa_mentah',
+                  'daging_babi_mentah',
+                  'ikan_sungai_segar',
+                  ...inventory.filter((it) => !it.isEquipped && it.quantity > 0).map((it) => it.itemCode),
+                ])
+              ).filter((code) => Boolean(INDONESIAN_ITEMS[code]));
 
-        {/* Content Body */}
-        <div className="flex-1 p-5 overflow-y-auto">
-          {activeTab === 'markas_upgrade' && (
-            <div className="space-y-5">
-              {/* Top 8-Resource Material Stock Bar */}
-              <div className="p-3.5 bg-[#151A17] border border-[#2D352E] flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-mono font-bold uppercase text-[#facc15]">
-                    STOK 8 SUMBER DAYA EKSPLORASI & CRAFTING MARKAS
+              return (
+                <div
+                  data-testid="minecraft-grid-crafting-panel"
+                  className="grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 bg-[#121714] border border-[#3a3122] rounded"
+                >
+                  {/* Left: 3x3 Interactive Crafting Table + Output Slot */}
+                  <div className="lg:col-span-7 space-y-3">
+                    <div className="flex flex-col sm:flex-row items-center justify-center gap-4 p-3 bg-[#0c100d] border border-[#2a332b] rounded">
+                      {/* 3x3 Grid */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {gridSlots.map((slotCode, idx) => {
+                          const def = slotCode ? INDONESIAN_ITEMS[slotCode] : null;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              data-testid={`craft-grid-slot-${idx}`}
+                              onClick={() => {
+                                setGridSlots((prev) => {
+                                  const next = [...prev];
+                                  next[idx] = next[idx] === selectedBrushItem ? null : selectedBrushItem;
+                                  return next;
+                                });
+                              }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                setGridSlots((prev) => {
+                                  const next = [...prev];
+                                  next[idx] = null;
+                                  return next;
+                                });
+                              }}
+                              title={def ? `${def.name} (klik untuk hapus/ganti)` : 'Klik untuk menaruh bahan terpilih'}
+                              className={`w-16 h-16 rounded border-2 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                                def
+                                  ? 'bg-[#1c241e] border-[#d97706] text-white'
+                                  : 'bg-[#111512] border-[#28322a] hover:border-[#4ade80]/60 text-[#525e55]'
+                              }`}
+                            >
+                              {def ? (
+                                <>
+                                  <span className="text-xl leading-none">{def.icon}</span>
+                                  <span className="text-[8px] font-mono truncate max-w-[56px] text-[#d6d3cd]">
+                                    {def.name.split(' ')[0]}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="text-[10px] font-mono opacity-40">+</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="text-2xl font-black text-[#f59e0b]">→</div>
+
+                      {/* Output Result Slot */}
+                      <div className="flex flex-col items-center gap-2 min-w-[140px]">
+                        <div
+                          data-testid="craft-grid-output"
+                          className={`w-24 h-24 rounded-md border-2 flex flex-col items-center justify-center p-2 text-center ${
+                            matchedPattern
+                              ? hasAllGridMats
+                                ? 'bg-[#17281a] border-[#4ade80] shadow-lg'
+                                : 'bg-[#261b12] border-[#f59e0b]'
+                              : 'bg-[#111512] border-[#262f28]'
+                          }`}
+                        >
+                          {matchedPattern ? (
+                            <>
+                              <span className="text-3xl leading-none">
+                                {INDONESIAN_ITEMS[matchedPattern.resultItemCode]?.icon || '⚒️'}
+                              </span>
+                              <span className="text-[10px] font-mono font-bold text-white mt-1 leading-tight">
+                                {matchedPattern.resultQuantity}× {INDONESIAN_ITEMS[matchedPattern.resultItemCode]?.name.split(' ').slice(0, 2).join(' ')}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-[10px] font-mono text-[#647066]">Susun Pola 3×3</span>
+                          )}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <GameButton
+                            size="sm"
+                            variant={hasAllGridMats ? 'amber' : 'secondary'}
+                            disabled={!hasAllGridMats}
+                            data-testid="craft-grid-execute-btn"
+                            onClick={() => {
+                              if (matchedPattern && hasAllGridMats) {
+                                onGridCraft?.(gridSlots);
+                              }
+                            }}
+                          >
+                            ⚒️ Tempa!
+                          </GameButton>
+                          <GameButton
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setGridSlots(Array(9).fill(null))}
+                          >
+                            Reset
+                          </GameButton>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Selectable Material Brush Palette */}
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-mono uppercase text-[#949e95]">
+                        1. Pilih Bahan (lalu klik petak 3×3 di atas):
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                        {paletteItems.map((code) => {
+                          const def = INDONESIAN_ITEMS[code];
+                          const count = getItemCount(code);
+                          const active = selectedBrushItem === code;
+                          return (
+                            <button
+                              key={code}
+                              type="button"
+                              onClick={() => setSelectedBrushItem(code)}
+                              className={`px-2 py-1 rounded border text-[10px] font-mono flex items-center gap-1 cursor-pointer ${
+                                active
+                                  ? 'bg-[#b45309] border-[#fde047] text-white font-bold'
+                                  : count > 0
+                                  ? 'bg-[#161e18] border-[#2c3a30] text-[#ebe7df] hover:border-[#4ade80]'
+                                  : 'bg-[#111512] border-[#222824] text-[#647066]'
+                              }`}
+                            >
+                              <span>{def.icon}</span>
+                              <span className="truncate max-w-[90px]">{def.name.split(' ')[0]}</span>
+                              <span className={count > 0 ? 'text-[#86efac]' : 'text-[#f87171]'}>({count})</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[#949E95] mt-0.5">
-                    Buka 6 Ruangan (Workshop, Storage, Kitchen, Medical Room, Defense Room, Living Room) & Tingkatkan 6 Bagian Bangunan (Level 1 Kayu → Level 2 Batu → Level 3 Besi).
+
+                  {/* Right: Buku Pola 3x3 (1-Click Auto-Arrange Pattern Helper) */}
+                  <div className="lg:col-span-5 bg-[#0c100d] border border-[#28322a] rounded p-2.5 space-y-2 max-h-[340px] overflow-y-auto">
+                    <div className="text-[11px] font-mono font-bold uppercase text-[#fde047]">
+                      📖 Buku Pola Grid 3×3 (Klik untuk Susun)
+                    </div>
+                    <div className="space-y-1.5">
+                      {MINECRAFT_GRID_PATTERNS.map((pat) => {
+                        const needed = countGridIngredients(pat.pattern);
+                        const ready = Object.entries(needed).every(([c, q]) => getItemCount(c) >= q);
+                        return (
+                          <button
+                            key={pat.id}
+                            type="button"
+                            data-testid={`grid-pattern-fill-${pat.id}`}
+                            onClick={() => setGridSlots([...pat.pattern])}
+                            className={`w-full text-left p-2 rounded border transition-colors cursor-pointer ${
+                              ready
+                                ? 'bg-[#142217] border-[#2f5b39] hover:border-[#4ade80]'
+                                : 'bg-[#131715] border-[#242c27] hover:border-[#57534e]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                              <span className="font-bold text-white">
+                                {INDONESIAN_ITEMS[pat.resultItemCode]?.icon} {pat.name}
+                              </span>
+                              <span className={ready ? 'text-[#4ade80] text-[9px]' : 'text-[#949e95] text-[9px]'}>
+                                {ready ? 'SIAP' : 'Pola'}
+                              </span>
+                            </div>
+                            <div className="text-[9px] font-mono text-[#949e95] mt-0.5">{pat.hint}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
-                  <span className="px-2 py-1 bg-[#1e1610] border border-[#a16207] text-[#fde047]">
-                    🪵 Kayu: <strong>{getItemCount('kayu_papan')}</strong>
+              );
+            })()}
+
+            {craftMode === 'recipes' && (
+            <>
+            {/* Workbench Tier Banner + Upgrade Bar */}
+            <div
+              data-testid="workbench-tier-banner"
+              className="p-3 bg-[#131915] border border-[#2a372d] rounded flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+            >
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs sm:text-sm font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
+                    {wbSpec.name} (Tier {wb.tier}/3)
                   </span>
-                  <span className="px-2 py-1 bg-[#181b20] border border-[#64748b] text-[#e2e8f0]">
-                    🪨 Batu: <strong>{getItemCount('batu_bata')}</strong>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1a281d] border border-[#2f5236] text-[#86efac]">
+                    Speed {wbSpec.craftSpeedMult}×
                   </span>
-                  <span className="px-2 py-1 bg-[#111827] border border-[#38bdf8] text-[#7dd3fc]">
-                    ⚙️ Besi: <strong>{getItemCount('besi_logam')}</strong>
+                  <span
+                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded border flex items-center gap-1 ${
+                      generatorPowered
+                        ? 'bg-[#12242c] border-[#1e4b5f] text-[#7dd3fc]'
+                        : 'bg-[#281b12] border-[#5f3b1e] text-[#fdba74]'
+                    }`}
+                  >
+                    <Zap className="w-3 h-3" />
+                    {generatorPowered ? 'Generator ON' : 'Generator OFF'}
                   </span>
-                  <span className="px-2 py-1 bg-[#161f18] border border-[#22c55e] text-[#86efac]">
-                    🧶 Kain: <strong>{getItemCount('kain_perca')}</strong>
-                  </span>
-                  <span className="px-2 py-1 bg-[#142029] border border-[#0ea5e9] text-[#bae6fd]">
-                    🔌 Elektronik: <strong>{getItemCount('komponen_elektronik')}</strong>
-                  </span>
-                  <span className="px-2 py-1 bg-[#1f1625] border border-[#c084fc] text-[#e9d5ff]">
-                    🔩 Material Langka: <strong>{getItemCount('inti_baja')}</strong>
-                  </span>
+                  {crafterNpcCount > 0 && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#272013] border border-[#614a1e] text-[#fde047]">
+                      +{crafterNpcCount} NPC Crafter
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] font-mono text-[#949e95]">{wbSpec.subtitle}</p>
+              </div>
+              {nextWbSpec && onUpgradeWorkbench ? (
+                <div className="flex flex-col sm:items-end gap-1 shrink-0">
+                  <div className="flex flex-wrap gap-1">
+                    {nextWbSpec.upgradeCost.map((c) => {
+                      const have = getItemCount(c.itemCode);
+                      const ok = have >= c.quantity;
+                      return (
+                        <span
+                          key={c.itemCode}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                            ok
+                              ? 'bg-[#112416] border-[#265430] text-[#86efac]'
+                              : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
+                          }`}
+                        >
+                          {INDONESIAN_ITEMS[c.itemCode]?.icon} {have}/{c.quantity}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <GameButton
+                    size="sm"
+                    variant={canUpgradeWb ? 'amber' : 'secondary'}
+                    disabled={!canUpgradeWb}
+                    icon={<ArrowUpCircle className="w-3.5 h-3.5" />}
+                    data-testid="upgrade-workbench-btn"
+                    onClick={onUpgradeWorkbench}
+                  >
+                    Upgrade ke {nextWbSpec.name}
+                  </GameButton>
+                </div>
+              ) : (
+                <span className="text-[10px] font-mono font-bold text-[#fde047] uppercase shrink-0">
+                  MAX TIER · INDUSTRIAL
+                </span>
+              )}
+            </div>
+
+            {/* Active Crafting Queue + Output Buffer Storage */}
+            {(wb.queue.length > 0 || wb.outputStorage.length > 0) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {/* Active Queue */}
+                <div
+                  data-testid="crafting-queue-panel"
+                  className="p-2.5 bg-[#111613] border border-[#2a342c] rounded space-y-2"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="font-bold text-[#fde047] flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" /> Antrean Crafting ({wb.queue.length}/{wbSpec.maxQueueLength})
+                    </span>
+                    <span className="text-[#8a948c]">Berjalan otomatis</span>
+                  </div>
+                  {wb.queue.length === 0 ? (
+                    <div className="text-[10px] font-mono text-[#6e7870]">Tidak ada proses aktif.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {wb.queue.map((job, idx) => {
+                        const pct = Math.min(100, Math.round((job.elapsedSeconds / Math.max(0.1, job.totalSeconds)) * 100));
+                        const remSec = Math.max(0, job.totalSeconds - job.elapsedSeconds);
+                        return (
+                          <div
+                            key={job.id}
+                            data-testid={`craft-queue-job-${idx}`}
+                            className="p-2 bg-[#161c18] border border-[#28332b] rounded space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                              <span className="text-white font-bold truncate">
+                                {idx === 0 ? '⚒️ ' : '⏳ '}
+                                {job.name} x{job.resultQuantity}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[#fde047] tabular-nums">
+                                  {idx === 0 ? `${remSec.toFixed(1)}d` : 'Antre'}
+                                </span>
+                                {onCancelCraftQueue && (
+                                  <button
+                                    type="button"
+                                    data-testid={`cancel-queue-btn-${idx}`}
+                                    onClick={() => onCancelCraftQueue(job.id)}
+                                    title="Batalkan & kembalikan bahan"
+                                    className="px-1.5 py-0.5 text-[10px] bg-[#2a1515] hover:bg-[#7f1d1d] border border-[#612727] rounded text-[#fca5a5] cursor-pointer flex items-center gap-0.5"
+                                  >
+                                    <X className="w-3 h-3" /> Batal
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="w-full h-1.5 bg-[#0c100d] rounded overflow-hidden">
+                              <div
+                                className="h-full bg-[#eab308] transition-all duration-100"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Output Storage Buffer (when backpack full) */}
+                <div
+                  data-testid="crafting-output-storage"
+                  className="p-2.5 bg-[#111613] border border-[#2a342c] rounded space-y-2"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="font-bold text-[#86efac] flex items-center gap-1.5">
+                      <PackageCheck className="w-3.5 h-3.5" /> Output Workbench ({wb.outputStorage.length})
+                    </span>
+                    <span className="text-[#8a948c]">Aman jika tas penuh</span>
+                  </div>
+                  {wb.outputStorage.length === 0 ? (
+                    <div className="text-[10px] font-mono text-[#6e7870]">
+                      Hasil craft langsung masuk tas jika ruang tersedia.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-28 overflow-y-auto">
+                      {wb.outputStorage.map((out) => {
+                        const def = INDONESIAN_ITEMS[out.itemCode];
+                        return (
+                          <div
+                            key={out.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1.5 bg-[#161e18] border border-[#2a4230] rounded text-[11px] font-mono"
+                          >
+                            <span className="truncate text-white">
+                              {def?.icon} {def?.name || out.itemCode} x{out.quantity}
+                            </span>
+                            {onClaimCraftOutput && (
+                              <GameButton
+                                size="sm"
+                                variant="success"
+                                data-testid={`claim-output-${out.itemCode}`}
+                                onClick={() => onClaimCraftOutput(out.id)}
+                              >
+                                Ambil
+                              </GameButton>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
+            )}
 
-              {/* SECTION 1: 6 CUTAWAY ROOMS INSIDE THE MARKAS (Unlock & Upgrade Lv.1 Kayu -> Lv.2 Batu -> Lv.3 Besi) */}
-              <div className="p-4 bg-[#141916] border border-[#2F3B32] space-y-3">
+            {/* Quick Gear Repair Strip using Repair Kit */}
+            {repairableGear.length > 0 && onRepairInventoryItem && (
+              <div className="p-2.5 bg-[#141916] border border-[#2c382f] rounded flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-mono text-[#e7e5df]">
+                  <span className="font-bold text-[#38bdf8]">🧰 Perbaiki Gear Rusak:</span>{' '}
+                  Repair Kit dimiliki: <span className="text-[#fde047] font-bold">{getItemCount('kit_perbaikan')}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {repairableGear.slice(0, 4).map((gear) => {
+                    const def = INDONESIAN_ITEMS[gear.itemCode];
+                    const maxD = gear.maxDurability || def?.maxDurability || 100;
+                    return (
+                      <GameButton
+                        key={gear.id}
+                        size="sm"
+                        variant={getItemCount('kit_perbaikan') > 0 ? 'secondary' : 'secondary'}
+                        disabled={getItemCount('kit_perbaikan') <= 0}
+                        onClick={() => onRepairInventoryItem(gear.id)}
+                      >
+                        {def?.icon} {def?.name.split(' ')[0]} ({Math.round((gear.durability / maxD) * 100)}%)
+                      </GameButton>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 10 Crafting Category Filter Tabs */}
+            <div
+              data-testid="crafting-category-filters"
+              className="flex items-center gap-1.5 overflow-x-auto pb-1"
+            >
+              {(['ALL', ...CRAFTING_CATEGORIES] as Array<'ALL' | CraftingCategory>).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  data-testid={`craft-cat-${cat.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-2.5 py-1 text-[10px] sm:text-[11px] font-mono rounded border whitespace-nowrap cursor-pointer transition-colors ${
+                    selectedCategory === cat
+                      ? 'bg-[#eab308] text-[#090c0a] border-[#fef08a] font-bold'
+                      : 'bg-[#151a17] text-[#949e95] border-[#252f27] hover:text-white'
+                  }`}
+                >
+                  {cat === 'ALL' ? `Semua (${CRAFTING_RECIPES.length})` : cat}
+                </button>
+              ))}
+            </div>
+
+            <div
+              data-testid="crafting-recipes-list"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
+            >
+              {filteredRecipes.map((recipe) => {
+                const check = checkCanQueueRecipe({
+                  recipe,
+                  inventory,
+                  workbench: wb,
+                  generatorPowered,
+                });
+                const reqTier = getRecipeWorkbenchTier(recipe);
+                const craftDur = getRecipeCraftDurationSeconds(recipe);
+                const resultDef = INDONESIAN_ITEMS[recipe.resultItemCode];
+                const catLabel = getRecipeCraftingCategory(recipe);
+                return (
+                  <div
+                    key={recipe.code}
+                    data-testid={`recipe-card-${recipe.code}`}
+                    className={`p-3 bg-[#151a17] border rounded flex flex-col justify-between gap-2 ${
+                      wb.tier < reqTier
+                        ? 'border-[#332727] opacity-80'
+                        : check.ok
+                        ? 'border-[#2f4533]'
+                        : 'border-[#263028]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white truncate">
+                          {resultDef?.icon} {resultDef?.name || recipe.name}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#fde047] shrink-0">
+                          x{recipe.resultQuantity}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[9px] font-mono text-[#8a948c]">
+                        <span className="px-1.5 py-0.5 rounded bg-[#0e1310] border border-[#222c24]">
+                          {catLabel}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border ${
+                            wb.tier >= reqTier
+                              ? 'bg-[#121f16] border-[#27472f] text-[#86efac]'
+                              : 'bg-[#2a1616] border-[#5c2626] text-[#fca5a5]'
+                          }`}
+                        >
+                          Tier {reqTier}
+                        </span>
+                        <span className="flex items-center gap-0.5">
+                          <Clock className="w-2.5 h-2.5" /> {craftDur.toFixed(1)}d
+                        </span>
+                        {recipe.requiresBlueprint && (
+                          <span className="text-[#c084fc] flex items-center gap-0.5">
+                            <Lock className="w-2.5 h-2.5" /> Blueprint
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {recipe.ingredients.map((ing) => {
+                          const have = getItemCount(ing.itemCode);
+                          const ok = have >= ing.quantity;
+                          const shortName =
+                            INDONESIAN_ITEMS[ing.itemCode]?.name.split(' ')[0] || ing.itemCode;
+                          return (
+                            <span
+                              key={ing.itemCode}
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                                ok
+                                  ? 'bg-[#112416] border-[#265430] text-[#86efac]'
+                                  : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
+                              }`}
+                            >
+                              {shortName} {have}/{ing.quantity}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <GameButton
+                      size="sm"
+                      variant={check.ok ? 'amber' : 'secondary'}
+                      fullWidth
+                      disabled={!check.ok}
+                      data-testid={`craft-btn-${recipe.code}`}
+                      onClick={() => onCraftRecipe(recipe.code)}
+                      title={check.reason || 'Tambahkan ke antrean crafting'}
+                    >
+                      {check.ok ? 'Craft' : check.reason || 'Material Kurang'}
+                    </GameButton>
+                  </div>
+                );
+              })}
+            </div>
+            </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: BASE STRUCTURES */}
+        {activeTab === 'building' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {BUILDING_BLUEPRINTS.map((bp) => {
+                const haveWood = getItemCount('kayu_papan');
+                const extrasOk = (bp.extraIngredients || []).every(
+                  (ex) => getItemCount(ex.itemCode) >= ex.quantity
+                );
+                const canBuild = haveWood >= bp.woodCost && extrasOk;
+                return (
+                  <div
+                    key={bp.type}
+                    data-testid={`defense-blueprint-${bp.type}`}
+                    className="p-3 bg-[#151a17] border border-[#263028] rounded flex flex-col justify-between gap-2.5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white truncate">
+                          {bp.icon} {bp.name.split(' (')[0]}
+                        </span>
+                        <span className="text-[10px] font-mono text-[#86efac]">
+                          HP {bp.maxHealth}
+                          {bp.damage ? ` · ${bp.damage} DMG` : ''}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10px] text-[#949e95] leading-snug line-clamp-2">
+                        {bp.description}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] font-mono">
+                        <span
+                          className={`px-1.5 py-0.5 rounded border ${
+                            haveWood >= bp.woodCost
+                              ? 'bg-[#112416] border-[#265430] text-[#86efac]'
+                              : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
+                          }`}
+                        >
+                          🪵 {haveWood}/{bp.woodCost}
+                        </span>
+                        {(bp.extraIngredients || []).map((ex) => {
+                          const haveEx = getItemCount(ex.itemCode);
+                          const okEx = haveEx >= ex.quantity;
+                          return (
+                            <span
+                              key={ex.itemCode}
+                              className={`px-1.5 py-0.5 rounded border ${
+                                okEx
+                                  ? 'bg-[#112416] border-[#265430] text-[#86efac]'
+                                  : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
+                              }`}
+                            >
+                              {INDONESIAN_ITEMS[ex.itemCode]?.icon} {haveEx}/{ex.quantity}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <GameButton
+                      size="sm"
+                      variant={canBuild ? 'amber' : 'secondary'}
+                      fullWidth
+                      disabled={!canBuild}
+                      onClick={() => onBuildStructure(bp.type, bp.name.split(' (')[0], bp.woodCost, bp.maxHealth)}
+                    >
+                      Build
+                    </GameButton>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Active Placed Structures Management: Repair / Move / Demolish with Refund */}
+            {structures.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-[#263028]">
+                <div className="text-xs font-mono font-bold uppercase text-[#86efac]">
+                  Struktur Markas Terbangun ({structures.length}) — Perbaiki / Pindah / Bongkar
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {structures.map((st) => {
+                    const isDamaged = st.health < st.maxHealth;
+                    return (
+                      <div
+                        key={st.id}
+                        data-testid={`built-structure-${st.type}`}
+                        className="p-2.5 bg-[#121714] border border-[#253028] rounded flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-white truncate">{st.name}</div>
+                          <div className="text-[10px] font-mono text-[#949e95]">
+                            HP {Math.round(st.health)}/{st.maxHealth} · ({Math.round(st.x)}, {Math.round(st.z)})
+                            {st.type === 'water_storage' ? ` · Air ${Math.round(st.waterStored ?? 65)}%` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isDamaged && onRepairStructure && (
+                            <GameButton size="sm" variant="success" onClick={() => onRepairStructure(st.id)}>
+                              Repair
+                            </GameButton>
+                          )}
+                          {onMoveStructure && (
+                            <GameButton size="sm" variant="secondary" onClick={() => onMoveStructure(st.id)}>
+                              Pindah
+                            </GameButton>
+                          )}
+                          {onDemolishStructure && (
+                            <GameButton
+                              size="sm"
+                              variant="danger"
+                              data-testid={`demolish-structure-${st.id}`}
+                              onClick={() => onDemolishStructure(st.id)}
+                            >
+                              Bongkar
+                            </GameButton>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: BASE UPGRADE (Main Base, 6 Rooms, 6 Parts, Weapon Forge) */}
+        {activeTab === 'markas_upgrade' && (
+          <div className="space-y-4">
+            {/* Visual 4-Tier House Evolution Roadmap */}
+            <div
+              data-testid="markas-tier-roadmap"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#0f1411] border border-[#28342b] rounded p-2.5 font-mono"
+            >
+              {[1, 2, 3, 4].map((lv) => {
+                const tier = BASE_UPGRADE_TIERS[lv];
+                const isDone = mainBaseLvl > lv;
+                const isCurrent = mainBaseLvl === lv;
+                const isNext = mainBaseLvl + 1 === lv;
+                return (
+                  <div
+                    key={lv}
+                    className={`p-2 rounded border text-[10px] transition-all ${
+                      isCurrent
+                        ? 'bg-[#2a1f0a] border-[#fde047] text-[#fef3c7]'
+                        : isDone
+                        ? 'bg-[#102418] border-[#22c55e]/60 text-[#bbf7d0]'
+                        : isNext
+                        ? 'bg-[#171d19] border-[#d97706]/60 text-[#e2e8f0]'
+                        : 'bg-[#111513] border-[#222c25] text-[#64748b]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-bold">
+                      <span>
+                        🏠 Lv.{lv} {tier.tier}
+                      </span>
+                      {isDone && <span className="text-[#4ade80]">✓</span>}
+                      {isCurrent && <span className="text-[#fde047]">SAAT INI</span>}
+                      {isNext && <span className="text-[#fb923c]">NEXT</span>}
+                    </div>
+                    <div className="text-[9px] opacity-85 mt-1">
+                      HP {tier.maxHealth} · {tier.turretLevel} Turret
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Main Base Core + Siege */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+              <div
+                data-testid="markas-upgrade-panel"
+                className="lg:col-span-7 p-3.5 bg-[#151a17] border border-[#2f3c32] rounded space-y-3"
+              >
                 <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-[#0e2216] border border-[#22c55e] text-[#86efac]">
-                      🏠 6 RUANGAN CUTAWAY MARKAS (WORKSHOP, STORAGE, KITCHEN, MEDICAL, DEFENSE, LIVING)
-                    </span>
-                    <h3 className="text-sm font-bold text-[#E8E4D9] mt-1">
-                      Buka & Tingkatkan Fasilitas Ruangan Dalam Rumah Tanpa Atap
-                    </h3>
+                  <div className="text-sm font-bold text-white">
+                    🏠 Rumah Markas · Lv.{mainBaseLvl} ({mainBaseTierSpec.tier})
                   </div>
                   <span className="text-xs font-mono text-[#fde047]">
-                    Terbuka:{' '}
-                    <strong>
-                      {roomOrder.filter((r) => mainBaseRooms[r]?.unlocked).length} / 6 Ruangan
-                    </strong>
+                    Turrets: {mainBase?.turretLevel ?? mainBaseTierSpec.turretLevel}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {roomOrder.map((roomId) => {
-                    const room = mainBaseRooms[roomId];
-                    const curLevel = room.unlocked ? room.level : 0;
-                    const nextLevel = curLevel + 1;
-                    const nextStepCfg =
-                      nextLevel <= 3 ? MARKAS_ROOM_UPGRADE_CONFIGS[roomId][nextLevel] : null;
-                    const canAffordRoom =
-                      nextStepCfg !== null &&
-                      nextStepCfg.cost.every((c) => getItemCount(c.itemCode) >= c.quantity);
+                <StatBar
+                  label="Base Health"
+                  value={mainBaseHp}
+                  max={mainBaseMaxHp}
+                  valueLabel={`${mainBaseHp}/${mainBaseMaxHp}`}
+                  colorClass={mainBaseHp / Math.max(1, mainBaseMaxHp) > 0.45 ? 'bg-[#22c55e]' : 'bg-[#ef4444]'}
+                />
 
+                {nextBaseTierSpec && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase text-[#fde047] font-bold">
+                      Syarat Upgrade ke Lv.{nextBaseTierSpec.level} ({nextBaseTierSpec.tier} · {nextBaseTierSpec.maxHealth} HP · +{nextBaseTierSpec.turretLevel} Turret):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {nextBaseTierSpec.cost.map((c) => {
+                        const have = getItemCount(c.itemCode);
+                        const ok = have >= c.quantity;
+                        return (
+                          <span
+                            key={c.itemCode}
+                            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                              ok
+                                ? 'bg-[#112416] border-[#265430] text-[#86efac]'
+                                : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
+                            }`}
+                          >
+                            {INDONESIAN_ITEMS[c.itemCode]?.icon || '📦'}{' '}
+                            {INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0]} {have}/{c.quantity}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {!canUpgradeMainBase && (
+                      <div className="text-[10px] font-mono text-[#fbbf24] bg-[#22190a] border border-[#78350f] rounded px-2.5 py-1.5">
+                        💡 Material merah masih kurang. Dekati pohon / batu di luar rumah lalu tekan <strong>[E]</strong> untuk menebang/menambang, atau loot peti di sekitar!
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {nextBaseTierSpec && mainBase && (
+                    <GameButton
+                      size="sm"
+                      variant="amber"
+                      data-testid="upgrade-markas-btn"
+                      disabled={!canUpgradeMainBase}
+                      onClick={() => onUpgradeBuildingLevel?.(mainBase.id)}
+                      className={canUpgradeMainBase ? 'afterfall-glow-pulse' : ''}
+                    >
+                      Upgrade Rumah ke Lv.{nextBaseTierSpec.level} ({nextBaseTierSpec.tier})
+                    </GameButton>
+                  )}
+                  {mainBase && (
+                    <GameButton
+                      size="sm"
+                      variant="success"
+                      icon={<Wrench className="w-3.5 h-3.5" />}
+                      data-testid="repair-markas-btn"
+                      disabled={!canRepairMainBase}
+                      onClick={() => onRepairBuildingHealth?.(mainBase.id)}
+                    >
+                      Repair
+                    </GameButton>
+                  )}
+                  {mainBase && onBarricadeWindows && (
+                    <GameButton
+                      size="sm"
+                      variant="secondary"
+                      icon={<Shield className="w-3.5 h-3.5 text-[#fde047]" />}
+                      data-testid="barricade-windows-btn"
+                      disabled={(mainBase.windowBarricadeLevel ?? 0) >= 2}
+                      onClick={() => onBarricadeWindows(mainBase.id)}
+                    >
+                      {(mainBase.windowBarricadeLevel ?? 0) >= 2
+                        ? 'Jendela Terbarikade (MAX)'
+                        : `Barikade Jendela Lv.${(mainBase.windowBarricadeLevel ?? 0) + 1}`}
+                    </GameButton>
+                  )}
+                  <GameButton
+                    size="sm"
+                    variant="secondary"
+                    icon={<Home className="w-3.5 h-3.5 text-[#4ade80]" />}
+                    onClick={() => {
+                      setActiveTab('building');
+                      onTabChange?.('building');
+                    }}
+                  >
+                    Bangun Pagar / Barikade →
+                  </GameButton>
+                  <GameButton
+                    size="sm"
+                    variant="danger"
+                    icon={<Flame className="w-3.5 h-3.5" />}
+                    data-testid="trigger-siege-now-btn"
+                    onClick={() => onTriggerZombieSiegeNow?.()}
+                  >
+                    Start Raid #{baseSiegeState?.waveNumber || 1}
+                  </GameButton>
+                </div>
+
+                {/* Configurable Base Raid Interval & Last Raid Report */}
+                {baseSiegeState && (
+                  <div className="pt-2 border-t border-[#263229] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[#949e95]">Interval Raid:</span>
+                      {([5, 10, 15] as const).map((m) => {
+                        const active = Math.round((baseSiegeState.cycleDurationSeconds || 600) / 60) === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            data-testid={`raid-interval-${m}m`}
+                            onClick={() => onSetSiegeCycleMinutes?.(m)}
+                            className={`px-2 py-0.5 rounded border cursor-pointer ${
+                              active
+                                ? 'bg-[#ca8a04] border-[#fde047] text-[#090c0a] font-bold'
+                                : 'bg-[#101512] border-[#28332b] text-[#a8a29e] hover:text-white'
+                            }`}
+                          >
+                            {m}m
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {baseSiegeState.lastRaidSummary && (
+                      <span className="text-[#86efac]">
+                        Terakhir: Wave #{baseSiegeState.lastRaidSummary.waveNumber} · {baseSiegeState.lastRaidSummary.zombiesDefeated} Kills · -{baseSiegeState.lastRaidSummary.baseDamageTaken} HP
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Weapon Forge */}
+              <div className="lg:col-span-5 p-3.5 bg-[#151a17] border border-[#2f3c32] rounded space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[#fca5a5] uppercase">
+                  <Swords className="w-3.5 h-3.5" /> Weapon Upgrade
+                </div>
+                <div className="space-y-2 max-h-40 overflow-y-auto">
+                  {weaponItems.map((wep) => {
+                    const def = INDONESIAN_ITEMS[wep.itemCode];
+                    const curLvl = wep.upgradeLevel || 1;
+                    const nextSpec = WEAPON_UPGRADE_TIERS[curLvl + 1] || null;
+                    const canUp =
+                      nextSpec !== null &&
+                      nextSpec.cost.every((c) => getItemCount(c.itemCode) >= c.quantity);
                     return (
                       <div
-                        key={roomId}
-                        data-testid={`markas-room-card-${roomId}`}
-                        className={`p-3 border flex flex-col justify-between gap-2 ${
-                          room.unlocked
-                            ? 'bg-[#101412] border-[#38453B]'
-                            : 'bg-[#0c0f0d] border-[#222823] opacity-90'
-                        }`}
+                        key={wep.id}
+                        className="p-2 bg-[#0e120f] border border-[#252f27] rounded flex items-center justify-between gap-2 text-xs font-mono"
                       >
-                        <div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-bold text-[#E8E4D9]">{room.name}</span>
-                            <span
-                              data-testid={`markas-room-badge-${roomId}`}
-                              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 border ${
-                                room.unlocked
-                                  ? 'bg-[#172b1c] border-[#22c55e] text-[#86efac]'
-                                  : 'bg-[#261616] border-[#ef4444] text-[#fca5a5]'
-                              }`}
-                            >
-                              {room.unlocked ? `LV.${room.level} ${room.tier.toUpperCase()}` : '🔒 TERKUNCI'}
-                            </span>
+                        <div className="min-w-0">
+                          <div className="text-white font-bold truncate">
+                            {def?.icon} {def?.name.split(' ')[0]} Lv.{curLvl}
                           </div>
-                          <p className="text-[11px] text-[#949E95] mt-1">{room.description}</p>
-                        </div>
-
-                        {nextStepCfg ? (
-                          <div className="space-y-1.5 pt-1.5 border-t border-[#1D221E]">
-                            <div className="flex flex-wrap gap-1">
-                              {nextStepCfg.cost.map((c) => {
-                                const have = getItemCount(c.itemCode);
-                                const ok = have >= c.quantity;
-                                return (
-                                  <span
-                                    key={c.itemCode}
-                                    className={`text-[10px] font-mono px-1.5 py-0.5 border ${
-                                      ok
-                                        ? 'bg-[#132217] border-[#2C5234] text-[#68D37A]'
-                                        : 'bg-[#241414] border-[#522828] text-[#E06C6D]'
-                                    }`}
-                                  >
-                                    {INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0] || c.itemCode}:{' '}
-                                    {have}/{c.quantity}
-                                  </span>
-                                );
-                              })}
+                          {nextSpec && (
+                            <div className="text-[10px] text-[#949e95]">
+                              {nextSpec.cost.map((c) => `${c.quantity} ${INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0]}`).join(' · ')}
                             </div>
-                            <button
-                              type="button"
-                              data-testid={`room-upgrade-btn-${roomId}`}
-                              disabled={!canAffordRoom || !mainBase}
-                              onClick={() => mainBase && onUnlockOrUpgradeRoom?.(mainBase.id, roomId)}
-                              className={`w-full py-1.5 px-2 text-[11px] font-mono font-bold uppercase transition-colors ${
-                                canAffordRoom
-                                  ? 'bg-[#22c55e] hover:bg-[#4ade80] text-[#090c0a] cursor-pointer'
-                                  : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                              }`}
-                            >
-                              {curLevel === 0
-                                ? `🔓 BANGUN RUANGAN (LV.1 KAYU)`
-                                : `⬆️ UPGRADE KE LV.${nextStepCfg.level} (${nextStepCfg.tier.toUpperCase()})`}
-                            </button>
-                          </div>
+                          )}
+                        </div>
+                        {nextSpec ? (
+                          <GameButton
+                            size="sm"
+                            variant="amber"
+                            disabled={!canUp}
+                            onClick={() => onUpgradeWeaponTier?.(wep.id)}
+                          >
+                            Upgrade
+                          </GameButton>
                         ) : (
-                          <div className="text-[10px] font-mono text-[#86efac] pt-1 border-t border-[#1D221E]">
-                            ★ Ruangan Level Maksimal (LV.3 Besi)
-                          </div>
+                          <span className="text-[10px] text-[#86efac]">MAX</span>
                         )}
                       </div>
                     );
                   })}
                 </div>
               </div>
-
-              {/* SECTION 2: 6 MODULAR BUILDING PARTS (Dinding, Pintu, Jendela, Lantai, Ruangan, Fasilitas) */}
-              <div className="p-4 bg-[#141916] border border-[#2F3B32] space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-[#1e1b10] border border-[#facc15] text-[#fde08a]">
-                      🧱 6 BAGIAN BANGUNAN TERPISAH (DINDING • PINTU • JENDELA • LANTAI • RUANGAN • FASILITAS)
-                    </span>
-                    <h3 className="text-sm font-bold text-[#E8E4D9] mt-1">
-                      Upgrade Material (Lv.1 Kayu → Lv.2 Batu → Lv.3 Besi) & Perbaiki Kerusakan Bagian Rumah
-                    </h3>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {partOrder.map((partKey) => {
-                    const part = mainBaseParts[partKey];
-                    const nextLevel = part.level + 1;
-                    const nextCfg =
-                      nextLevel <= 3 ? BUILDING_PART_UPGRADE_CONFIGS[partKey][nextLevel] : null;
-                    const canUpgradePart =
-                      nextCfg !== null &&
-                      nextCfg.cost.every((c) => getItemCount(c.itemCode) >= c.quantity);
-                    const isDamaged = part.health < part.maxHealth;
-                    const canRepairPart =
-                      isDamaged &&
-                      (getItemCount('kayu_papan') >= 1 ||
-                        getItemCount('batu_bata') >= 1 ||
-                        getItemCount('besi_logam') >= 1);
-                    const hpPct = Math.max(
-                      0,
-                      Math.min(100, Math.round((part.health / Math.max(1, part.maxHealth)) * 100))
-                    );
-
-                    return (
-                      <div
-                        key={partKey}
-                        data-testid={`building-part-card-${partKey}`}
-                        className="p-3 bg-[#101412] border border-[#2F3B32] flex flex-col justify-between gap-2"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-[#E8E4D9]">{part.name}</span>
-                            <span
-                              data-testid={`building-part-badge-${partKey}`}
-                              className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-[#1c1910] border border-[#facc15] text-[#fde08a]"
-                            >
-                              LV.{part.level} {part.tier.toUpperCase()}
-                            </span>
-                          </div>
-                          <div className="mt-1.5 space-y-1">
-                            <div className="flex items-center justify-between text-[11px] font-mono">
-                              <span className="text-[#86efac]">
-                                HP: {part.health} / {part.maxHealth}
-                              </span>
-                              <span
-                                className={
-                                  part.health <= 0
-                                    ? 'text-[#ef4444] font-bold'
-                                    : 'text-[#949E95]'
-                                }
-                              >
-                                {part.health <= 0 ? 'HANCUR / JEBOL!' : `${hpPct}% UTUH`}
-                              </span>
-                            </div>
-                            <div className="w-full h-2 bg-[#090c0a] border border-[#263028] overflow-hidden">
-                              <div
-                                className={`h-full ${
-                                  hpPct > 55
-                                    ? 'bg-[#22c55e]'
-                                    : hpPct > 25
-                                    ? 'bg-[#eab308]'
-                                    : 'bg-[#ef4444]'
-                                }`}
-                                style={{ width: `${hpPct}%` }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5 pt-1.5 border-t border-[#1D221E]">
-                          {nextCfg && (
-                            <div className="flex flex-wrap gap-1">
-                              {nextCfg.cost.map((c) => {
-                                const have = getItemCount(c.itemCode);
-                                const ok = have >= c.quantity;
-                                return (
-                                  <span
-                                    key={c.itemCode}
-                                    className={`text-[10px] font-mono px-1.5 py-0.5 border ${
-                                      ok
-                                        ? 'bg-[#132217] border-[#2C5234] text-[#68D37A]'
-                                        : 'bg-[#241414] border-[#522828] text-[#E06C6D]'
-                                    }`}
-                                  >
-                                    {INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0] || c.itemCode}:{' '}
-                                    {have}/{c.quantity}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-1.5">
-                            {nextCfg ? (
-                              <button
-                                type="button"
-                                data-testid={`part-upgrade-btn-${partKey}`}
-                                disabled={!canUpgradePart || !mainBase}
-                                onClick={() =>
-                                  mainBase && onUpgradeBuildingPart?.(mainBase.id, partKey)
-                                }
-                                className={`flex-1 py-1.5 px-2 text-[10px] font-mono font-bold uppercase transition-colors ${
-                                  canUpgradePart
-                                    ? 'bg-[#facc15] hover:bg-[#fde047] text-[#090c0a] cursor-pointer'
-                                    : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                                }`}
-                              >
-                                ⬆️ LV.{nextCfg.level} {nextCfg.tier.toUpperCase()} ({nextCfg.maxHealth} HP)
-                              </button>
-                            ) : (
-                              <span className="flex-1 text-[10px] font-mono text-[#86efac]">
-                                ★ LV.3 BESI MAKS
-                              </span>
-                            )}
-
-                            <button
-                              type="button"
-                              data-testid={`part-repair-btn-${partKey}`}
-                              disabled={!canRepairPart || !mainBase}
-                              onClick={() =>
-                                mainBase && onRepairBuildingPart?.(mainBase.id, partKey)
-                              }
-                              className={`py-1.5 px-2 text-[10px] font-mono font-bold uppercase transition-colors ${
-                                canRepairPart
-                                  ? 'bg-[#22c55e] hover:bg-[#4ade80] text-[#090c0a] cursor-pointer'
-                                  : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                              }`}
-                            >
-                              🔧 Perbaiki
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* LEFT COLUMN: RUANG KONSTRUKSI MARKAS (CoC Building Level, HP Bar & Scaled Destruction) */}
-                <div className="lg:col-span-6 space-y-4">
-                  <div className="p-4 bg-[#151916] border border-[#38453B] space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-[#0e2216] border border-[#22c55e] text-[#86efac]">
-                          🏰 STRUKTUR UTAMA MARKAS (SISTEM COC)
-                        </span>
-                        <h3 className="text-sm font-bold text-[#E8E4D9] mt-1.5">
-                          {mainBase?.name || 'Markas Utama Wanasurya'} — LV.{mainBaseLvl}{' '}
-                          {mainBaseTierSpec.tier.toUpperCase()}
-                        </h3>
-                      </div>
-                      <span
-                        data-testid="markas-level-badge"
-                        className="px-2.5 py-1 bg-[#1c1910] border border-[#facc15] text-xs font-mono font-bold text-[#fde08a]"
-                      >
-                        LV.{mainBaseLvl} {mainBaseTierSpec.tier.toUpperCase()}
-                      </span>
-                    </div>
-
-                    {/* CoC Health & Scaled Destruction Progress Bar */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-xs font-mono">
-                        <span className="text-[#86efac] font-bold">
-                          DARAH MARKAS: {mainBaseHp} / {mainBaseMaxHp} HP
-                        </span>
-                        <span
-                          data-testid="markas-destruction-label"
-                          className={
-                            mainBaseDestruction > 50 ? 'text-[#ef4444] font-bold' : 'text-[#fde047]'
-                          }
-                        >
-                          KERUSAKAN SKALA COC: {mainBaseDestruction}% HANCUR
-                        </span>
-                      </div>
-                      <div className="w-full h-3 bg-[#090c0a] border border-[#2D352E] overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${
-                            mainBaseHp / Math.max(1, mainBaseMaxHp) > 0.55
-                              ? 'bg-[#22c55e]'
-                              : mainBaseHp / Math.max(1, mainBaseMaxHp) > 0.25
-                              ? 'bg-[#eab308]'
-                              : 'bg-[#ef4444]'
-                          }`}
-                          style={{
-                            width: `${Math.max(0, Math.min(100, (mainBaseHp / Math.max(1, mainBaseMaxHp)) * 100))}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] font-mono text-[#949E95]">
-                        <span>Armor Tembok: {Math.round(mainBaseTierSpec.armorReduction * 100)}% Reduksi DMG</span>
-                        <span>Turret Otomatis: {mainBase?.turretLevel ?? mainBaseTierSpec.turretLevel} Unit Aktif</span>
-                      </div>
-                    </div>
-
-                    {/* Next Markas Upgrade Tier Requirements */}
-                    {nextBaseTierSpec ? (
-                      <div className="p-3 bg-[#101311] border border-[#262E28] space-y-2">
-                        <div className="text-xs font-mono font-bold text-[#fde047]">
-                          UPGRADE KESELURUHAN MARKAS KE LV.{nextBaseTierSpec.level} ({nextBaseTierSpec.name}):
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {nextBaseTierSpec.cost.map((c) => {
-                            const have = getItemCount(c.itemCode);
-                            const ok = have >= c.quantity;
-                            return (
-                              <span
-                                key={c.itemCode}
-                                className={`text-xs font-mono px-2 py-0.5 border ${
-                                  ok
-                                    ? 'bg-[#132217] border-[#2C5234] text-[#68D37A]'
-                                    : 'bg-[#241414] border-[#522828] text-[#E06C6D]'
-                                }`}
-                              >
-                                {INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0] || c.itemCode}: {have}/{c.quantity}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="p-3 bg-[#132217] border border-[#2C5234] text-xs font-mono text-[#86efac]">
-                        ★ Markas Utama telah mencapai Level Maksimal (LV.4 Benteng Baja Taktis · 10.000 HP)!
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      {nextBaseTierSpec && mainBase && (
-                        <button
-                          type="button"
-                          data-testid="upgrade-markas-btn"
-                          disabled={!canUpgradeMainBase}
-                          onClick={() => onUpgradeBuildingLevel?.(mainBase.id)}
-                          className={`flex-1 py-2 px-3 text-xs font-mono font-bold uppercase transition-colors ${
-                            canUpgradeMainBase
-                              ? 'bg-[#facc15] hover:bg-[#fde047] text-[#090c0a] cursor-pointer'
-                              : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                          }`}
-                        >
-                          {canUpgradeMainBase
-                            ? `⬆️ UPGRADE MARKAS KE LV.${nextBaseTierSpec.level} (${nextBaseTierSpec.tier.toUpperCase()})`
-                            : `MATERIAL UPGRADE LV.${nextBaseTierSpec.level} KURANG`}
-                        </button>
-                      )}
-
-                      {mainBase && (
-                        <button
-                          type="button"
-                          data-testid="repair-markas-btn"
-                          disabled={!canRepairMainBase}
-                          onClick={() => onRepairBuildingHealth?.(mainBase.id)}
-                          className={`py-2 px-3 text-xs font-mono font-bold uppercase transition-colors ${
-                            canRepairMainBase
-                              ? 'bg-[#22c55e] hover:bg-[#4ade80] text-[#090c0a] cursor-pointer'
-                              : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                          }`}
-                        >
-                          🔧 PERBAIKI DARAH MARKAS (+450 HP)
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Zombie Siege Wave Control Card (10/15 Min Cycle + Instant Siege Test Trigger) */}
-                  <div className="p-4 bg-[#191313] border border-[#7f1d1d] space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono font-bold uppercase text-[#fca5a5] flex items-center gap-1.5">
-                        <Flame className="w-4 h-4 text-[#ef4444]" /> SIKLUS SERANGAN ZOMBIE (00–09M EKSPLORASI • 10M PERINGATAN • 10–15M SERANGAN)
-                      </span>
-                      <span
-                        data-testid="modal-siege-phase-badge"
-                        className={`text-[11px] font-mono font-bold px-2 py-0.5 border ${
-                          baseSiegeState?.phase === 'SIEGE_ACTIVE'
-                            ? 'bg-[#7f1d1d] border-[#ef4444] text-white animate-pulse'
-                            : 'bg-[#1e2620] border-[#38453B] text-[#fde047]'
-                        }`}
-                      >
-                        {baseSiegeState?.phase === 'SIEGE_ACTIVE'
-                          ? `🚨 SERANGAN AKTIF (${baseSiegeState.zombiesRemainingInWave} ZOMBIE)`
-                          : `⏱️ HITUNG MUNDUR: ${siegeTimerFormatted}`}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#d6d3cd]">
-                      Zombie mencari jalur menuju markas, menghancurkan Pintu, Jendela, dan Dinding, lalu masuk ke dalam rumah jika pertahanan jebol!
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        data-testid="trigger-siege-now-btn"
-                        onClick={() => onTriggerZombieSiegeNow?.()}
-                        className="px-3 py-1.5 bg-[#dc2626] hover:bg-[#ef4444] text-white text-xs font-mono font-bold uppercase cursor-pointer"
-                      >
-                        ⚡ Panggil Serangan Zombie Sekarang (Gelombang #{baseSiegeState?.waveNumber || 1})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSetSiegeCycleMinutes?.(10)}
-                        className={`px-2.5 py-1.5 text-xs font-mono border cursor-pointer ${
-                          (baseSiegeState?.cycleDurationSeconds || 600) === 600
-                            ? 'bg-[#263028] border-[#86efac] text-[#86efac] font-bold'
-                            : 'bg-[#141815] border-[#2D352E] text-[#949E95]'
-                        }`}
-                      >
-                        Normal (10 Menit)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSetSiegeCycleMinutes?.(15)}
-                        className={`px-2.5 py-1.5 text-xs font-mono border cursor-pointer ${
-                          baseSiegeState?.cycleDurationSeconds === 900
-                            ? 'bg-[#263028] border-[#86efac] text-[#86efac] font-bold'
-                            : 'bg-[#141815] border-[#2D352E] text-[#949E95]'
-                        }`}
-                      >
-                        Santai (15 Menit)
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* RIGHT COLUMN: WORKSHOP TEMPA & UPGRADE SENJATA (Kayu -> Batu -> Besi -> Baja) */}
-                <div className="lg:col-span-6 space-y-4">
-                  <div className="p-4 bg-[#151916] border border-[#38453B] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-[#2a1414] border border-[#f87171] text-[#fca5a5]">
-                          ⚔️ WORKSHOP SENJATA (KAYU → BATU → BESI → BAJA)
-                        </span>
-                        <h3 className="text-sm font-bold text-[#E8E4D9] mt-1.5">
-                          Tempa & Tingkatkan Daya Hancur Senjata ({weaponInventoryItems.length} Senjata)
-                        </h3>
-                      </div>
-                      <Swords className="w-5 h-5 text-[#f87171]" />
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {weaponInventoryItems.map((wepItem) => {
-                        const def = INDONESIAN_ITEMS[wepItem.itemCode];
-                        const curLvl = wepItem.upgradeLevel || 1;
-                        const curSpec =
-                          WEAPON_UPGRADE_TIERS[curLvl] ||
-                          WEAPON_UPGRADE_TIERS[1];
-                        const nextSpec =
-                          WEAPON_UPGRADE_TIERS[curLvl + 1] || null;
-                        const baseDmg = def?.weaponStats?.damage || 35;
-                        const currentScaledDmg = Math.round(baseDmg * curSpec.damageMultiplier);
-                        const nextScaledDmg = nextSpec
-                          ? Math.round(baseDmg * nextSpec.damageMultiplier)
-                          : currentScaledDmg;
-                        const canUpgradeWep =
-                          nextSpec !== null &&
-                          nextSpec.cost.every((c) => getItemCount(c.itemCode) >= c.quantity);
-
-                        return (
-                          <div
-                            key={wepItem.id}
-                            data-testid={`weapon-upgrade-card-${wepItem.itemCode}`}
-                            className="p-3 bg-[#101311] border border-[#262E28] flex flex-col gap-2"
-                          >
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className="text-base">{def?.icon || '🔪'}</span>
-                                <div>
-                                  <div className="text-xs font-bold text-[#E8E4D9]">
-                                    {def?.name || wepItem.itemCode}{' '}
-                                    {wepItem.isEquipped && (
-                                      <span className="text-[10px] font-mono text-[#86efac]">
-                                        [DIPAKAI]
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] font-mono text-[#facc15]">
-                                    Level Saat Ini: LV.{curLvl} {curSpec.tier.toUpperCase()} • DMG:{' '}
-                                    <strong>{currentScaledDmg}</strong>
-                                  </div>
-                                </div>
-                              </div>
-                              {nextSpec && (
-                                <span className="text-[11px] font-mono text-[#86efac]">
-                                  → LV.{nextSpec.level} ({nextScaledDmg} DMG)
-                                </span>
-                              )}
-                            </div>
-
-                            {nextSpec ? (
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1D221E]">
-                                <div className="flex flex-wrap gap-1.5">
-                                  {nextSpec.cost.map((c) => {
-                                    const have = getItemCount(c.itemCode);
-                                    const ok = have >= c.quantity;
-                                    return (
-                                      <span
-                                        key={c.itemCode}
-                                        className={`text-[11px] font-mono px-1.5 py-0.5 border ${
-                                          ok
-                                            ? 'bg-[#132217] border-[#2C5234] text-[#68D37A]'
-                                            : 'bg-[#241414] border-[#522828] text-[#E06C6D]'
-                                        }`}
-                                      >
-                                        {INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0] ||
-                                          c.itemCode}
-                                        : {have}/{c.quantity}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                                <button
-                                  type="button"
-                                  data-testid={`upgrade-weapon-btn-${wepItem.itemCode}`}
-                                  disabled={!canUpgradeWep}
-                                  onClick={() => onUpgradeWeaponTier?.(wepItem.id)}
-                                  className={`px-3 py-1 text-xs font-mono font-bold uppercase transition-colors ${
-                                    canUpgradeWep
-                                      ? 'bg-[#D96B27] hover:bg-[#E87A35] text-[#0D0F0E] cursor-pointer'
-                                      : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                                  }`}
-                                >
-                                  {canUpgradeWep
-                                    ? `UPGRADE KE LV.${nextSpec.level} ${nextSpec.tier.toUpperCase()}`
-                                    : 'MATERIAL KURANG'}
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="text-[11px] font-mono text-[#86efac]">
-                                ★ Senjata Mencapai Tier Maksimal (LV.4 Baja Taktis)
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
-          )}
 
-          {activeTab === 'crafting' && (
-            <div className="space-y-4">
-              {/* 5 Workstation Filter Tabs */}
-              <div
-                data-testid="workstation-filter-bar"
-                className="flex flex-wrap items-center gap-1.5 p-2.5 bg-[#141916] border border-[#2D352E]"
-              >
-                {workstations.map((ws) => (
-                  <button
-                    key={ws}
-                    type="button"
-                    data-testid={`ws-tab-${ws.replace(/\s+/g, '-').toLowerCase()}`}
-                    onClick={() => setSelectedWorkstation(ws)}
-                    className={`px-3 py-1.5 text-xs font-mono uppercase border transition-colors cursor-pointer ${
-                      selectedWorkstation === ws
-                        ? 'bg-[#D96B27] text-[#0D0F0E] border-[#E87A35] font-bold'
-                        : 'bg-[#101311] text-[#949E95] border-[#262E28] hover:text-white'
-                    }`}
-                  >
-                    {ws === 'ALL' ? `Semua Workstation (${CRAFTING_RECIPES.length})` : ws}
-                  </button>
-                ))}
+            {/* 6 Base Rooms */}
+            <div>
+              <div className="text-xs font-mono font-bold uppercase text-[#86efac] mb-2">
+                Base Rooms
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {filteredRecipes.map((recipe) => {
-                const craftable = canCraftRecipe(recipe, inventory);
-                const resultDef = INDONESIAN_ITEMS[recipe.resultItemCode];
-                return (
-                  <div
-                    key={recipe.code}
-                    data-testid={`recipe-card-${recipe.code}`}
-                    className={`p-4 border flex flex-col justify-between ${
-                      craftable
-                        ? 'bg-[#161B18] border-[#38453B]'
-                        : 'bg-[#121513] border-[#222823] opacity-80'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="text-sm font-bold text-[#E8E4D9]">{recipe.name}</span>
-                          <span className="ml-2 text-xs font-mono text-[#E5A93C]">
-                            x{recipe.resultQuantity}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-[#0D100E] border border-[#2D352E] text-[#fde047]">
-                          {recipe.workstation || recipe.category}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#949E95] mt-1">{recipe.description}</p>
-
-                      <div className="mt-3 pt-2.5 border-t border-[#222823] space-y-1">
-                        <div className="text-[10px] font-mono text-[#949E95] uppercase">
-                          KOMPONEN YANG DIBUTUHKAN:
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {recipe.ingredients.map((ing) => {
-                            const have = getItemCount(ing.itemCode);
-                            const enough = have >= ing.quantity;
-                            const ingName = INDONESIAN_ITEMS[ing.itemCode]?.name || ing.itemCode;
-                            return (
-                              <span
-                                key={ing.itemCode}
-                                className={`text-xs font-mono px-2 py-0.5 border ${
-                                  enough
-                                    ? 'bg-[#132217] border-[#2C5234] text-[#68D37A]'
-                                    : 'bg-[#241414] border-[#522828] text-[#E06C6D]'
-                                }`}
-                              >
-                                {ingName}: {have}/{ing.quantity}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between">
-                      <span className="text-[11px] font-mono text-[#949E95]">
-                        Output: {resultDef?.icon} {resultDef?.name}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={!craftable}
-                        onClick={() => onCraftRecipe(recipe.code)}
-                        className={`px-4 py-1.5 text-xs font-mono font-bold uppercase tracking-wider transition-colors ${
-                          craftable
-                            ? 'bg-[#D96B27] hover:bg-[#E87A35] text-[#0D0F0E] cursor-pointer'
-                            : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                        }`}
-                      >
-                        {craftable ? 'RAKIT SEKARANG' : 'BAHAN KURANG'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'building' && (
-            <div className="space-y-5">
-              <div className="p-3.5 bg-[#161B18] border border-[#2D352E] flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs font-mono font-bold uppercase text-[#E5A93C]">
-                    SISTEM PERTAHANAN MARKAS (WOODEN FENCE, STONE WALL, IRON WALL, REINFORCED DOOR, SPIKE TRAP, WATCHTOWER, ALARM, LIGHTING)
-                  </h3>
-                  <p className="text-xs text-[#949E95] mt-0.5">
-                    Setiap struktur pertahanan memiliki HP, Material Tier, Damage Resistance, dan Spike Trap melukai zombie secara otomatis.
-                  </p>
-                </div>
-                <span className="text-xs font-mono text-[#949E95]">
-                  Papan Kayu Tersedia: <strong className="text-[#E8E4D9]">{getItemCount('kayu_papan')}</strong>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                {BUILDING_BLUEPRINTS.map((bp) => {
-                  const have = getItemCount('kayu_papan');
-                  const canBuild = have >= bp.woodCost;
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {roomOrder.map((roomId) => {
+                  const room = mainBaseRooms[roomId];
+                  const curLevel = room.unlocked ? room.level : 0;
+                  const nextCfg = curLevel < 3 ? MARKAS_ROOM_UPGRADE_CONFIGS[roomId][curLevel + 1] : null;
+                  const canAfford =
+                    nextCfg !== null &&
+                    nextCfg.cost.every((c) => getItemCount(c.itemCode) >= c.quantity);
                   return (
                     <div
-                      key={bp.type}
-                      data-testid={`defense-blueprint-${bp.type}`}
-                      className="p-4 bg-[#151916] border border-[#262E28] flex flex-col justify-between"
+                      key={roomId}
+                      data-testid={`markas-room-card-${roomId}`}
+                      className="p-3 bg-[#141916] border border-[#263028] rounded flex flex-col justify-between gap-2"
                     >
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-[#E8E4D9]">
-                            {bp.icon} {bp.name}
-                          </span>
-                          <span className="text-[11px] font-mono text-[#3B8246]">HP {bp.maxHealth}</span>
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 text-[10px] font-mono">
-                          <span className="px-1.5 py-0.5 bg-[#0D100E] border border-[#2D352E] text-[#fde047]">
-                            MATERIAL: {(bp.materialLabel || 'Kayu').toUpperCase()}
-                          </span>
-                          <span className="px-1.5 py-0.5 bg-[#0D100E] border border-[#2D352E] text-[#7dd3fc]">
-                            RESIST: {Math.round((bp.damageResistance || 0.1) * 100)}%
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#949E95] mt-1.5">{bp.description}</p>
-                        <div className="mt-3 text-xs font-mono text-[#E5A93C]">
-                          Biaya: {bp.woodCost}x Papan Kayu (Tersedia: {have})
-                        </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white truncate">
+                          {room.name.split(' (')[0]}
+                        </span>
+                        <span className="text-[10px] font-mono text-[#fde047]">
+                          {room.unlocked ? `Lv.${room.level}` : 'Locked'}
+                        </span>
                       </div>
-
-                      <button
-                        type="button"
-                        disabled={!canBuild}
-                        onClick={() => onBuildStructure(bp.type, bp.name, bp.woodCost, bp.maxHealth)}
-                        className={`mt-4 w-full py-2 text-xs font-mono font-bold uppercase transition-colors ${
-                          canBuild
-                            ? 'bg-[#D96B27] hover:bg-[#E87A35] text-[#0D0F0E] cursor-pointer'
-                            : 'bg-[#1D221E] text-[#5C665E] border border-[#2A302B] cursor-not-allowed'
-                        }`}
-                      >
-                        {canBuild ? 'BANGUN DI POSISI INI' : 'MATERIAL KURANG'}
-                      </button>
+                      {nextCfg ? (
+                        <>
+                          <div className="text-[10px] font-mono text-[#949e95]">
+                            {nextCfg.cost
+                              .map((c) => `${INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0]} ${getItemCount(c.itemCode)}/${c.quantity}`)
+                              .join(' · ')}
+                          </div>
+                          <GameButton
+                            size="sm"
+                            variant={canAfford ? 'success' : 'secondary'}
+                            fullWidth
+                            disabled={!canAfford || !mainBase}
+                            data-testid={`room-upgrade-btn-${roomId}`}
+                            onClick={() => mainBase && onUnlockOrUpgradeRoom?.(mainBase.id, roomId)}
+                          >
+                            {curLevel === 0 ? 'Unlock' : 'Upgrade'}
+                          </GameButton>
+                        </>
+                      ) : (
+                        <div className="text-[10px] font-mono text-[#86efac]">Max Level</div>
+                      )}
                     </div>
                   );
                 })}
               </div>
             </div>
-          )}
 
-          {activeTab === 'farming' && (
-            <div className="space-y-5">
-              {/* Plant New Crop */}
-              <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <h3 className="text-xs font-mono uppercase tracking-wider text-[#949E95]">
-                    TANAM KOMODITAS PANGAN NUSANTARA (8 VARIETAS TROPIS)
-                  </h3>
-                  <span className="text-xs font-mono text-[#E5A93C]">
-                    Benih Tersedia: {getItemCount('benih_tanaman')}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {INDONESIAN_CROPS.map((crop) => {
-                    const seedCount = getItemCount('benih_tanaman');
-                    return (
-                      <div
-                        key={crop.type}
-                        className="p-3 bg-[#151916] border border-[#262E28] flex flex-col justify-between"
-                      >
-                        <div>
-                          <div className="text-xs font-bold text-[#E8E4D9]">{crop.name}</div>
-                          <div className="text-[10px] font-mono text-[#949E95] mt-0.5">
-                            Siklus: {crop.growSeconds}d • Hasil: +{crop.yieldQty} Panen
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onPlantCrop(crop.type)}
-                          className="mt-2.5 w-full py-1.5 bg-[#3B8246] hover:bg-[#489955] text-white text-[11px] font-mono font-bold cursor-pointer"
-                        >
-                          {seedCount > 0 ? 'TANAM PETAK BARU' : 'TANAM (DARURAT)'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+            {/* 6 Building Parts */}
+            <div>
+              <div className="text-xs font-mono font-bold uppercase text-[#fde047] mb-2">
+                Structure Parts
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {partOrder.map((partKey) => {
+                  const part = mainBaseParts[partKey];
+                  const nextCfg =
+                    part.level < 3 ? BUILDING_PART_UPGRADE_CONFIGS[partKey][part.level + 1] : null;
+                  const canUp =
+                    nextCfg !== null &&
+                    nextCfg.cost.every((c) => getItemCount(c.itemCode) >= c.quantity);
+                  const canRep =
+                    part.health < part.maxHealth &&
+                    (getItemCount('kayu_papan') >= 1 ||
+                      getItemCount('batu_bata') >= 1 ||
+                      getItemCount('besi_logam') >= 1);
 
-              {/* Active Farming Plots */}
-              <div>
-                <h3 className="text-xs font-mono uppercase tracking-wider text-[#949E95] mb-2.5">
-                  PETAK PERTANIAN AKTIF ({farmingPlots.length})
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                  {farmingPlots.map((plot) => {
-                    const isReady = plot.stage >= 4 || plot.growthProgress >= 95;
-                    return (
-                      <div
-                        key={plot.id}
-                        className="p-3.5 bg-[#151916] border border-[#2D352E] flex flex-col justify-between"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold uppercase text-[#E8E4D9]">
-                              Petak {plot.cropType.toUpperCase()}
-                            </span>
-                            <span
-                              className={`text-[10px] font-mono px-2 py-0.5 ${
-                                isReady
-                                  ? 'bg-[#17331C] text-[#68D37A] border border-[#2F663A]'
-                                  : 'bg-[#1E2420] text-[#E5A93C]'
-                              }`}
-                            >
-                              {isReady ? 'SIAP PANEN' : `TAHAP ${plot.stage}/4`}
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-mono text-[#949E95] mt-1.5">
-                            Air Tanah: {Math.round(plot.waterLevel)}% • Tumbuh: {Math.round(plot.growthProgress)}%
-                          </div>
-                        </div>
-
-                        <div className="mt-3 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onWaterPlot(plot.id)}
-                            className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-[#1A2E3B] hover:bg-[#233E50] border border-[#2E5266] text-[#38BDF8] text-xs font-mono cursor-pointer"
-                          >
-                            <Droplets className="w-3.5 h-3.5" /> SIRAM
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onHarvestPlot(plot.id)}
-                            className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-[#3B8246] hover:bg-[#489955] text-white text-xs font-mono font-bold cursor-pointer"
-                          >
-                            <Sparkles className="w-3.5 h-3.5" /> PANEN
-                          </button>
-                        </div>
+                  return (
+                    <div
+                      key={partKey}
+                      className="p-3 bg-[#141916] border border-[#263028] rounded space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className="font-bold text-white">{part.name}</span>
+                        <span className="text-[#fde047]">Lv.{part.level}</span>
                       </div>
-                    );
-                  })}
-                </div>
+                      <StatBar
+                        value={part.health}
+                        max={part.maxHealth}
+                        valueLabel={`${part.health}/${part.maxHealth}`}
+                        colorClass={part.health > part.maxHealth * 0.45 ? 'bg-[#22c55e]' : 'bg-[#ef4444]'}
+                      />
+                      <div className="flex gap-1.5">
+                        {nextCfg && (
+                          <GameButton
+                            size="sm"
+                            variant="amber"
+                            fullWidth
+                            disabled={!canUp || !mainBase}
+                            onClick={() => mainBase && onUpgradeBuildingPart?.(mainBase.id, partKey)}
+                          >
+                            Upgrade
+                          </GameButton>
+                        )}
+                        <GameButton
+                          size="sm"
+                          variant="success"
+                          disabled={!canRep || !mainBase}
+                          onClick={() => mainBase && onRepairBuildingPart?.(mainBase.id, partKey)}
+                        >
+                          Repair
+                        </GameButton>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {activeTab === 'skills' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* 10 Physiological & Psychological Vitals */}
-              <div className="lg:col-span-5 space-y-2.5">
-                <h3 className="text-xs font-mono uppercase tracking-wider text-[#D96B27] mb-2">
-                  10 ATRIBUT FISIOLOGIS & PSIKOLOGIS
-                </h3>
-                {[
-                  { label: 'Kesehatan Fisik (Health)', val: `${Math.round(attributes.health)} / 100`, color: 'text-[#C82829]' },
-                  { label: 'Tingkat Rasa Lapar (Hunger)', val: `${Math.round(attributes.hunger)}%`, color: 'text-[#E5A93C]' },
-                  { label: 'Tingkat Rasa Haus (Thirst)', val: `${Math.round(attributes.thirst)}%`, color: 'text-[#38BDF8]' },
-                  { label: 'Stamina & Napas', val: `${Math.round(attributes.stamina)}%`, color: 'text-[#3B8246]' },
-                  { label: 'Kelelahan (Fatigue)', val: `${Math.round(attributes.fatigue)}%`, color: 'text-[#949E95]' },
-                  { label: 'Stres Mental', val: `${Math.round(attributes.stress)}%`, color: 'text-[#E5A93C]' },
-                  { label: 'Kepanikan Akut (Panic)', val: `${Math.round(attributes.panic)}%`, color: 'text-[#D96B27]' },
-                  { label: 'Suhu Tubuh Tropis', val: `${attributes.bodyTemp.toFixed(1)} °C`, color: 'text-[#E8E4D9]' },
-                  { label: 'Paparan Infeksi Virus', val: `${attributes.infection.toFixed(1)}%`, color: 'text-[#C82829]' },
-                  { label: 'Tingkat Nyeri & Pendarahan', val: `${Math.round(attributes.pain)}% (${attributes.bleeding ? 'BERDARAH' : 'AMAN'})`, color: 'text-[#C82829]' },
-                ].map((stat) => (
+        {/* TAB 4: FARMING */}
+        {activeTab === 'farming' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {INDONESIAN_CROPS.map((crop) => (
+                <div
+                  key={crop.type}
+                  className="p-2.5 bg-[#151a17] border border-[#263028] rounded flex flex-col justify-between gap-2"
+                >
+                  <div className="text-xs font-bold text-white">{crop.type}</div>
+                  <GameButton size="sm" variant="success" fullWidth onClick={() => onPlantCrop(crop.type)}>
+                    Plant
+                  </GameButton>
+                </div>
+              ))}
+            </div>
+
+            <div
+              data-testid="crafting-recipes-list"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
+            >
+              {farmingPlots.map((plot) => {
+                const isReady = plot.stage >= 4 || plot.growthProgress >= 95;
+                return (
                   <div
-                    key={stat.label}
-                    className="px-3 py-2 bg-[#151916] border border-[#262E28] flex items-center justify-between"
+                    key={plot.id}
+                    className="p-3 bg-[#151a17] border border-[#263028] rounded space-y-2"
                   >
-                    <span className="text-xs text-[#949E95]">{stat.label}</span>
-                    <span className={`text-xs font-mono font-bold ${stat.color}`}>{stat.val}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* 11 Survival Skills & Vehicle Maintenance */}
-              <div className="lg:col-span-7 space-y-4">
-                <div>
-                  <h3 className="text-xs font-mono uppercase tracking-wider text-[#E5A93C] mb-2">
-                    11 KEAHLIAN SURVIVOR NUSANTARA
-                  </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {Object.entries(skills).map(([k, lvl]) => (
-                      <div key={k} className="p-2.5 bg-[#151916] border border-[#262E28]">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold uppercase text-[#E8E4D9]">{k}</span>
-                          <span className="text-xs font-mono font-bold text-[#D96B27]">LVL {lvl}</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-[#0D100E] mt-1.5 overflow-hidden">
-                          <div
-                            className="h-full bg-[#D96B27]"
-                            style={{ width: `${Math.min(100, Number(lvl) * 15)}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="text-xs font-mono uppercase tracking-wider text-[#3B8246] mb-2">
-                    ARMADA KENDARAAN EVAKUASI ({vehicles.length})
-                  </h3>
-                  <div className="space-y-2">
-                    {vehicles.map((veh) => (
-                      <div
-                        key={veh.id}
-                        className="p-3 bg-[#151916] border border-[#262E28] flex items-center justify-between"
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="font-bold text-white">{plot.cropType}</span>
+                      <span className={isReady ? 'text-[#4ade80] font-bold' : 'text-[#fde047]'}>
+                        {isReady ? 'Ready' : `Stage ${plot.stage}/4`}
+                      </span>
+                    </div>
+                    <StatBar
+                      label="Water"
+                      value={plot.waterLevel}
+                      max={100}
+                      valueLabel={`${Math.round(plot.waterLevel)}%`}
+                      colorClass="bg-[#38bdf8]"
+                    />
+                    <div className="flex gap-1.5">
+                      <GameButton
+                        size="sm"
+                        variant="secondary"
+                        fullWidth
+                        icon={<Droplets className="w-3.5 h-3.5" />}
+                        onClick={() => onWaterPlot(plot.id)}
                       >
-                        <div>
-                          <div className="text-xs font-bold text-[#E8E4D9]">{veh.name}</div>
-                          <div className="text-[11px] font-mono text-[#949E95]">
-                            BBM Pertalite: {Math.round(veh.fuel)}% • Mesin: {Math.round(veh.engineHealth)}% • Aki: {Math.round(veh.battery)}%
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onRepairVehicle(veh.id)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-[#212823] hover:bg-[#D96B27] text-[#E8E4D9] hover:text-[#0D0F0E] border border-[#38433B] text-xs font-mono font-bold cursor-pointer"
-                        >
-                          <Wrench className="w-3.5 h-3.5" /> SERVIS / ISI BBM
-                        </button>
-                      </div>
-                    ))}
+                        Water
+                      </GameButton>
+                      <GameButton
+                        size="sm"
+                        variant="success"
+                        fullWidth
+                        icon={<Sparkles className="w-3.5 h-3.5" />}
+                        onClick={() => onHarvestPlot(plot.id)}
+                      >
+                        Harvest
+                      </GameButton>
+                    </div>
                   </div>
-                </div>
-              </div>
+                );
+              })}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
-    </div>
+    </GameModal>
   );
 };

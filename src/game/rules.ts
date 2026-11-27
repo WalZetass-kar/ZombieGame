@@ -116,10 +116,12 @@ export function calculatePlayerMovementSpeed(
     speed *= 0.82;
   }
 
-  // Overweight penalty
-  if (currentWeight > maxWeight) {
-    const ratio = clamp((currentWeight - maxWeight) / maxWeight, 0, 0.7);
-    speed *= 1 - ratio;
+  // Progressive heavy backpack / overweight penalty (starts slowing sprint at >=85% load!)
+  if (currentWeight >= maxWeight) {
+    const overRatio = clamp((currentWeight - maxWeight) / Math.max(1, maxWeight), 0, 0.5);
+    speed *= isSprinting ? 0.62 - overRatio * 0.35 : 0.74 - overRatio * 0.3;
+  } else if (currentWeight >= maxWeight * 0.85) {
+    speed *= isSprinting ? 0.80 : 0.90;
   }
 
   return Math.round(speed * 100) / 100;
@@ -270,12 +272,13 @@ export function consumeItemEffects(
   }
 
   const fx = def.consumableEffects;
-  const isMedicine = def.category === 'Medical' || (fx.infection || 0) < 0;
+  const isMedicine = def.category === 'Medical' || (fx.infection || 0) < 0 || Boolean(fx.curesSakit);
   const infectionDelta = fx.infection ?? (def.category === 'Medical' && attrs.isSakit ? -15 : 0);
 
   const next: CharacterAttributes = {
     ...attrs,
     health: clamp(attrs.health + (fx.health || 0), 0, 100),
+    stamina: clamp(attrs.stamina + (fx.stamina || 0), 0, 100),
     hunger: clamp(attrs.hunger + (fx.hunger || 0), 0, 100),
     thirst: clamp(attrs.thirst + (fx.thirst || 0), 0, 100),
     fatigue: clamp(attrs.fatigue + (fx.fatigue || 0), 0, 100),
@@ -382,6 +385,9 @@ export function checkBuildingCollision(
 
   for (const s of structures) {
     if (s.type === 'api_unggun' || s.type === 'tempat_tidur' || s.type === 'lantai_papan') continue;
+    if ((s.type === 'reinforced_gate' || s.type === 'reinforced_door' || s.type === 'pintu_kayu') && s.isOpen) {
+      continue;
+    }
     if (s.health <= 0) continue;
     const dist = Math.hypot(nx - s.x, nz - s.z);
     if (dist < radius + 0.75) {
@@ -464,8 +470,11 @@ export function stepZombieAI(
     z.hitFlashTimer = Math.max(0, z.hitFlashTimer - dt);
   }
 
-  if (z.state === 'Dead' || z.health <= 0) {
+  if (z.state === 'Dead' || z.health <= 0 || (z.deathProgress ?? 0) > 0) {
     z.state = 'Dead';
+    z.health = 0;
+    z.windupTimer = 0;
+    z.attackCooldown = 0;
     if (z.koTimer > 0) {
       z.koTimer = Math.max(0, z.koTimer - dt);
     }
@@ -656,9 +665,17 @@ export function stepZombieAI(
       break;
     }
 
+    case 'BreakingDoor':
+    case 'BreakingWall':
     case 'Attacking': {
       z.rotation = Math.atan2(playerX - z.x, playerZ - z.z);
       if (blockingStructure) {
+        z.state =
+          blockingStructure.type === 'reinforced_door' ||
+          blockingStructure.type === 'reinforced_gate' ||
+          blockingStructure.type === 'pintu_kayu'
+            ? 'BreakingDoor'
+            : 'BreakingWall';
         if (z.windupTimer > 0) {
           z.windupTimer = Math.max(0, z.windupTimer - dt);
         } else if (z.attackCooldown <= 0) {
@@ -696,12 +713,22 @@ export function stepZombieAI(
         break;
       }
 
+      z.state = 'Attacking';
       if (z.windupTimer > 0) {
         z.windupTimer = Math.max(0, z.windupTimer - dt);
       } else if (z.attackCooldown <= 0) {
         playerDamageDealt = attackDamage;
         z.attackCooldown = archStats.attackCooldown;
         z.windupTimer = 0.42;
+      }
+      break;
+    }
+
+    case 'Knockback':
+    case 'Falling': {
+      z.stateTimer = Math.max(0, z.stateTimer - dt);
+      if (z.stateTimer <= 0) {
+        z.state = distToPlayer <= loseSightRange ? 'Chasing' : 'Searching';
       }
       break;
     }
@@ -2062,6 +2089,40 @@ export function upgradeBuildingLevel(
     Baja: '#1e293b',
   };
 
+  const syncedParts = building.parts
+    ? {
+        ...building.parts,
+        dinding: {
+          ...building.parts.dinding,
+          level: Math.max(building.parts.dinding.level, nextLevel),
+          tier: cfg.tier,
+          maxHealth: Math.max(building.parts.dinding.maxHealth, Math.round(cfg.maxHealth * 0.4)),
+          health: Math.max(building.parts.dinding.maxHealth, Math.round(cfg.maxHealth * 0.4)),
+          breached: false,
+        },
+        pintu: {
+          ...building.parts.pintu,
+          level: Math.max(building.parts.pintu.level, nextLevel),
+          tier: cfg.tier,
+          maxHealth: Math.max(building.parts.pintu.maxHealth, Math.round(cfg.maxHealth * 0.25)),
+          health: Math.max(building.parts.pintu.maxHealth, Math.round(cfg.maxHealth * 0.25)),
+          breached: false,
+        },
+        jendela: {
+          ...building.parts.jendela,
+          level: Math.max(building.parts.jendela.level, nextLevel),
+          tier: cfg.tier,
+          health: building.parts.jendela.maxHealth,
+          breached: false,
+        },
+        lantai: {
+          ...building.parts.lantai,
+          level: Math.max(building.parts.lantai.level, nextLevel),
+          tier: cfg.tier,
+        },
+      }
+    : building.parts;
+
   const updatedBuilding: WorldBuilding = {
     ...building,
     roofless: true,
@@ -2072,6 +2133,7 @@ export function upgradeBuildingLevel(
     destructionPercent: 0,
     turretLevel: cfg.turretLevel,
     wallColor: wallColorsByTier[cfg.tier],
+    parts: syncedParts,
   };
 
   return {
@@ -2138,6 +2200,186 @@ export function repairBuildingHealth(
     updatedInventory: nextInv,
     healedAmount,
     message: `Memperbaiki ${building.name}: HP pulih menjadi ${newHp}/${maxHp} (${destructionPercent}% Hancur).`,
+  };
+}
+
+/**
+ * Installs or reinforces window barricades (Lv.1 Wood Planks -> Lv.2 Iron Bars) on a building.
+ */
+export function barricadeBuildingWindow(
+  building: WorldBuilding,
+  inventory: InventoryItemInstance[]
+): {
+  success: boolean;
+  updatedBuilding: WorldBuilding;
+  updatedInventory: InventoryItemInstance[];
+  barricadeLevel: number;
+  message: string;
+} {
+  const curLv = building.windowBarricadeLevel ?? 0;
+  if (curLv >= 2) {
+    return {
+      success: false,
+      updatedBuilding: building,
+      updatedInventory: inventory,
+      barricadeLevel: curLv,
+      message: 'Jendela sudah dipasang Barikade Teralis Besi (Lv.2 Maksimal).',
+    };
+  }
+  const reqCode = curLv === 0 ? 'kayu_papan' : 'besi_logam';
+  const reqQty = curLv === 0 ? 2 : 2;
+  const owned = inventory
+    .filter((i) => i.itemCode === reqCode)
+    .reduce((sum, i) => sum + i.quantity, 0);
+  if (owned < reqQty) {
+    return {
+      success: false,
+      updatedBuilding: building,
+      updatedInventory: inventory,
+      barricadeLevel: curLv,
+      message: `Butuh ${reqQty}x ${reqCode === 'kayu_papan' ? 'Papan Kayu' : 'Besi Logam'} untuk memasang barikade jendela.`,
+    };
+  }
+
+  let rem = reqQty;
+  const nextInv = inventory
+    .map((slot) => {
+      if (slot.itemCode === reqCode && rem > 0) {
+        const take = Math.min(slot.quantity, rem);
+        rem -= take;
+        return { ...slot, quantity: slot.quantity - take };
+      }
+      return slot;
+    })
+    .filter((i) => i.quantity > 0);
+
+  const nextLv = curLv + 1;
+  const parts = building.parts ? { ...building.parts } : createInitialBuildingParts();
+  const bonusHp = nextLv === 1 ? 140 : 240;
+  const newWinMax = Math.max(parts.jendela.maxHealth, 180 + bonusHp);
+  parts.jendela = {
+    ...parts.jendela,
+    maxHealth: newWinMax,
+    health: newWinMax,
+    breached: false,
+  };
+
+  return {
+    success: true,
+    updatedBuilding: {
+      ...building,
+      windowBarricadeLevel: nextLv,
+      windowBroken: false,
+      parts,
+    },
+    updatedInventory: nextInv,
+    barricadeLevel: nextLv,
+    message:
+      nextLv === 1
+        ? 'Barikade Papan Kayu (Lv.1) terpasang di semua jendela!'
+        : 'Barikade Teralis Besi (Lv.2) memperkuat semua jendela!',
+  };
+}
+
+/**
+ * Repairs a damaged player-built structure back to 100% HP consuming 1x material.
+ */
+export function repairPlayerStructure(
+  structureId: string,
+  structures: PlayerStructure[],
+  inventory: InventoryItemInstance[]
+): {
+  success: boolean;
+  updatedStructures: PlayerStructure[];
+  updatedInventory: InventoryItemInstance[];
+  message: string;
+} {
+  const target = structures.find((s) => s.id === structureId);
+  if (!target) {
+    return { success: false, updatedStructures: structures, updatedInventory: inventory, message: 'Struktur tidak ditemukan.' };
+  }
+  if (target.health >= target.maxHealth) {
+    return { success: false, updatedStructures: structures, updatedInventory: inventory, message: `${target.name} masih utuh 100%.` };
+  }
+  const preferred =
+    target.materialTier === 'Besi'
+      ? ['besi_logam', 'kayu_papan']
+      : target.materialTier === 'Batu'
+      ? ['batu_bata', 'kayu_papan']
+      : ['kayu_papan', 'bambu_batang', 'batu_bata'];
+  const matCode = preferred.find((code) => inventory.some((i) => i.itemCode === code && i.quantity >= 1));
+  if (!matCode) {
+    return {
+      success: false,
+      updatedStructures: structures,
+      updatedInventory: inventory,
+      message: 'Butuh minimal 1x material (Kayu/Batu/Besi) untuk memperbaiki struktur.',
+    };
+  }
+  let consumed = false;
+  const nextInv = inventory
+    .map((slot) => {
+      if (!consumed && slot.itemCode === matCode && slot.quantity >= 1) {
+        consumed = true;
+        return { ...slot, quantity: slot.quantity - 1 };
+      }
+      return slot;
+    })
+    .filter((i) => i.quantity > 0);
+
+  const updatedStructures = structures.map((s) =>
+    s.id === structureId ? { ...s, health: s.maxHealth } : s
+  );
+  return {
+    success: true,
+    updatedStructures,
+    updatedInventory: nextInv,
+    message: `${target.name} diperbaiki 100% (${target.maxHealth} HP).`,
+  };
+}
+
+/**
+ * Demolishes a player-built structure and refunds 50% of base building materials.
+ */
+export function demolishPlayerStructure(
+  structureId: string,
+  structures: PlayerStructure[],
+  inventory: InventoryItemInstance[]
+): {
+  success: boolean;
+  updatedStructures: PlayerStructure[];
+  updatedInventory: InventoryItemInstance[];
+  refundedCode: string;
+  refundedQty: number;
+  message: string;
+} {
+  const target = structures.find((s) => s.id === structureId);
+  if (!target) {
+    return {
+      success: false,
+      updatedStructures: structures,
+      updatedInventory: inventory,
+      refundedCode: 'kayu_papan',
+      refundedQty: 0,
+      message: 'Struktur tidak ditemukan.',
+    };
+  }
+  const refundCode =
+    target.materialTier === 'Besi'
+      ? 'besi_logam'
+      : target.materialTier === 'Batu'
+      ? 'batu_bata'
+      : 'kayu_papan';
+  const refundQty = Math.max(1, Math.round((target.maxHealth >= 500 ? 2 : 1)));
+  const updatedStructures = structures.filter((s) => s.id !== structureId);
+  const updatedInventory = addMaterialToInventory(inventory, refundCode, refundQty);
+  return {
+    success: true,
+    updatedStructures,
+    updatedInventory,
+    refundedCode: refundCode,
+    refundedQty: refundQty,
+    message: `Membongkar ${target.name} (+${refundQty}x ${INDONESIAN_ITEMS[refundCode]?.name || refundCode}).`,
   };
 }
 

@@ -47,14 +47,14 @@ function getCategoryStyle(category: SurvivalLogCategory | string): {
       };
     case 'weather':
       return {
-        tag: 'CUACA',
+        tag: 'WEATHER',
         textColor: '#7dd3fc',
         borderColor: '#0284c7',
         badgeBg: 'rgba(3, 105, 161, 0.3)',
       };
     case 'quest':
       return {
-        tag: 'MISI',
+        tag: 'QUEST',
         textColor: '#facc15',
         borderColor: '#eab308',
         badgeBg: 'rgba(161, 98, 7, 0.35)',
@@ -77,7 +77,7 @@ function getCategoryStyle(category: SurvivalLogCategory | string): {
     case 'explore':
     default:
       return {
-        tag: 'SEKTOR',
+        tag: 'AREA',
         textColor: '#d8b4fe',
         borderColor: '#7e22ce',
         badgeBg: 'rgba(107, 33, 168, 0.3)',
@@ -157,7 +157,7 @@ export const SurvivalLog: React.FC<SurvivalLogProps> = ({ entries, embedded = fa
           </div>
         ) : (
           <span className="text-[10px] font-bold text-[#86efac] uppercase tracking-wider">
-            LOG PENYINTAS ({safeEntries.length})
+            SURVIVAL LOG ({safeEntries.length})
           </span>
         )}
 
@@ -169,7 +169,7 @@ export const SurvivalLog: React.FC<SurvivalLogProps> = ({ entries, embedded = fa
             setExpanded((prev) => !prev);
           }}
           className="text-[9px] text-[#a8a29e] hover:text-white px-1 py-0.2 rounded bg-[#171d19] border border-[#2a332c] shrink-0 cursor-pointer"
-          title={expanded ? 'Ciutkan Log' : 'Buka Riwayat Log'}
+          title={expanded ? 'Collapse Log' : 'Expand Log'}
         >
           {expanded ? '▾' : `▴ ${safeEntries.length}`}
         </button>

@@ -1,12 +1,38 @@
 import React, { useEffect, useRef } from 'react';
+import { evaluateAchievements } from './achievementsData';
+import {
+  applyAimAssistAngle,
+  CombatHitResult,
+  executeMeleeAttack,
+  executeThrowableExplosion,
+  findAutoTargetZombie,
+  getLockableZombiesInRange,
+  getWeaponCombatProfile,
+  hasLineOfSight,
+  reloadActiveWeapon,
+  spawnRangedProjectiles,
+  stepProjectiles,
+} from './combatSystem';
+import {
+  DIFFICULTY_CONFIGS,
+  stepDownedBleedout,
+  triggerPlayerDownOrDeath,
+} from './deathRevival';
 import { INDONESIAN_ITEMS } from './itemsData';
+import { stepNPCSystem } from './npcSystem';
+import {
+  createAnimationControllerState,
+  mapPlayerLegacyAnimState,
+  resolveLocomotionState,
+  stepAnimationController,
+} from './animationController';
+import { PixelParticlePool } from './particlePool';
 import {
   FloatingCombatText2D,
   isoPixelToWorld,
-  PixelParticle2D,
   renderPixel2DWorld,
 } from './pixel2dRenderer';
-import { evaluateQuestAction } from './questsData';
+import { evaluateQuestAction, rotateDailyChallenges } from './questsData';
 import {
   addMaterialToInventory,
   appendSurvivalLog,
@@ -22,47 +48,149 @@ import {
   getChunkCoords,
   getCompassDirection8,
   isPlayerSheltered,
-  resolvePlayerAttack,
   rollRandomScavengeMaterials,
   spawnSiegeZombieWave,
   stepCharacterAttributes,
-  stepNPCAI,
   stepZombieAI,
 } from './rules';
-import { soundEngine } from './sound';
+import { computeSpatialAudio, MusicIntensity, soundEngine } from './sound';
 import {
+  AchievementDefinition,
+  ActiveFoodBuff,
+  ActiveTimedActivity,
+  AttackSwingEffect,
+  AutoAimMode,
+  BaseGeneratorState,
   BaseSiegeState,
+  BossEventState,
+  BossTelegraphZone,
   CharacterAppearance,
   CharacterAttributes,
   CharacterSkills,
+  ChunkDeltaRecord,
+  ChunkProceduralProp,
   CompassDirection8,
+  CraftingWorkbenchState,
+  DailyRewardState,
+  DeathDropMarker,
   DynamicWorldEvent,
+  EvacuationState,
+  FallingTreeEffect,
   FarmingPlotState,
+  GameDifficulty,
+  GameModeType,
   GameShellState,
   GraphicsPreset,
+  HudSettings,
   InventoryItemInstance,
+  LootNotification,
   MarkasRoomId,
   MarkasRoomType,
   NPCInstance,
+  PerkModifierSummary,
   PixelResolutionMode,
   PlayerAnimationState,
+  PlayerStatistics,
   PlayerStructure,
+  PlayerVitalLifecycle,
+  Projectile2D,
   QuestDefinition,
   QuestObjectiveTrigger,
+  QuickSlotBinding,
   RemotePlayerState,
   SkillNotificationEvent,
+  StageModeState,
+  StorageContainerState,
   SurvivalLogCategory,
   SurvivalLogEntry,
+  SurvivorProgressionState,
+  TargetPriorityMode,
+  ThrownExplosionEffect,
+  TireTrackMark,
+  ToastLevel,
+  ToastNotification,
+  TutorialActionEvent,
   VehicleInstance,
+  VehicleSurfaceType,
   WeatherType,
   WorldBuilding,
+  WorldConfiguration,
   WorldContainer,
+  WorldLocationId,
+  WorldPingMarker,
+  WorldResourceNode,
   ZombieInstance,
 } from './types';
+import {
+  BASE_BED_POS,
+  GENERATOR_POS,
+  computeActiveBuffBonuses,
+  purifyDirtyWaterFromInventory,
+  stepActiveFoodBuffs,
+  stepBaseGenerator,
+  stepFarmingPlots,
+} from './baseLifeSystem';
+import {
+  EVAC_TOWER_POS,
+  createInitialBossEventState,
+  recordBossDefeat,
+  spawnEvacuationHordeWave,
+  stepBossAbilities,
+  stepBossEventScheduler,
+  stepEvacuationHoldout,
+} from './bossAndEndingSystem';
+import {
+  stepBaseDefenseStructures,
+  stepBaseRaidScheduler,
+} from './baseRaidSystem';
+import {
+  createInitialCraftingWorkbenchState,
+  stepCraftingQueue,
+} from './craftingSystem';
+import {
+  computePerkModifiers,
+  createInitialSurvivorProgression,
+  getStageLevelSpec,
+  getXpForZombieArchetype,
+  grantSurvivorXp,
+  spawnStageWaveZombies,
+} from './progressionSystem';
+import { getCampaignLevelSpec } from './campaignShopSystem';
+import {
+  appendVehicleTireTracks,
+  applyVehicleDamage,
+  calculateVehicleEffectiveSpeed,
+  canDriveVehicle,
+  getVehicleSpec,
+  stepTireTracks,
+  stepVehiclePhysics,
+  toggleVehicleEngine,
+  toggleVehicleHeadlights,
+} from './vehicleSystem';
+import {
+  WORLD_BOUND_MAX,
+  WORLD_BOUND_MIN,
+  WORLD_LOCATIONS,
+  isPointInFarmlandField,
+  isPointOnDirtPath,
+  getLocationAt,
+  harvestResourceNode,
+  isNearWaterSource,
+  isPointInWater,
+  wrapWorldCoordinate,
+} from './worldEnvironment';
+import { spawnRandomWorldEvent, stepWorldEvents } from './worldEvents';
 import { generateChunkLootContainer } from './worldGen';
+import {
+  DEFAULT_WORLD_SEED,
+  recordChunkDelta,
+  syncActiveWorldChunks,
+} from './openWorldChunks';
+import { getWorldGameplayModifiers } from './worldSaveManager';
 
 export interface SimulationSharedState {
   gameState: GameShellState;
+  difficulty: GameDifficulty;
   playerX: number;
   playerZ: number;
   playerRotation: number;
@@ -83,12 +211,21 @@ export interface SimulationSharedState {
   skills: CharacterSkills;
   skillNotifications: SkillNotificationEvent[];
   survivalLog: SurvivalLogEntry[];
+  toasts: ToastNotification[];
   quests: QuestDefinition[];
   dynamicEvents: DynamicWorldEvent[];
   npcs: NPCInstance[];
   reputation: number;
   npcRescuedCount: number;
+  currency: number;
   inventory: InventoryItemInstance[];
+  personalStorage: StorageContainerState;
+  sharedStorage: StorageContainerState;
+  vitalLifecycle: PlayerVitalLifecycle;
+  deathDropMarkers: DeathDropMarker[];
+  squadWiped: boolean;
+  statistics: PlayerStatistics;
+  achievements: AchievementDefinition[];
   buildings: WorldBuilding[];
   containers: WorldContainer[];
   structures: PlayerStructure[];
@@ -104,12 +241,175 @@ export interface SimulationSharedState {
   nearbyVehicleId: string | null;
   nearbyBuildingDoorId: string | null;
   nearbyNpcId: string | null;
+  nearbyDeathBagId: string | null;
+  nearbyDownedPlayerId: string | null;
   interactionPrompt: string | null;
   activeMarkasRoom?: MarkasRoomType | null;
   activeMarkasRoomId?: MarkasRoomId | null;
   selectedBuildingId?: string | null;
   baseSiegeState?: BaseSiegeState;
   mobileInput: { dx: number; dz: number; sprinting: boolean };
+  isTouchDevice?: boolean;
+  joystickSensitivity?: number;
+  cameraSensitivity?: number;
+  autoTargetAssist?: boolean;
+  autoAimMode?: AutoAimMode;
+  targetLockEnabled?: boolean;
+  aimSensitivity?: number;
+  targetPriority?: TargetPriorityMode;
+  lockedTargetZombieId?: string | null;
+  autoAimTargetZombieId?: string | null;
+  attackCooldownRatio?: number;
+  dodgeCooldownRatio?: number;
+  isDodging?: boolean;
+  isAiming?: boolean;
+  resourceNodes?: WorldResourceNode[];
+  nearbyResourceNodeId?: string | null;
+  nearWaterLabel?: string | null;
+  currentLocationId?: WorldLocationId;
+  currentLocationName?: string;
+  visitedLocations?: string[];
+  quickSlots?: QuickSlotBinding[];
+  hudSettings?: HudSettings;
+  isEditingHud?: boolean;
+  animProgress?: number;
+  lootNotifications?: LootNotification[];
+  quickSlotCooldowns?: Record<number, number>;
+  nearbyThreatCount?: number;
+  cameraView?: {
+    camX: number;
+    camZ: number;
+    zoom: number;
+    bufferW: number;
+    bufferH: number;
+  };
+  tutorialFocusWorld?: { x: number; z: number } | null;
+  tutorialSpotlightWorld?: { x: number; z: number; label?: string } | null;
+  progression?: SurvivorProgressionState;
+  perkModifiers?: PerkModifierSummary;
+  stageMode?: StageModeState;
+  activeBossId?: string | null;
+  bossTelegraphs?: BossTelegraphZone[];
+  evacuation?: EvacuationState;
+  baseGenerator?: BaseGeneratorState;
+  activeFoodBuffs?: ActiveFoodBuff[];
+  worldPings?: WorldPingMarker[];
+  dailyReward?: DailyRewardState;
+  baseUpgradeEffectTimer?: number;
+  worldSeed?: number;
+  gameMode?: GameModeType;
+  worldConfig?: WorldConfiguration;
+  activeWorldId?: string;
+  loadedChunkKeys?: string[];
+  chunkDeltas?: Record<string, ChunkDeltaRecord>;
+  chunkProps?: ChunkProceduralProp[];
+  fallingTrees?: FallingTreeEffect[];
+  activeTimedActivity?: ActiveTimedActivity | null;
+  craftingWorkbench?: CraftingWorkbenchState;
+  tireTracks?: TireTrackMark[];
+  bossEventState?: BossEventState;
+  flashlightBattery?: number;
+  campaignLevel?: number;
+  campaignKills?: number;
+  campaignBossSpawned?: boolean;
+  campaignBossDefeated?: boolean;
+  metaUpgradeBonuses?: {
+    maxHpBonus: number;
+    carryKgBonus: number;
+    damageMult: number;
+    speedMult: number;
+    staminaRegenBonus: number;
+  };
+}
+
+export function awardSurvivorXpToSim(
+  sim: SimulationSharedState,
+  amount: number,
+  reason?: string
+): { leveledUp: boolean; newLevel: number } {
+  const cur = sim.progression || createInitialSurvivorProgression();
+  const res = grantSurvivorXp(cur, amount);
+  sim.progression = res.next;
+  sim.perkModifiers = computePerkModifiers(res.next.unlockedPerks);
+  if (res.leveledUp) {
+    soundEngine.playSkillLevelUp(true);
+    pushToast(
+      sim,
+      `LEVEL UP! Survivor Lv.${res.newLevel} (+${res.levelsGained} Poin Perk)`,
+      'success'
+    );
+    recordSurvivalLog(
+      sim,
+      `Naik ke Survivor Level ${res.newLevel}${reason ? ` (${reason})` : ''}! Buka Perk Tree di menu.`,
+      'skill'
+    );
+  }
+  return { leveledUp: res.leveledUp, newLevel: res.newLevel };
+}
+
+export function pushLootNotification(
+  sim: SimulationSharedState,
+  itemCode: string | undefined,
+  label: string,
+  quantity: number
+): void {
+  const now = Date.now();
+  const def = itemCode ? INDONESIAN_ITEMS[itemCode] : undefined;
+  const entry: LootNotification = {
+    id: `loot_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    itemCode,
+    icon: def?.icon || '📦',
+    label: label || def?.name || 'Item',
+    quantity,
+    rarity: def?.rarity || 'Common',
+    createdAt: now,
+    durationMs: 3400,
+  };
+  const active = (sim.lootNotifications || []).filter((n) => now - n.createdAt < n.durationMs);
+  sim.lootNotifications = [entry, ...active].slice(0, 5);
+}
+
+export function pushToast(
+  sim: SimulationSharedState,
+  text: string,
+  level: ToastLevel = 'info'
+): void {
+  const durationMs =
+    level === 'critical' ? 5200 : level === 'warning' ? 3800 : level === 'success' ? 3000 : 2400;
+  const now = Date.now();
+  const next: ToastNotification = {
+    id: `toast_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    text,
+    level,
+    durationMs,
+    createdAt: now,
+  };
+  const active = (sim.toasts || []).filter((t) => now - t.createdAt < t.durationMs);
+  // Prevent identical toast spam within 1.2s
+  if (active.some((t) => t.text === text && now - t.createdAt < 1200)) return;
+  sim.toasts = [next, ...active].slice(0, 4);
+}
+
+export function checkAndUnlockAchievements(sim: SimulationSharedState): void {
+  if (!sim.achievements || !sim.statistics) return;
+  const { updatedAchievements, newlyUnlocked } = evaluateAchievements(
+    sim.statistics,
+    sim.achievements
+  );
+  if (newlyUnlocked.length === 0) return;
+  sim.achievements = updatedAchievements;
+  for (const ach of newlyUnlocked) {
+    sim.currency = (sim.currency || 0) + ach.rewardCurrency;
+    if (ach.rewardItemCode && ach.rewardItemQty) {
+      sim.inventory = addMaterialToInventory(sim.inventory, ach.rewardItemCode, ach.rewardItemQty);
+    }
+    if (ach.rewardSkill && ach.rewardSkillXp) {
+      triggerCharacterSkillGain(sim, ach.rewardSkill, ach.rewardSkillXp, ach.title);
+    }
+    soundEngine.playSkillLevelUp(true);
+    pushToast(sim, `Achievement: ${ach.title} (+${ach.rewardCurrency} KPN)`, 'success');
+    recordSurvivalLog(sim, `Achievement Unlocked: ${ach.title} (+${ach.rewardCurrency} KPN)`, 'achievement');
+  }
 }
 
 export function recordSurvivalLog(
@@ -162,14 +462,17 @@ export function triggerQuestAction(
   }
 
   for (const q of res.completedQuests) {
-    recordSurvivalLog(sim, `Misi Selesai: ${q.title}! Hadiah diterima.`, 'quest');
+    const kpnReward = q.reward.currency ?? (q.type === 'main' ? 50 : q.type === 'daily' ? 40 : 30);
+    sim.currency = (sim.currency || 0) + kpnReward;
+    recordSurvivalLog(sim, `Quest Complete: ${q.title} (+${kpnReward} KPN)`, 'quest');
+    pushToast(sim, `Quest Complete (+${kpnReward} KPN)`, 'success');
     soundEngine.playSkillLevelUp(true);
     sim.reputation = (sim.reputation || 50) + q.reward.reputationDelta;
     triggerCharacterSkillGain(
       sim,
       q.reward.xpSkill,
       q.reward.xpAmount,
-      `Hadiah ${q.code}`
+      `Reward ${q.code}`
     );
     for (const rewardItem of q.reward.items) {
       const existing = sim.inventory.find((i) => i.itemCode === rewardItem.itemCode);
@@ -194,8 +497,39 @@ interface IsometricEngineProps {
   onHudTick: () => void;
   onOpenContainer: (containerId: string) => void;
   onOpenNpc?: (npcId: string) => void;
+  onOpenVehicle?: (vehicleId: string) => void;
   onOpenMarkasUpgrade?: (room: MarkasRoomType) => void;
+  onOpenWorkshopCraft?: () => void;
+  onCampaignLevelCleared?: (level: number) => void;
+  onRecoverDeathBag?: (bagId: string) => void;
+  onReviveTeammate?: (playerId: string) => void;
+  onPlayerDowned?: (bleedoutSeconds: number) => void;
+  onPlayerDied?: () => void;
   onGameOver: () => void;
+  onTutorialAction?: (action: TutorialActionEvent) => void;
+  onSleepAtBase?: () => void;
+  onToggleGenerator?: () => void;
+  onInteractFarmPlot?: (plotId: string) => void;
+  onStartEvacuation?: () => void;
+  onEvacuationVictory?: () => void;
+  onStageCleared?: (stageLevel: number) => void;
+  onBroadcastWorldSync?: (payload: {
+    timeOfDay: number;
+    dayCount: number;
+    weather: WeatherType;
+    stageLevel?: number;
+    zombies: Array<{
+      id: string;
+      archetype: string;
+      x: number;
+      z: number;
+      health: number;
+      maxHealth: number;
+      state: string;
+      bossName?: string;
+      bossPhase?: 1 | 2 | 3;
+    }>;
+  }) => void;
   onBroadcastMove?: (payload: {
     x: number;
     z: number;
@@ -203,12 +537,19 @@ interface IsometricEngineProps {
     animState: PlayerAnimationState;
     health: number;
     equippedItemCode: string;
+    vitalStatus?: 'alive' | 'downed' | 'dead';
+    bleedoutSeconds?: number;
   }) => void;
   actionTriggerRef: React.MutableRefObject<{
     attack: boolean;
+    attackHeld?: boolean;
     interact: boolean;
     toggleFlashlight: boolean;
     reload: boolean;
+    dodge?: boolean;
+    toggleLockTarget?: boolean;
+    zoomDelta?: number;
+    throwItemCode?: string | null;
   }>;
 }
 
@@ -217,8 +558,23 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
   onHudTick,
   onOpenContainer,
   onOpenNpc,
+  onOpenVehicle,
   onOpenMarkasUpgrade,
+  onOpenWorkshopCraft,
+  onCampaignLevelCleared,
+  onRecoverDeathBag,
+  onReviveTeammate,
+  onPlayerDowned,
+  onPlayerDied,
   onGameOver,
+  onTutorialAction,
+  onSleepAtBase,
+  onToggleGenerator,
+  onInteractFarmPlot,
+  onStartEvacuation,
+  onEvacuationVictory,
+  onStageCleared,
+  onBroadcastWorldSync,
   onBroadcastMove,
   actionTriggerRef,
 }) => {
@@ -227,16 +583,46 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     onHudTick,
     onOpenContainer,
     onOpenNpc,
+    onOpenVehicle,
     onOpenMarkasUpgrade,
+    onOpenWorkshopCraft,
+    onCampaignLevelCleared,
+    onRecoverDeathBag,
+    onReviveTeammate,
+    onPlayerDowned,
+    onPlayerDied,
     onGameOver,
+    onTutorialAction,
+    onSleepAtBase,
+    onToggleGenerator,
+    onInteractFarmPlot,
+    onStartEvacuation,
+    onEvacuationVictory,
+    onStageCleared,
+    onBroadcastWorldSync,
     onBroadcastMove,
   });
   callbacksRef.current = {
     onHudTick,
     onOpenContainer,
     onOpenNpc,
+    onOpenVehicle,
     onOpenMarkasUpgrade,
+    onOpenWorkshopCraft,
+    onCampaignLevelCleared,
+    onRecoverDeathBag,
+    onReviveTeammate,
+    onPlayerDowned,
+    onPlayerDied,
     onGameOver,
+    onTutorialAction,
+    onSleepAtBase,
+    onToggleGenerator,
+    onInteractFarmPlot,
+    onStartEvacuation,
+    onEvacuationVictory,
+    onStageCleared,
+    onBroadcastWorldSync,
     onBroadcastMove,
   };
 
@@ -271,9 +657,15 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     const canvasCtx: CanvasRenderingContext2D = ctx;
     canvasCtx.imageSmoothingEnabled = false;
 
-    // 2D Pixel Particle & Floating Text Pools
-    const particles: PixelParticle2D[] = [];
+    // Zero-GC Fixed-Capacity Particle Pool + Structured Player Animation Controller
+    const particlePool = new PixelParticlePool(240);
+    const playerAnimCtrl = createAnimationControllerState('Idle', simRef.current.compassDir || 'S');
     const floatingTexts: FloatingCombatText2D[] = [];
+    const swingEffects: AttackSwingEffect[] = [];
+    let projectiles: Projectile2D[] = [];
+    const explosions: ThrownExplosionEffect[] = [];
+    let waterDrinkCooldown = 0;
+    const securedRegions = new Set<string>();
 
     function spawnPixelBurst(
       x: number,
@@ -282,30 +674,12 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       color: string,
       count: number
     ): void {
-      for (let i = 0; i < count; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 1.2 + Math.random() * 3.8;
-        particles.push({
-          x,
-          y,
-          z,
-          vx: Math.cos(angle) * speed,
-          vy: 1.5 + Math.random() * 2.5,
-          vz: Math.sin(angle) * speed,
-          color,
-          size: 1.2 + Math.random() * 0.8,
-          life: 0.35 + Math.random() * 0.25,
-          maxLife: 0.6,
-        });
-      }
-      if (particles.length > 140) {
-        particles.splice(0, particles.length - 140);
-      }
+      particlePool.spawnBurst(x, y, z, color, count);
     }
 
     function spawnFloatingText(x: number, y: number, z: number, text: string, color: string): void {
-      floatingTexts.push({ x, y, z, text, color, life: 0.75 });
-      if (floatingTexts.length > 24) {
+      floatingTexts.push({ x, y, z, text, color, life: 0.8 });
+      if (floatingTexts.length > 26) {
         floatingTexts.shift();
       }
     }
@@ -316,6 +690,10 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     let pointerWorldZ = simRef.current.playerZ + 2;
     let camX = simRef.current.playerX;
     let camZ = simRef.current.playerZ;
+    let smoothZoom = simRef.current.cameraZoom || 1.18;
+    let lastMouseAimAt = 0;
+    let mouseAttackHeld = false;
+    let pinchPrevDist: number | null = null;
 
     const isTextInputFocused = () => {
       const el = document.activeElement;
@@ -328,9 +706,13 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isTextInputFocused()) return;
+      const sim = simRef.current;
+      if (sim.isEditingHud) {
+        keysHeld.clear();
+        return;
+      }
       keysHeld.add(e.code);
 
-      const sim = simRef.current;
       if (sim.gameState !== 'playing') return;
 
       if (e.code === 'KeyC') {
@@ -341,21 +723,79 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         actionTriggerRef.current.interact = true;
       } else if (e.code === 'KeyR') {
         actionTriggerRef.current.reload = true;
+      } else if (e.code === 'KeyQ') {
+        actionTriggerRef.current.dodge = true;
+      } else if (e.code === 'KeyT') {
+        actionTriggerRef.current.toggleLockTarget = true;
+      } else if (e.code === 'KeyG') {
+        sim.lockedTargetZombieId = null;
+        sim.isAiming = false;
+        soundEngine.playButtonClick();
+      } else if (e.code === 'KeyH' && sim.drivingVehicleId) {
+        const vIdx = sim.vehicles.findIndex((v) => v.id === sim.drivingVehicleId);
+        if (vIdx >= 0 && (sim.vehicles[vIdx].hornCooldown || 0) <= 0) {
+          sim.vehicles[vIdx].hornCooldown = 1.4;
+          soundEngine.playVehicleHorn();
+          emitSoundWave(sim.vehicles[vIdx].x, sim.vehicles[vIdx].z, 34, sim.weather);
+          spawnFloatingText(sim.vehicles[vIdx].x, 1.8, sim.vehicles[vIdx].z, 'BEEP! BEEP!', '#fde047');
+        }
+      } else if (e.code === 'KeyK' && sim.drivingVehicleId) {
+        const vIdx = sim.vehicles.findIndex((v) => v.id === sim.drivingVehicleId);
+        if (vIdx >= 0) {
+          const res = toggleVehicleEngine(sim.vehicles[vIdx]);
+          sim.vehicles[vIdx] = res.updatedVehicle;
+          if (res.updatedVehicle.engineOn) soundEngine.playVehicleStart();
+          pushToast(sim, res.message, 'info');
+          callbacksRef.current.onHudTick();
+        }
+      } else if (e.code === 'KeyL' && sim.drivingVehicleId) {
+        const vIdx = sim.vehicles.findIndex((v) => v.id === sim.drivingVehicleId);
+        if (vIdx >= 0) {
+          sim.vehicles[vIdx] = toggleVehicleHeadlights(sim.vehicles[vIdx]);
+          soundEngine.playButtonClick();
+          pushToast(
+            sim,
+            `Lampu Depan ${sim.vehicles[vIdx].headlightsOn !== false ? 'NYALA' : 'MATI'}`,
+            'info'
+          );
+          callbacksRef.current.onHudTick();
+        }
+      } else if (e.code === 'KeyG' && (sim.drivingVehicleId || sim.nearbyVehicleId)) {
+        const targetVehId = sim.drivingVehicleId || sim.nearbyVehicleId;
+        if (targetVehId && callbacksRef.current.onOpenVehicle) {
+          soundEngine.playButtonClick();
+          callbacksRef.current.onOpenVehicle(targetVehId);
+        }
       } else if (e.code === 'Space') {
         e.preventDefault();
         actionTriggerRef.current.attack = true;
+        actionTriggerRef.current.attackHeld = true;
+      } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        const maxZ = sim.pixelResolutionMode === 'PIXEL_2D_HD' || sim.pixelResolutionMode === 'NATIVE_HD' ? 2.85 : 2.15;
+        sim.cameraZoom = clamp((sim.cameraZoom || 1.18) - 0.14, 0.62, maxZ);
+        callbacksRef.current.onTutorialAction?.('camera_zoomed');
+      } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+        const maxZ = sim.pixelResolutionMode === 'PIXEL_2D_HD' || sim.pixelResolutionMode === 'NATIVE_HD' ? 2.85 : 2.15;
+        sim.cameraZoom = clamp((sim.cameraZoom || 1.18) + 0.14, 0.62, maxZ);
+        callbacksRef.current.onTutorialAction?.('camera_zoomed');
       }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
       keysHeld.delete(e.code);
+      if (e.code === 'Space') {
+        actionTriggerRef.current.attackHeld = false;
+      }
     };
 
     const handleBlur = () => {
       keysHeld.clear();
+      mouseAttackHeld = false;
+      actionTriggerRef.current.attackHeld = false;
     };
 
     const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
       const rect = pixel2dCanvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const px = ((e.clientX - rect.left) / rect.width) * currentBufferW;
@@ -367,10 +807,11 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         camZ,
         currentBufferW,
         currentBufferH,
-        simRef.current.cameraZoom || 1.0
+        smoothZoom
       );
       pointerWorldX = worldPt.wx;
       pointerWorldZ = worldPt.wz;
+      lastMouseAimAt = performance.now();
 
       if (
         simRef.current.gameState === 'playing' &&
@@ -387,7 +828,33 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     };
 
     const handlePointerDown = (e: PointerEvent) => {
-      if (e.button === 0 && simRef.current.gameState === 'playing') {
+      if (simRef.current.gameState !== 'playing' || simRef.current.isEditingHud) return;
+      if (e.pointerType === 'touch') {
+        // Touch devices inspect buildings on tap without misfiring attacks (dedicated Attack button handles combat)
+        const rect = pixel2dCanvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const px = ((e.clientX - rect.left) / rect.width) * currentBufferW;
+          const py = ((e.clientY - rect.top) / rect.height) * currentBufferH;
+          const pt = isoPixelToWorld(px, py, camX, camZ, currentBufferW, currentBufferH, smoothZoom);
+          const sim = simRef.current;
+          const tappedBuilding = sim.buildings.find(
+            (b) =>
+              Math.abs(pt.wx - b.x) <= b.width / 2 + 0.45 &&
+              Math.abs(pt.wz - b.z) <= b.depth / 2 + 0.45
+          );
+          if (tappedBuilding) {
+            sim.selectedBuildingId =
+              sim.selectedBuildingId === tappedBuilding.id ? null : tappedBuilding.id;
+            if (sim.selectedBuildingId) {
+              callbacksRef.current.onTutorialAction?.('selected_building');
+            }
+            callbacksRef.current.onHudTick();
+          }
+        }
+        return;
+      }
+
+      if (e.button === 0) {
         handlePointerMove(e);
         const sim = simRef.current;
         const clickedBuilding = sim.buildings.find(
@@ -398,15 +865,71 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         if (clickedBuilding) {
           sim.selectedBuildingId =
             sim.selectedBuildingId === clickedBuilding.id ? null : clickedBuilding.id;
+          if (sim.selectedBuildingId) {
+            callbacksRef.current.onTutorialAction?.('selected_building');
+          }
           callbacksRef.current.onHudTick();
         }
+        mouseAttackHeld = true;
         actionTriggerRef.current.attack = true;
       }
     };
 
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.button === 0) {
+        mouseAttackHeld = false;
+      }
+    };
+
     const handleWheel = (e: WheelEvent) => {
-      if (simRef.current.gameState !== 'playing') return;
-      simRef.current.cameraZoom = clamp(simRef.current.cameraZoom - e.deltaY * 0.001, 0.65, 1.85);
+      if (simRef.current.gameState !== 'playing' || simRef.current.isEditingHud) return;
+      const zoomSens = clamp(simRef.current.cameraSensitivity ?? 1.0, 0.5, 2.0);
+      const maxZ =
+        simRef.current.pixelResolutionMode === 'PIXEL_2D_HD' ||
+        simRef.current.pixelResolutionMode === 'NATIVE_HD'
+          ? 2.85
+          : 2.15;
+      simRef.current.cameraZoom = clamp(
+        (simRef.current.cameraZoom || 1.18) - e.deltaY * 0.0011 * zoomSens,
+        0.62,
+        maxZ
+      );
+      callbacksRef.current.onTutorialAction?.('camera_zoomed');
+    };
+
+    // Mobile 2-Finger Pinch-to-Zoom Gesture on Canvas
+    const handleTouchStart = (e: TouchEvent) => {
+      if (simRef.current.gameState !== 'playing' || simRef.current.isEditingHud) return;
+      if (e.touches.length === 2) {
+        pinchPrevDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (simRef.current.gameState !== 'playing' || simRef.current.isEditingHud) return;
+      if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        if (pinchPrevDist !== null && Math.abs(dist - pinchPrevDist) > 1.5) {
+          const zoomSens = clamp(simRef.current.cameraSensitivity ?? 1.0, 0.5, 2.0);
+          const maxZ =
+            simRef.current.pixelResolutionMode === 'PIXEL_2D_HD' ||
+            simRef.current.pixelResolutionMode === 'NATIVE_HD'
+              ? 2.85
+              : 2.15;
+          const delta = (dist - pinchPrevDist) * 0.0042 * zoomSens;
+          simRef.current.cameraZoom = clamp((simRef.current.cameraZoom || 1.18) + delta, 0.62, maxZ);
+          pinchPrevDist = dist;
+          callbacksRef.current.onTutorialAction?.('camera_zoomed');
+        }
+      }
+    };
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinchPrevDist = null;
     };
 
     const handleResize = () => {
@@ -429,15 +952,50 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
     window.addEventListener('resize', handleResize);
+    window.addEventListener('pointerup', handlePointerUp);
     pixel2dCanvas.addEventListener('pointermove', handlePointerMove);
     pixel2dCanvas.addEventListener('pointerdown', handlePointerDown);
     pixel2dCanvas.addEventListener('wheel', handleWheel, { passive: true });
+    pixel2dCanvas.addEventListener('touchstart', handleTouchStart, { passive: true });
+    pixel2dCanvas.addEventListener('touchmove', handleTouchMove, { passive: true });
+    pixel2dCanvas.addEventListener('touchend', handleTouchEnd, { passive: true });
 
     let frameId = 0;
+    let isDisposed = false;
+    let lastSyncedChunkKey = '';
+    let hammerSoundAccum = 0;
+
+    // Keyboard fast-forward [Space] for optional skippable construction/repair/fishing animations
+    const handleSkipActivityKey = (ev: KeyboardEvent) => {
+      if (ev.code === 'Space' && simRef.current.activeTimedActivity?.canSkip) {
+        const act = simRef.current.activeTimedActivity;
+        act.elapsed = act.duration;
+      }
+    };
+    window.addEventListener('keydown', handleSkipActivityKey);
+
     let lastTime = performance.now();
     let hudSyncAccumulator = 0;
     let mpBroadcastAccumulator = 0;
     let attackCooldownTimer = 0;
+    let attackMaxCooldown = 0.55;
+    let meleeComboStep = 0;
+    let meleeComboResetTimer = 0;
+    let recoilBloom = 0;
+    let animLockTimer = 0;
+    let animLockDuration = 0.3;
+    let animLockedState: PlayerAnimationState | null = null;
+    const triggerTimedAnim = (state: PlayerAnimationState, durationSec: number) => {
+      animLockedState = state;
+      animLockDuration = Math.max(0.12, durationSec);
+      animLockTimer = animLockDuration;
+      simRef.current.animState = state;
+      simRef.current.animProgress = 0;
+    };
+    let dodgeTimer = 0;
+    let dodgeCooldownTimer = 0;
+    let dodgeDirX = 0;
+    let dodgeDirZ = 1;
     let hitstopTimer = 0;
     let cameraTrauma = 0;
     let footstepAccumulator = 0;
@@ -446,8 +1004,22 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     let sneakSkillAccum = 0;
     let frameCounter = 0;
     let turretCooldownTimer = 0;
+    let slowSimAccumulator = 0;
+    let eventSpawnAccumulator = 0;
+    let vehicleBumpCooldown = 0;
+    let vehicleEngineSoundAccum = 0;
+    let lowHealthToastCooldown = 0;
+    let ambientZombieGrowlTimer = 2.5;
     let latestSoundEvent: { x: number; z: number; radius: number; ttl: number } | null = null;
     const enteredBuildings = new Set<string>();
+
+    const emitSoundWave = (x: number, z: number, baseRadius: number, weather: WeatherType) => {
+      const rainDampener = weather === 'Hujan' || weather === 'Badai' ? 0.78 : 1.0;
+      const effectiveRadius = baseRadius * rainDampener;
+      if (!latestSoundEvent || effectiveRadius >= latestSoundEvent.radius) {
+        latestSoundEvent = { x, z, radius: effectiveRadius, ttl: 0.55 };
+      }
+    };
 
     // Visual Weather Overlay System particle pools (driven by simRef.current.weather)
     interface WeatherRainParticle {
@@ -599,6 +1171,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
           if (lightningCooldown <= 0) {
             lightningFlashAlpha = 0.72;
             lightningCooldown = 4.2 + Math.random() * 6.5;
+            soundEngine.playThunder();
           }
           if (lightningFlashAlpha > 0) {
             ctx2d.fillStyle = `rgba(224, 242, 254, ${lightningFlashAlpha.toFixed(2)})`;
@@ -607,40 +1180,64 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
           }
         }
       } else if (weatherState === 'Kabut') {
-        // Heavy tropical morning/swamp fog overlay system with clear center visibility cone
-        ctx2d.fillStyle = 'rgba(203, 213, 225, 0.11)';
+        // Multi-Layer Volumetric Rolling Tropical Fog (clear survivor center + thick drifting mist ribbons & dense perimeter fog bank!)
+        ctx2d.fillStyle = 'rgba(176, 194, 210, 0.08)';
         ctx2d.fillRect(0, 0, bufW, bufH);
 
-        for (let i = 0; i < fogClouds.length; i++) {
+        // Layer 1: Wide rolling mist ribbons drifting across upper & lower bands (keeps center crisp)
+        for (let band = 0; band < 3; band++) {
+          const drift = ((nowMs * (0.015 + band * 0.006) + band * 150) % (bufW + 180)) - 90;
+          const by = bufH * (0.14 + band * 0.34) + Math.sin(nowMs * 0.0009 + band * 1.7) * 10;
+          const bw = bufW * (0.52 + (band % 2) * 0.2);
+          const bh = bufH * 0.22;
+          const bGrad = ctx2d.createRadialGradient(drift, by, 6, drift, by, bw * 0.5);
+          bGrad.addColorStop(0, 'rgba(220, 232, 242, 0.22)');
+          bGrad.addColorStop(0.55, 'rgba(196, 212, 226, 0.11)');
+          bGrad.addColorStop(1, 'rgba(196, 212, 226, 0)');
+          ctx2d.fillStyle = bGrad;
+          ctx2d.fillRect(drift - bw * 0.55, by - bh, bw * 1.1, bh * 2);
+        }
+
+        // Layer 2: Drifting volumetric fog puffs (balanced so character & terrain stay legible!)
+        for (let i = 0; i < Math.min(7, fogClouds.length); i++) {
           const fc = fogClouds[i];
-          fc.x += fc.speed * dtSec;
+          fc.x += fc.speed * 1.4 * dtSec;
           if (fc.x > 1.35) fc.x = -0.45;
           if (fc.x < -0.45) fc.x = 1.35;
 
           const cx = fc.x * bufW;
-          const cy = (fc.y + Math.sin(nowMs * 0.0007 + fc.phase) * 0.03) * bufH;
-          const rw = fc.w * bufW * 1.15;
-          const rh = fc.h * bufH * 1.1;
+          const cy = (fc.y + Math.sin(nowMs * 0.0009 + fc.phase) * 0.045) * bufH;
+          const rw = fc.w * bufW * 1.1;
+          const rh = fc.h * bufH * 0.95;
 
           const grad = ctx2d.createRadialGradient(cx, cy, 8, cx, cy, Math.max(rw, rh));
-          grad.addColorStop(0, `rgba(226, 232, 240, ${(fc.alpha * 0.72).toFixed(2)})`);
-          grad.addColorStop(0.55, `rgba(203, 213, 225, ${(fc.alpha * 0.42).toFixed(2)})`);
-          grad.addColorStop(1, 'rgba(203, 213, 225, 0)');
+          grad.addColorStop(0, `rgba(226, 236, 244, ${Math.min(0.24, fc.alpha * 0.45).toFixed(2)})`);
+          grad.addColorStop(0.6, `rgba(198, 212, 224, ${Math.min(0.14, fc.alpha * 0.26).toFixed(2)})`);
+          grad.addColorStop(1, 'rgba(198, 212, 224, 0)');
           ctx2d.fillStyle = grad;
           ctx2d.fillRect(cx - rw, cy - rh, rw * 2, rh * 2);
         }
 
-        // Edge fog vignette for authentic survival visibility pressure while keeping player center sharp
+        // Layer 3: Swirling pixel mist wisps drifting near ground level
+        ctx2d.fillStyle = 'rgba(236, 242, 248, 0.22)';
+        for (let w = 0; w < 16; w++) {
+          const wx = ((w * 67 + nowMs * (0.02 + (w % 3) * 0.008)) % (bufW + 40)) - 20;
+          const wy = ((w * 43 + Math.sin(nowMs * 0.001 + w) * 14) % bufH + bufH) % bufH;
+          ctx2d.fillRect(Math.round(wx), Math.round(wy), 18 + (w % 4) * 8, 2);
+        }
+
+        // Layer 4: Atmospheric perimeter fog bank — keeps player & immediate surroundings sharp while enveloping edges
         const edgeGrad = ctx2d.createRadialGradient(
           bufW * 0.5,
           bufH * 0.5,
-          Math.min(bufW, bufH) * 0.34,
+          Math.min(bufW, bufH) * 0.28,
           bufW * 0.5,
           bufH * 0.5,
           Math.max(bufW, bufH) * 0.72
         );
-        edgeGrad.addColorStop(0, 'rgba(226, 232, 240, 0)');
-        edgeGrad.addColorStop(1, 'rgba(148, 163, 184, 0.45)');
+        edgeGrad.addColorStop(0, 'rgba(218, 228, 238, 0)');
+        edgeGrad.addColorStop(0.58, 'rgba(182, 198, 214, 0.22)');
+        edgeGrad.addColorStop(1, 'rgba(148, 166, 184, 0.58)');
         ctx2d.fillStyle = edgeGrad;
         ctx2d.fillRect(0, 0, bufW, bufH);
       } else if (weatherState === 'Mendung') {
@@ -708,184 +1305,794 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         pixel2dCanvas.dataset.pixelBuffer = `${currentBufferW}x${currentBufferH}`;
       }
 
-      if (sim.gameState === 'title') {
-        const tourAngle = now * 0.00025;
-        camX = Math.cos(tourAngle) * 11;
-        camZ = Math.sin(tourAngle) * 11;
+      if (sim.gameState === 'title' || sim.gameState === 'loading') {
+        const tourAngle = now * 0.00022;
+        camX = Math.cos(tourAngle) * 12;
+        camZ = Math.sin(tourAngle) * 12;
+        smoothZoom += ((0.76) - smoothZoom) * (1 - Math.exp(-5 * dt));
+        soundEngine.updateAtmosphere(sim.weather, sim.timeOfDay, 'menu', false);
       } else if (sim.gameState === 'playing') {
         if (hitstopTimer > 0) {
           hitstopTimer = Math.max(0, hitstopTimer - dt);
         } else {
           sim.survivalSeconds += dt;
-          sim.timeOfDay += dt * 0.04;
+          if (sim.statistics) {
+            sim.statistics.survivalSeconds = Math.round(sim.survivalSeconds);
+            sim.statistics.survivalDays = sim.dayCount;
+          }
+          const worldMods = getWorldGameplayModifiers(sim.worldConfig);
+          sim.timeOfDay += dt * worldMods.dayHoursPerSec;
           if (sim.timeOfDay >= 24) {
             sim.timeOfDay -= 24;
             sim.dayCount += 1;
             const weathers: WeatherType[] = ['Cerah', 'Mendung', 'Hujan', 'Kabut', 'Badai'];
             sim.weather = weathers[sim.dayCount % weathers.length];
-            recordSurvivalLog(sim, `Hari ke-${sim.dayCount} dimulai. Cuaca: ${sim.weather}.`, 'weather');
+            sim.quests = rotateDailyChallenges(sim.quests, sim.dayCount);
+            // Respawn depleted natural resources only if Resource Respawn rule is enabled
+            if (worldMods.resourceRespawn && sim.resourceNodes) {
+              for (const rn of sim.resourceNodes) {
+                if (rn.depleted && rn.respawnDay && sim.dayCount >= rn.respawnDay) {
+                  rn.depleted = false;
+                  rn.health = rn.maxHealth;
+                  rn.respawnDay = undefined;
+                }
+              }
+            }
+            // Spawn wandering new-day zombies only if Zombie Respawn rule is enabled
+            if (worldMods.zombieRespawn && sim.zombies.filter((z) => z.state !== 'Dead').length < 48) {
+              const count = Math.max(1, Math.round(3 * worldMods.zombieCountMult));
+              for (let zi = 0; zi < count; zi++) {
+                const ang = (zi / count) * Math.PI * 2 + sim.dayCount;
+                const sx = clamp(Math.round((sim.playerX + Math.cos(ang) * 26) * 10) / 10, worldMods.boundMin + 8, worldMods.boundMax - 8);
+                const sz = clamp(Math.round((sim.playerZ + Math.sin(ang) * 26) * 10) / 10, worldMods.boundMin + 8, worldMods.boundMax - 8);
+                sim.zombies.push({
+                  id: `z_day_${sim.dayCount}_${zi}_${Date.now()}`,
+                  archetype: zi === 0 ? 'runner' : 'walker',
+                  variant: 'sipil',
+                  x: sx,
+                  z: sz,
+                  spawnX: sx,
+                  spawnZ: sz,
+                  rotation: 0,
+                  health: Math.round(80 * worldMods.zombieDamageMult),
+                  maxHealth: Math.round(80 * worldMods.zombieDamageMult),
+                  state: 'Wandering',
+                  targetX: sx,
+                  targetZ: sz,
+                  attackCooldown: 0,
+                  windupTimer: 0,
+                  hitFlashTimer: 0,
+                  koTimer: 0,
+                  stateTimer: 2,
+                  shirtColor: '#4b5563',
+                });
+              }
+            }
+            if (sim.statistics) {
+              sim.statistics.survivalDays = sim.dayCount;
+            }
+            pushToast(sim, `Day ${sim.dayCount} — New Daily Challenges`, 'info');
+            recordSurvivalLog(sim, `Day ${sim.dayCount} started. Weather: ${sim.weather}.`, 'weather');
+            checkAndUnlockAchievements(sim);
           }
 
           const isRaining = sim.weather === 'Hujan' || sim.weather === 'Badai';
 
+          // Handle Multiplayer Downed Bleedout State
+          if (sim.vitalLifecycle?.status === 'downed') {
+            const bleedRes = stepDownedBleedout(sim.vitalLifecycle, dt, false, false, null);
+            sim.vitalLifecycle = bleedRes.updatedLifecycle;
+            sim.animState = 'Death';
+            if (bleedRes.bledOut) {
+              const deathRes = triggerPlayerDownOrDeath({
+                isMultiplayerWithAliveTeammate: false,
+                difficulty: sim.difficulty || 'Normal',
+                lifecycle: sim.vitalLifecycle,
+                inventory: sim.inventory,
+                currency: sim.currency || 0,
+                playerX: sim.playerX,
+                playerZ: sim.playerZ,
+                ownerName: 'Survivor',
+              });
+              sim.vitalLifecycle = deathRes.updatedLifecycle;
+              sim.inventory = deathRes.updatedInventory;
+              sim.currency = deathRes.updatedCurrency;
+              if (deathRes.createdDeathBag) {
+                sim.deathDropMarkers = [...(sim.deathDropMarkers || []), deathRes.createdDeathBag];
+              }
+              if (sim.statistics) sim.statistics.deaths += 1;
+              sim.gameState = 'gameover';
+              document.body.dataset.state = 'gameover';
+              callbacksRef.current.onPlayerDied?.();
+              callbacksRef.current.onGameOver();
+            }
+          }
+
+          if (actionTriggerRef.current.zoomDelta) {
+            sim.cameraZoom = clamp((sim.cameraZoom || 1.18) + actionTriggerRef.current.zoomDelta, 0.62, 2.85);
+            actionTriggerRef.current.zoomDelta = 0;
+            callbacksRef.current.onTutorialAction?.('camera_zoomed');
+          }
+
           if (actionTriggerRef.current.toggleFlashlight) {
             actionTriggerRef.current.toggleFlashlight = false;
             sim.flashlightOn = !sim.flashlightOn;
-            soundEngine.playPickupOrCraft();
+            soundEngine.playButtonClick();
           }
 
           if (actionTriggerRef.current.reload) {
             actionTriggerRef.current.reload = false;
-            sim.animState = 'Reloading';
-            soundEngine.playPickupOrCraft();
+            const equippedWep =
+              sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats) ||
+              sim.inventory.find((i) => INDONESIAN_ITEMS[i.itemCode]?.weaponStats);
+            const relRes = reloadActiveWeapon(sim.inventory, equippedWep?.id);
+            if (relRes.reloaded) {
+              sim.inventory = relRes.updatedInventory;
+              triggerTimedAnim('Reloading', 0.65);
+              soundEngine.playReload();
+              pushToast(sim, relRes.message, 'info');
+              callbacksRef.current.onTutorialAction?.('reloaded_weapon');
+            } else {
+              pushToast(sim, relRes.message, 'warning');
+            }
           }
 
-          let moveX = sim.mobileInput.dx;
-          let moveZ = sim.mobileInput.dz;
-          if (keysHeld.has('KeyW') || keysHeld.has('ArrowUp')) {
-            moveX -= 1;
-            moveZ -= 1;
+          if (actionTriggerRef.current.toggleLockTarget) {
+            actionTriggerRef.current.toggleLockTarget = false;
+            if (sim.targetLockEnabled === false) {
+              sim.lockedTargetZombieId = null;
+              sim.isAiming = false;
+              pushToast(sim, 'Target Lock disabled in Settings', 'info');
+            } else {
+              const lockable = getLockableZombiesInRange(
+                sim.playerX,
+                sim.playerZ,
+                sim.zombies,
+                20,
+                sim.buildings,
+                sim.structures
+              );
+              if (lockable.length === 0) {
+                sim.lockedTargetZombieId = null;
+                sim.isAiming = false;
+                pushToast(sim, 'No visible hostile in sight', 'info');
+              } else {
+                const curIdx = lockable.findIndex((z) => z.id === sim.lockedTargetZombieId);
+                // Cycle through targets, and if cycling past last single target, toggle off cleanly
+                if (lockable.length === 1 && curIdx === 0) {
+                  sim.lockedTargetZombieId = null;
+                  sim.isAiming = false;
+                } else {
+                  const nextTarget = lockable[(curIdx + 1) % lockable.length];
+                  sim.lockedTargetZombieId = nextTarget.id;
+                  sim.isAiming = true;
+                  const aimA = Math.atan2(nextTarget.x - sim.playerX, nextTarget.z - sim.playerZ);
+                  sim.playerRotation = aimA;
+                  sim.compassDir = getCompassDirection8(aimA);
+                  callbacksRef.current.onTutorialAction?.('locked_target');
+                }
+                soundEngine.playButtonClick();
+              }
+            }
           }
-          if (keysHeld.has('KeyS') || keysHeld.has('ArrowDown')) {
-            moveX += 1;
-            moveZ += 1;
+
+          const isPlayerIncapacitated = sim.vitalLifecycle?.status !== 'alive';
+          const inputLocked = isPlayerIncapacitated || Boolean(sim.isEditingHud);
+
+          if (sim.isEditingHud) {
+            keysHeld.clear();
+            mouseAttackHeld = false;
+            actionTriggerRef.current.attack = false;
+            actionTriggerRef.current.attackHeld = false;
+            actionTriggerRef.current.interact = false;
+            actionTriggerRef.current.dodge = false;
+            sim.mobileInput.dx = 0;
+            sim.mobileInput.dz = 0;
+            sim.mobileInput.sprinting = false;
           }
-          if (keysHeld.has('KeyA') || keysHeld.has('ArrowLeft')) {
-            moveX -= 1;
-            moveZ += 1;
+
+          if (animLockTimer > 0) {
+            animLockTimer = Math.max(0, animLockTimer - dt);
+            sim.animProgress = clamp(1 - animLockTimer / Math.max(0.05, animLockDuration), 0, 1);
+            if (animLockTimer <= 0) {
+              animLockedState = null;
+            }
+          } else {
+            sim.animProgress = 0;
           }
-          if (keysHeld.has('KeyD') || keysHeld.has('ArrowRight')) {
-            moveX += 1;
-            moveZ -= 1;
+
+          if (dodgeCooldownTimer > 0) dodgeCooldownTimer = Math.max(0, dodgeCooldownTimer - dt);
+          if (dodgeTimer > 0) dodgeTimer = Math.max(0, dodgeTimer - dt);
+          sim.dodgeCooldownRatio = dodgeCooldownTimer / 1.15;
+
+          const sens = clamp(sim.joystickSensitivity ?? 1.0, 0.5, 2.0);
+          let moveX = inputLocked ? 0 : sim.mobileInput.dx * sens;
+          let moveZ = inputLocked ? 0 : sim.mobileInput.dz * sens;
+          if (!inputLocked) {
+            if (keysHeld.has('KeyW') || keysHeld.has('ArrowUp')) {
+              moveX -= 1;
+              moveZ -= 1;
+            }
+            if (keysHeld.has('KeyS') || keysHeld.has('ArrowDown')) {
+              moveX += 1;
+              moveZ += 1;
+            }
+            if (keysHeld.has('KeyA') || keysHeld.has('ArrowLeft')) {
+              moveX -= 1;
+              moveZ += 1;
+            }
+            if (keysHeld.has('KeyD') || keysHeld.has('ArrowRight')) {
+              moveX += 1;
+              moveZ -= 1;
+            }
           }
+
+          // Trigger Dodge / Roll Dash (with brief invulnerability frames)
+          if (
+            actionTriggerRef.current.dodge &&
+            dodgeCooldownTimer <= 0 &&
+            dodgeTimer <= 0 &&
+            !sim.drivingVehicleId &&
+            !isPlayerIncapacitated &&
+            sim.attributes.stamina >= 14
+          ) {
+            actionTriggerRef.current.dodge = false;
+            const mLen = Math.hypot(moveX, moveZ);
+            if (mLen > 0.1) {
+              dodgeDirX = moveX / mLen;
+              dodgeDirZ = moveZ / mLen;
+            } else {
+              dodgeDirX = Math.sin(sim.playerRotation);
+              dodgeDirZ = Math.cos(sim.playerRotation);
+            }
+            dodgeTimer = 0.28;
+            dodgeCooldownTimer = 1.15;
+            sim.attributes.stamina = Math.max(0, sim.attributes.stamina - 15);
+            soundEngine.playDodgeRoll();
+            spawnPixelBurst(sim.playerX, 0.2, sim.playerZ, '#a8a29e', 8);
+            callbacksRef.current.onTutorialAction?.('dodged');
+          } else {
+            actionTriggerRef.current.dodge = false;
+          }
+          sim.isDodging = dodgeTimer > 0;
 
           const moveLen = Math.hypot(moveX, moveZ);
           const isMoving = moveLen > 0.05;
           sim.isSprinting =
+            !isPlayerIncapacitated &&
             (keysHeld.has('ShiftLeft') || keysHeld.has('ShiftRight') || sim.mobileInput.sprinting) &&
             !sim.isCrouching &&
             sim.attributes.stamina > 8;
 
-          if (sim.drivingVehicleId) {
-            const veh = sim.vehicles.find((v) => v.id === sim.drivingVehicleId);
-            if (veh && veh.fuel > 0) {
-              if (isMoving) {
-                const dirX = moveX / moveLen;
-                const dirZ = moveZ / moveLen;
-                veh.rotation = Math.atan2(dirX, dirZ);
-                sim.compassDir = getCompassDirection8(veh.rotation);
-                const vSpeed = veh.maxSpeed * (sim.isSprinting ? 1.15 : 0.8);
-                const nx = clamp(veh.x + dirX * vSpeed * dt, -72, 72);
-                const nz = clamp(veh.z + dirZ * vSpeed * dt, -72, 72);
-                if (!checkBuildingCollision(nx, nz, 1.4, sim.buildings, sim.structures)) {
-                  veh.x = nx;
-                  veh.z = nz;
-                }
-                veh.fuel = Math.max(0, veh.fuel - dt * 0.45);
-                latestSoundEvent = { x: veh.x, z: veh.z, radius: 22, ttl: 0.5 };
+          if (vehicleBumpCooldown > 0) vehicleBumpCooldown = Math.max(0, vehicleBumpCooldown - dt);
 
+          // Decay pooled ground tire tracks smoothly every frame
+          if (sim.tireTracks && sim.tireTracks.length > 0) {
+            sim.tireTracks = stepTireTracks(sim.tireTracks, dt);
+          }
+
+          if (sim.drivingVehicleId && !isPlayerIncapacitated) {
+            const vehIdx = sim.vehicles.findIndex((v) => v.id === sim.drivingVehicleId);
+            const veh = vehIdx >= 0 ? sim.vehicles[vehIdx] : null;
+            if (veh) {
+              const spec = getVehicleSpec(veh);
+              const driveCheck = canDriveVehicle(veh);
+
+              // Compute real vehicle throttle (-1..+1), steering (-1..+1), and handbrake
+              let throttle = 0;
+              let steerInput = 0;
+              const gasKey = keysHeld.has('KeyW') || keysHeld.has('ArrowUp');
+              const revKey = keysHeld.has('KeyS') || keysHeld.has('ArrowDown');
+              const leftKey = keysHeld.has('KeyA') || keysHeld.has('ArrowLeft');
+              const rightKey = keysHeld.has('KeyD') || keysHeld.has('ArrowRight');
+              if (gasKey) throttle += 1;
+              if (revKey) throttle -= 1;
+              if (leftKey) steerInput += 1;
+              if (rightKey) steerInput -= 1;
+
+              // Mobile joystick translates smoothly into throttle & steering relative to vehicle heading
+              if (throttle === 0 && steerInput === 0 && Math.hypot(sim.mobileInput.dx, sim.mobileInput.dz) > 0.15) {
+                const targetAng = Math.atan2(sim.mobileInput.dx, sim.mobileInput.dz);
+                let diff = targetAng - veh.rotation;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                throttle = Math.abs(diff) > Math.PI * 0.72 ? -0.75 : 1;
+                steerInput = clamp(diff * 1.4, -1, 1);
+              }
+              const handbrake = keysHeld.has('Space');
+
+              // Detect real terrain surface beneath vehicle wheels
+              const onAsphaltRoad =
+                Math.abs(veh.x) < 4.8 ||
+                Math.abs(veh.z) < 4.8 ||
+                (Math.abs(veh.x) > 48 && Math.abs(veh.x) < 55);
+              const isWet = sim.weather === 'Hujan' || sim.weather === 'Badai';
+              const nearPuddle = (sim.chunkProps || []).some(
+                (p) => p.kind === 'puddle' && Math.hypot(p.x - veh.x, p.z - veh.z) < 2.2
+              );
+              let surface: VehicleSurfaceType = 'grass';
+              if (nearPuddle) surface = 'puddle';
+              else if (onAsphaltRoad) surface = isWet ? 'puddle' : 'asphalt';
+              else if (isPointInFarmlandField(veh.x, veh.z)) surface = isWet ? 'mud' : 'dirt';
+              else if (isPointOnDirtPath(veh.x, veh.z)) surface = isWet ? 'mud' : 'dirt';
+              else if (isNearWaterSource(veh.x, veh.z, 5.2).near) surface = 'sand';
+              else if (isWet) surface = 'mud';
+
+              const phys = stepVehiclePhysics({
+                vehicle: veh,
+                throttle,
+                steerInput,
+                handbrake,
+                boost: sim.isSprinting,
+                surface,
+                dt,
+                canMoveTo: (nx, nz, rad) =>
+                  !isPointInWater(nx, nz) &&
+                  !checkBuildingCollision(nx, nz, rad, sim.buildings, sim.structures),
+              });
+              // Seamless Toroidal World Wrap-Around while driving ("Mengelilingi Dunia")
+              const wvX = wrapWorldCoordinate(phys.updatedVehicle.x, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+              const wvZ = wrapWorldCoordinate(phys.updatedVehicle.z, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+              if (wvX.wrappedDelta !== 0 || wvZ.wrappedDelta !== 0) {
+                phys.updatedVehicle.x = wvX.value;
+                phys.updatedVehicle.z = wvZ.value;
+                camX += wvX.wrappedDelta;
+                camZ += wvZ.wrappedDelta;
+                pushToast(sim, '🌍 Mengelilingi Dunia — Memasuki belahan peta seberang!', 'info');
+              }
+              sim.vehicles[vehIdx] = phys.updatedVehicle;
+              const curVeh = sim.vehicles[vehIdx];
+              sim.compassDir = getCompassDirection8(curVeh.rotation);
+
+              // Stamina burn on human-powered bicycle
+              if (!spec.requiresFuel && Math.abs(curVeh.speed) > 1.2) {
+                sim.attributes.stamina = Math.max(0, sim.attributes.stamina - dt * 2.8);
+              }
+
+              // Emit pooled curved tire tracks & terrain/skid particle FX
+              if (phys.emitTracks && frameCounter % 2 === 0) {
+                sim.tireTracks = appendVehicleTireTracks(
+                  sim.tireTracks || [],
+                  curVeh,
+                  surface,
+                  phys.emitSkid
+                );
+              }
+              if (phys.emitDust && frameCounter % 3 === 0) {
+                spawnPixelBurst(curVeh.x, 0.2, curVeh.z, surface === 'sand' ? '#d6c192' : '#9c8c74', 2);
+              }
+              if (phys.emitSplash && frameCounter % 3 === 0) {
+                spawnPixelBurst(curVeh.x, 0.25, curVeh.z, surface === 'mud' ? '#5c4028' : '#7dd3fc', 3);
+              }
+              if (phys.emitSkid) {
+                soundEngine.playVehicleBrakeScreech();
+                if (frameCounter % 3 === 0) {
+                  spawnPixelBurst(curVeh.x, 0.18, curVeh.z, '#cbd5e1', 2);
+                }
+              }
+
+              // Collision impact damage (scales with real impact speed!)
+              if (phys.collided && vehicleBumpCooldown <= 0) {
+                vehicleBumpCooldown = 0.55;
+                const impactScale = clamp(phys.impactSpeed / 8, 0.5, 2.2);
+                const dmg = applyVehicleDamage(
+                  curVeh,
+                  Math.round(8 * impactScale),
+                  Math.round(4 * impactScale),
+                  Math.round(3 * impactScale)
+                );
+                sim.vehicles[vehIdx] = dmg.updatedVehicle;
+                cameraTrauma = Math.min(1, cameraTrauma + 0.35 * impactScale);
+                spawnPixelBurst(curVeh.x, 0.6, curVeh.z, '#f97316', 10);
+                soundEngine.playBuildingDamage(false);
+                if (dmg.wrecked) {
+                  pushToast(sim, 'Vehicle Wrecked — Butuh Perbaikan!', 'critical');
+                }
+              }
+
+              // Vehicle Damage Engine Smoke & Running Exhaust Puffs
+              const vehHp = curVeh.health ?? 100;
+              const vehMaxHp = curVeh.maxHealth ?? 100;
+              const vehHpRatio = vehHp / Math.max(1, vehMaxHp);
+              if (vehHpRatio < 0.55 && frameCounter % (vehHpRatio < 0.25 ? 4 : 9) === 0) {
+                const hoodX = curVeh.x + Math.sin(curVeh.rotation) * 1.1;
+                const hoodZ = curVeh.z + Math.cos(curVeh.rotation) * 1.1;
+                particlePool.spawnSmokePuff(hoodX, 0.72, hoodZ, vehHpRatio < 0.3);
+              }
+              if (curVeh.engineOn !== false && curVeh.type !== 'bicycle' && Math.abs(curVeh.speed) > 0.8 && frameCounter % 10 === 0) {
+                const tailX = curVeh.x - Math.sin(curVeh.rotation) * 1.3;
+                const tailZ = curVeh.z - Math.cos(curVeh.rotation) * 1.3;
+                particlePool.spawnSmokePuff(tailX, 0.26, tailZ, false);
+              }
+
+              // Engine sound pitched dynamically by vehicle speed
+              const absSpd = Math.abs(curVeh.speed);
+              if (curVeh.engineOn !== false && (absSpd > 0.4 || Math.abs(throttle) > 0.1)) {
+                emitSoundWave(
+                  curVeh.x,
+                  curVeh.z,
+                  (curVeh.soundRadius ?? spec.soundRadius) * clamp(0.45 + absSpd / Math.max(1, spec.maxSpeed), 0.45, 1.2),
+                  sim.weather
+                );
+                vehicleEngineSoundAccum += dt;
+                if (vehicleEngineSoundAccum >= (absSpd > 6 ? 0.26 : 0.42)) {
+                  vehicleEngineSoundAccum = 0;
+                  soundEngine.playVehicleEngine(
+                    curVeh.type === 'bicycle',
+                    absSpd / Math.max(1, spec.maxSpeed)
+                  );
+                }
+              }
+
+              // Zombie Ramming (only deals heavy ram damage when moving fast enough!)
+              if (absSpd > 2.6) {
                 for (const z of sim.zombies) {
-                  if (z.state !== 'Dead' && Math.hypot(z.x - veh.x, z.z - veh.z) < 2.1) {
-                    z.health = 0;
-                    z.state = 'Dead';
-                    z.koTimer = 0.45;
-                    sim.zombieKills += 1;
-                    cameraTrauma = Math.min(1, cameraTrauma + 0.45);
-                    spawnPixelBurst(z.x, 0.8, z.z, '#dc2626', 14);
-                    spawnFloatingText(z.x, 1.5, z.z, 'TABRAK!', '#facc15');
-                    soundEngine.playHitImpact(true);
-                    triggerCharacterSkillGain(sim, 'Mechanics', 0.12, 'Tabrakan Kendaraan Taktis');
-                    recordSurvivalLog(sim, `Defeated Zombie (${z.archetype}) dengan kendaraan ${veh.name}`, 'combat');
-                    triggerQuestAction(sim, 'kill_zombie', 'any', 1);
+                  if (z.state !== 'Dead' && Math.hypot(z.x - curVeh.x, z.z - curVeh.z) < 2.15) {
+                    const isBoss = z.archetype === 'boss';
+                    const ramDmgToZ = Math.round(absSpd * (isBoss ? 7.5 : 16));
+                    z.health = Math.max(0, z.health - ramDmgToZ);
+                    if (z.health <= 0) {
+                      z.state = 'Dead';
+                      z.koTimer = 0.45;
+                      z.deathProgress = 0.05;
+                      sim.zombieKills += 1;
+                      if (sim.statistics) {
+                        sim.statistics.zombieKills += 1;
+                        if (isBoss) sim.statistics.bossesDefeated += 1;
+                      }
+                      triggerQuestAction(sim, isBoss ? 'kill_boss' : 'kill_zombie', 'any', 1);
+                    }
+                    const ramDmg = applyVehicleDamage(sim.vehicles[vehIdx], spec.ramDamageToSelf, 2, 1.5);
+                    sim.vehicles[vehIdx] = ramDmg.updatedVehicle;
+                    cameraTrauma = Math.min(1, cameraTrauma + 0.38);
+                    spawnPixelBurst(z.x, 0.8, z.z, '#dc2626', 12);
+                    spawnFloatingText(z.x, 1.5, z.z, `RAM -${ramDmgToZ}!`, '#facc15');
+                    soundEngine.playHitImpact(z.health <= 0);
+                    triggerCharacterSkillGain(sim, 'Mechanics', 0.12, 'Vehicle Ram');
+                    recordSurvivalLog(sim, `Tabrak Zombie (${z.archetype}) dengan ${curVeh.name}`, 'combat');
+                    checkAndUnlockAchievements(sim);
                   }
                 }
               }
-              sim.playerX = veh.x;
-              sim.playerZ = veh.z;
-              sim.playerRotation = veh.rotation;
+
+              if (!driveCheck.ok && Math.abs(throttle) > 0.1 && vehicleBumpCooldown <= 0) {
+                vehicleBumpCooldown = 2.0;
+                pushToast(sim, driveCheck.reason || 'Vehicle Disabled', 'warning');
+              }
+              sim.playerX = sim.vehicles[vehIdx].x;
+              sim.playerZ = sim.vehicles[vehIdx].z;
+              sim.playerRotation = sim.vehicles[vehIdx].rotation;
             }
+          } else if (dodgeTimer > 0 && !isPlayerIncapacitated) {
+            const dodgeSpeed = 11.2;
+            const nx = clamp(sim.playerX + dodgeDirX * dodgeSpeed * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+            const nz = clamp(sim.playerZ + dodgeDirZ * dodgeSpeed * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+            if (!isPointInWater(nx, sim.playerZ) && !checkBuildingCollision(nx, sim.playerZ, 0.45, sim.buildings, sim.structures)) {
+              sim.playerX = nx;
+            }
+            if (!isPointInWater(sim.playerX, nz) && !checkBuildingCollision(sim.playerX, nz, 0.45, sim.buildings, sim.structures)) {
+              sim.playerZ = nz;
+            }
+            sim.playerRotation = Math.atan2(dodgeDirX, dodgeDirZ);
+            sim.compassDir = getCompassDirection8(sim.playerRotation);
+            sim.animState = 'Sprinting';
+            walkCycleDistance += dodgeSpeed * dt;
           } else if (isMoving) {
             const dirX = moveX / moveLen;
             const dirZ = moveZ / moveLen;
             sim.compassDir = getCompassDirection8(Math.atan2(dirX, dirZ));
             const invWeight = calculateInventoryWeight(sim.inventory);
-            const speed = calculatePlayerMovementSpeed(
-              5.4,
-              sim.attributes,
-              sim.skills,
-              sim.isSprinting,
-              sim.isCrouching,
-              invWeight,
-              25.0
-            );
+            const perkMods = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
+            const buffMods = computeActiveBuffBonuses(sim.activeFoodBuffs);
+            const speed =
+              calculatePlayerMovementSpeed(
+                5.4,
+                sim.attributes,
+                sim.skills,
+                sim.isSprinting,
+                sim.isCrouching,
+                invWeight,
+                25.0 + perkMods.extraCarryKg
+              ) *
+              (perkMods.moveSpeedMult + buffMods.moveSpeedBonus);
 
-            const nx = clamp(sim.playerX + dirX * speed * dt, -72, 72);
-            const nz = clamp(sim.playerZ + dirZ * speed * dt, -72, 72);
+            const rawNx = sim.playerX + dirX * speed * dt;
+            const rawNz = sim.playerZ + dirZ * speed * dt;
+            const wpX = wrapWorldCoordinate(rawNx, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+            const wpZ = wrapWorldCoordinate(rawNz, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
 
-            if (!checkBuildingCollision(nx, sim.playerZ, 0.45, sim.buildings, sim.structures)) {
-              sim.playerX = nx;
+            if (!isPointInWater(wpX.value, sim.playerZ) && !checkBuildingCollision(wpX.value, sim.playerZ, 0.45, sim.buildings, sim.structures)) {
+              sim.playerX = wpX.value;
+              if (wpX.wrappedDelta !== 0) {
+                camX += wpX.wrappedDelta;
+                pushToast(sim, '🌍 Mengelilingi Dunia — Kamu tiba di sisi seberang peta!', 'info');
+              }
             }
-            if (!checkBuildingCollision(sim.playerX, nz, 0.45, sim.buildings, sim.structures)) {
-              sim.playerZ = nz;
+            if (!isPointInWater(sim.playerX, wpZ.value) && !checkBuildingCollision(sim.playerX, wpZ.value, 0.45, sim.buildings, sim.structures)) {
+              sim.playerZ = wpZ.value;
+              if (wpZ.wrappedDelta !== 0) {
+                camZ += wpZ.wrappedDelta;
+                pushToast(sim, '🌍 Mengelilingi Dunia — Kamu tiba di sisi seberang peta!', 'info');
+              }
             }
 
             sim.playerRotation = Math.atan2(dirX, dirZ);
             const stepDistance = speed * dt;
             walkCycleDistance += stepDistance;
             footstepAccumulator += stepDistance;
+            if (walkCycleDistance >= 1.8) {
+              callbacksRef.current.onTutorialAction?.('player_moved');
+            }
             if (footstepAccumulator >= 2.2) {
               footstepAccumulator = 0;
-              soundEngine.playFootstep(isRaining);
+              soundEngine.playFootstep(isRaining, sim.isSprinting, sim.isCrouching);
+              // Ground footstep dust puff or rain splash particle for fluid movement feel!
+              spawnPixelBurst(
+                sim.playerX - dirX * 0.25,
+                0.08,
+                sim.playerZ - dirZ * 0.25,
+                isRaining ? '#bae6fd' : sim.isSprinting ? '#d6d3d1' : '#a8a29e',
+                sim.isSprinting ? 4 : 2
+              );
+              if (sim.isSprinting) {
+                emitSoundWave(sim.playerX, sim.playerZ, 10.5, sim.weather);
+              }
             }
 
             if (sim.isSprinting) {
               sprintSkillAccum += stepDistance;
               if (sprintSkillAccum >= 18) {
                 sprintSkillAccum = 0;
-                triggerCharacterSkillGain(sim, 'Fitness', 0.12, 'Sprint & Ketahanan Stamina');
+                triggerCharacterSkillGain(sim, 'Fitness', 0.12, 'Sprint');
               }
             } else if (sim.isCrouching) {
               sneakSkillAccum += stepDistance;
               if (sneakSkillAccum >= 11) {
                 sneakSkillAccum = 0;
-                triggerCharacterSkillGain(sim, 'Sneaking', 0.14, 'Mengendap Taktis');
+                triggerCharacterSkillGain(sim, 'Sneaking', 0.14, 'Stealth');
               }
             }
 
-            sim.animState = sim.isCrouching
-              ? 'Crouch walking'
-              : sim.isSprinting
-              ? 'Sprinting'
-              : invWeight > 18
-              ? 'Carrying items'
-              : 'Walking';
-          } else {
-            sim.animState = sim.isCrouching ? 'Crouching' : 'Idle';
+            if (!animLockedState) {
+              const loco = resolveLocomotionState({
+                speed,
+                moveDirX: dirX,
+                moveDirZ: dirZ,
+                facingRad: sim.playerRotation,
+                prevFacingRad: playerAnimCtrl.lastFacingRad,
+                isSprinting: sim.isSprinting,
+                isCrouching: sim.isCrouching,
+                wasMoving: playerAnimCtrl.lastSpeed > 0.12,
+                stopSettleTimer: playerAnimCtrl.stopSettleTimer,
+                dt,
+              });
+              playerAnimCtrl.lastFacingRad = sim.playerRotation;
+              playerAnimCtrl.lastSpeed = speed;
+              playerAnimCtrl.stopSettleTimer = 0.14;
+              const ctrlStep = stepAnimationController(
+                playerAnimCtrl,
+                loco.state,
+                dt,
+                loco.speedScale,
+                sim.compassDir
+              );
+              sim.animState =
+                ctrlStep.state === 'CrouchWalking'
+                  ? 'Crouch walking'
+                  : ctrlStep.state === 'Sprinting'
+                  ? 'Sprinting'
+                  : ctrlStep.state === 'Running'
+                  ? 'Running'
+                  : invWeight > 18 && ctrlStep.state === 'Walking'
+                  ? 'Carrying items'
+                  : 'Walking';
+            }
+
+            // Interactive Bush/Grass Rustle Particles & Water Splash when walking through foliage or wet terrain
+            if (frameCounter % 14 === 0) {
+              const nearFoliage = (sim.chunkProps || []).some(
+                (p) =>
+                  (p.kind === 'grass_tuft' || p.kind === 'wildflower') &&
+                  Math.abs(p.x - sim.playerX) < 1.1 &&
+                  Math.abs(p.z - sim.playerZ) < 1.1
+              );
+              if (nearFoliage) {
+                particlePool.spawnBurst(sim.playerX, 0.22, sim.playerZ, '#4ade80', 3, {
+                  spreadSpeed: 1.6,
+                  upwardBias: 1.2,
+                  sizeMin: 1.2,
+                  sizeMax: 2.0,
+                  lifeMin: 0.22,
+                  lifeMax: 0.45,
+                });
+              }
+            }
+          } else if (!isPlayerIncapacitated) {
+            playerAnimCtrl.stopSettleTimer = Math.max(0, playerAnimCtrl.stopSettleTimer - dt);
+            if (animLockedState) {
+              const mapped = mapPlayerLegacyAnimState(animLockedState, false);
+              stepAnimationController(playerAnimCtrl, mapped, dt, 1.0, sim.compassDir);
+              sim.animState = animLockedState;
+            } else {
+              const idleLoco = resolveLocomotionState({
+                speed: 0,
+                moveDirX: 0,
+                moveDirZ: 0,
+                facingRad: sim.playerRotation,
+                prevFacingRad: playerAnimCtrl.lastFacingRad,
+                isSprinting: false,
+                isCrouching: sim.isCrouching,
+                wasMoving: playerAnimCtrl.lastSpeed > 0.12,
+                stopSettleTimer: playerAnimCtrl.stopSettleTimer,
+                dt,
+              });
+              playerAnimCtrl.lastFacingRad = sim.playerRotation;
+              playerAnimCtrl.lastSpeed = 0;
+              stepAnimationController(playerAnimCtrl, idleLoco.state, dt, 1.0, sim.compassDir);
+              sim.animState = sim.isCrouching ? 'Crouching' : 'Idle';
+            }
           }
 
-          // Dynamic Chunk Discovery: Place 'Warung Kelontong' or 'Puskesmas' specific loot crate in newly discovered chunks + drop random upgrade materials
+          // Track 6-Biome Location Discovery & Mission Triggers
+          const activeLoc = getLocationAt(sim.playerX, sim.playerZ);
+          if (sim.currentLocationId !== activeLoc.id) {
+            sim.currentLocationId = activeLoc.id;
+            sim.currentLocationName = activeLoc.name;
+            if (!sim.visitedLocations) sim.visitedLocations = [];
+            if (!sim.visitedLocations.includes(activeLoc.id)) {
+              sim.visitedLocations.push(activeLoc.id);
+              pushToast(sim, `Entered ${activeLoc.name} (${activeLoc.dangerLevel})`, activeLoc.dangerLevel === 'Extreme' ? 'warning' : 'info');
+              recordSurvivalLog(sim, `Explored ${activeLoc.name} — ${activeLoc.subtitle}`, 'explore');
+            }
+            triggerQuestAction(sim, 'visit_location', activeLoc.id, 1);
+          }
+
+          // Dynamic Seeded Open-World Chunk Streaming (Load within ±2 chunks, Unload procedural entities beyond ±3 chunks)
           const chunkInfo = getChunkCoords(sim.playerX, sim.playerZ);
+          if (
+            chunkInfo.key !== lastSyncedChunkKey ||
+            !sim.loadedChunkKeys ||
+            sim.loadedChunkKeys.length === 0
+          ) {
+            lastSyncedChunkKey = chunkInfo.key;
+            const streamRes = syncActiveWorldChunks({
+              worldSeed: sim.worldSeed ?? DEFAULT_WORLD_SEED,
+              playerX: sim.playerX,
+              playerZ: sim.playerZ,
+              loadedChunkKeys: sim.loadedChunkKeys || [],
+              chunkDeltas: sim.chunkDeltas || {},
+              buildings: sim.buildings,
+              resourceNodes: sim.resourceNodes || [],
+              containers: sim.containers,
+              chunkProps: sim.chunkProps || [],
+              boundMin: worldMods.boundMin,
+              boundMax: worldMods.boundMax,
+              lootQtyMult: worldMods.lootQtyMult,
+            });
+            sim.loadedChunkKeys = streamRes.loadedChunkKeys;
+            sim.resourceNodes = streamRes.resourceNodes;
+            sim.containers = streamRes.containers;
+            sim.chunkProps = streamRes.chunkProps;
+          }
+
+          // Step Falling Tree Animations & Timed Construction/Repair/Fishing Activities
+          if (sim.fallingTrees && sim.fallingTrees.length > 0) {
+            sim.fallingTrees = sim.fallingTrees
+              .map((ft) => ({ ...ft, elapsed: ft.elapsed + dt }))
+              .filter((ft) => ft.elapsed < ft.duration);
+          }
+
+          // Water Storage (Tandon Air Hujan) passive rainwater refill & automatic crop irrigation
+          if (sim.structures.some((s) => s.type === 'water_storage' && s.health > 0)) {
+            const rainRate = sim.weather === 'Hujan' || sim.weather === 'Badai' ? 3.2 : 0.45;
+            for (const st of sim.structures) {
+              if (st.type === 'water_storage' && st.health > 0) {
+                st.waterStored = clamp((st.waterStored ?? 65) + dt * rainRate, 0, 100);
+                // Gently irrigate nearby base crops
+                for (const fp of sim.farmingPlots || []) {
+                  if (Math.hypot(fp.x - st.x, fp.z - st.z) <= 14) {
+                    fp.waterLevel = Math.min(100, fp.waterLevel + dt * 1.4);
+                  }
+                }
+              }
+            }
+          }
+
+          if (sim.activeTimedActivity) {
+            const act = sim.activeTimedActivity;
+            act.elapsed += dt;
+            hammerSoundAccum += dt;
+            if (act.kind === 'building' || act.kind === 'upgrading') {
+              sim.animState = 'Building';
+              sim.animProgress = (act.elapsed * 2.2) % 1;
+              if (hammerSoundAccum >= 0.36) {
+                hammerSoundAccum = 0;
+                soundEngine.playHammerStrike();
+                spawnPixelBurst(act.x, 0.7, act.z, '#d97706', 5);
+              }
+            } else if (act.kind === 'repairing') {
+              sim.animState = 'Repairing';
+              sim.animProgress = (act.elapsed * 2.0) % 1;
+              if (hammerSoundAccum >= 0.4) {
+                hammerSoundAccum = 0;
+                soundEngine.playHammerStrike();
+                spawnPixelBurst(act.x, 0.7, act.z, '#4ade80', 5);
+              }
+            } else if (act.kind === 'fishing') {
+              sim.animState = 'Fishing';
+              sim.animProgress = (act.elapsed * 1.2) % 1;
+            }
+            if (act.elapsed >= act.duration) {
+              if (act.kind === 'fishing') {
+                const hasRod = sim.inventory.some((i) => i.itemCode === 'pancingan_bambu' && i.quantity > 0);
+                const fishQty = hasRod ? 2 : 1;
+                sim.inventory = addMaterialToInventory(sim.inventory, 'ikan_segar', fishQty);
+                sim.attributes.thirst = clamp(sim.attributes.thirst + 22, 0, 100);
+                if (sim.statistics) sim.statistics.resourcesCollected += fishQty;
+                soundEngine.playFishingSplash(true);
+                spawnPixelBurst(act.x, 0.3, act.z, '#38bdf8', 14);
+                spawnFloatingText(sim.playerX, 1.85, sim.playerZ, `+${fishQty} Ikan Segar!`, '#38bdf8');
+                awardSurvivorXpToSim(sim, 16, 'Memancing Ikan');
+                triggerCharacterSkillGain(sim, 'Survival', 0.25, 'Fishing');
+                triggerQuestAction(sim, 'gather_resource', 'ikan_segar', fishQty);
+                pushLootNotification(sim, 'ikan_segar', 'Ikan Sungai Segar', fishQty);
+                pushToast(sim, `Berhasil memancing +${fishQty} Ikan Sungai Segar (+16 XP)!`, 'success');
+              } else if (act.kind === 'building' || act.kind === 'repairing' || act.kind === 'upgrading') {
+                spawnPixelBurst(act.x, 0.85, act.z, '#facc15', 12);
+              }
+              sim.activeTimedActivity = null;
+              hammerSoundAccum = 0;
+            }
+          }
+
+          // Dynamic Chunk Discovery: Place loot crate + drop random materials + roll Random World Event
           if (!sim.discoveredChunks.has(chunkInfo.key)) {
             sim.discoveredChunks.add(chunkInfo.key);
+            if (sim.statistics) {
+              sim.statistics.chunksExplored = sim.discoveredChunks.size;
+            }
             const spawnedCrate = generateChunkLootContainer(chunkInfo.cx, chunkInfo.cz);
             if (!sim.containers.some((existing) => existing.id === spawnedCrate.id)) {
               sim.containers.push(spawnedCrate);
             }
             const bonusMat = rollRandomScavengeMaterials(chunkInfo.cx * 31 + chunkInfo.cz * 17);
             sim.inventory = addMaterialToInventory(sim.inventory, bonusMat.itemCode, bonusMat.quantity);
-            spawnFloatingText(sim.playerX, 1.8, sim.playerZ, `MATERIAL: ${bonusMat.label}`, '#38bdf8');
+            if (sim.statistics) {
+              sim.statistics.resourcesCollected += bonusMat.quantity;
+            }
+            spawnFloatingText(sim.playerX, 1.8, sim.playerZ, `+${bonusMat.quantity} ${bonusMat.label}`, '#38bdf8');
+            pushToast(sim, 'New Area Unlocked', 'info');
             recordSurvivalLog(
               sim,
-              `Menemukan sektor baru (${chunkInfo.cx},${chunkInfo.cz}): ${spawnedCrate.name} & Material Random (${bonusMat.label})`,
+              `Discovered sector (${chunkInfo.cx},${chunkInfo.cz}): +${bonusMat.quantity} ${bonusMat.label}`,
               'explore'
             );
             triggerQuestAction(sim, 'discover_chunk', 'any', 1);
-            triggerCharacterSkillGain(
-              sim,
-              'Survival',
-              0.2,
-              `Eksplorasi ${spawnedCrate.zone} Sektor (${chunkInfo.cx},${chunkInfo.cz})`
-            );
+            triggerCharacterSkillGain(sim, 'Survival', 0.2, `Explore (${chunkInfo.cx},${chunkInfo.cz})`);
+
+            // Roll random world event on exploration
+            const evSpawn = spawnRandomWorldEvent({
+              existingEvents: sim.dynamicEvents || [],
+              playerX: sim.playerX,
+              playerZ: sim.playerZ,
+              dayCount: sim.dayCount,
+              seed: chunkInfo.cx * 97 + chunkInfo.cz * 53 + Math.floor(sim.survivalSeconds),
+            });
+            if (evSpawn.event) {
+              sim.dynamicEvents = [evSpawn.event, ...(sim.dynamicEvents || [])].slice(0, 10);
+              if (evSpawn.spawnedContainers.length > 0) sim.containers.push(...evSpawn.spawnedContainers);
+              if (evSpawn.spawnedZombies.length > 0) sim.zombies.push(...evSpawn.spawnedZombies);
+              if (evSpawn.spawnedNpc) sim.npcs.push(evSpawn.spawnedNpc);
+              if (evSpawn.soundAlert) {
+                emitSoundWave(evSpawn.soundAlert.x, evSpawn.soundAlert.z, evSpawn.soundAlert.radius, sim.weather);
+              }
+              if (evSpawn.event.type === 'sudden_weather_change') {
+                sim.weather = sim.weather === 'Hujan' ? 'Badai' : sim.weather === 'Badai' ? 'Kabut' : 'Hujan';
+                soundEngine.updateAtmosphere(sim.weather, sim.timeOfDay, 'explore', true);
+              }
+              pushToast(sim, `World Event: ${evSpawn.event.title}`, evSpawn.event.isHarmful ? 'warning' : 'info');
+            }
+            checkAndUnlockAchievements(sim);
           }
 
           // Building Interior Entry Quest Trigger + Roof-less 6-Room Markas Detection
@@ -913,28 +2120,200 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             if (inside && !enteredBuildings.has(b.id)) {
               enteredBuildings.add(b.id);
               triggerQuestAction(sim, 'enter_building', b.zone, 1);
-              recordSurvivalLog(sim, `Memasuki interior bangunan tanpa atap: ${b.name} (${b.zone})`, 'explore');
+              recordSurvivalLog(sim, `Entered ${b.name}`, 'explore');
             }
           }
 
-          // Step NPC AI & Find Closest Interactive NPC
+          // Coarse 1-Second System Tick (Spatially Throttled NPC Jobs/Needs, World Events, Atmosphere)
+          slowSimAccumulator += dt;
+          eventSpawnAccumulator += dt;
+          if (slowSimAccumulator >= 1.0) {
+            const stepSec = slowSimAccumulator;
+            slowSimAccumulator = 0;
+
+            if (sim.npcs && sim.personalStorage) {
+              const npcRes = stepNPCSystem({
+                npcs: sim.npcs,
+                zombies: sim.zombies,
+                storage: sim.personalStorage,
+                buildings: sim.buildings,
+                structures: sim.structures,
+                vehicles: sim.vehicles,
+                playerX: sim.playerX,
+                playerZ: sim.playerZ,
+                playerHealth: sim.attributes.health,
+                dt: stepSec,
+                tickSeed: frameCounter,
+              });
+              sim.npcs = npcRes.updatedNpcs;
+              sim.zombies = npcRes.updatedZombies;
+              sim.personalStorage = npcRes.updatedStorage;
+              sim.buildings = npcRes.updatedBuildings;
+              sim.structures = npcRes.updatedStructures;
+              sim.vehicles = npcRes.updatedVehicles;
+              if (npcRes.playerHealDelta > 0 && sim.attributes.health > 0) {
+                sim.attributes.health = Math.min(100, sim.attributes.health + npcRes.playerHealDelta);
+                if (npcRes.playerCureSakit) {
+                  sim.attributes.isSakit = false;
+                  sim.attributes.infection = Math.max(0, sim.attributes.infection - 8);
+                }
+              }
+              if (npcRes.currencyEarned > 0) {
+                sim.currency = (sim.currency || 0) + npcRes.currencyEarned;
+              }
+              if (npcRes.resourcesProduced > 0 && sim.statistics) {
+                sim.statistics.resourcesCollected += npcRes.resourcesProduced;
+              }
+              if (npcRes.zombiesKilledByGuards > 0) {
+                sim.zombieKills += npcRes.zombiesKilledByGuards;
+                if (sim.statistics) sim.statistics.zombieKills += npcRes.zombiesKilledByGuards;
+              }
+              for (const note of npcRes.notifications) {
+                pushToast(sim, note, 'info');
+              }
+            }
+
+            if (sim.dynamicEvents && sim.dynamicEvents.length > 0) {
+              const evStep = stepWorldEvents({
+                events: sim.dynamicEvents,
+                containers: sim.containers,
+                zombies: sim.zombies,
+                npcs: sim.npcs || [],
+                mainBase,
+                dt: stepSec,
+              });
+              sim.dynamicEvents = evStep.updatedEvents;
+              for (const rEv of evStep.resolvedEvents) {
+                const kpn = rEv.rewardCurrency || 40;
+                sim.currency = (sim.currency || 0) + kpn;
+                sim.reputation += 12;
+                if (sim.statistics) sim.statistics.eventsResolved += 1;
+                for (const ri of rEv.rewardItems || []) {
+                  sim.inventory = addMaterialToInventory(sim.inventory, ri.itemCode, ri.quantity);
+                }
+                triggerQuestAction(sim, 'resolve_event', rEv.type, 1);
+                soundEngine.playSkillLevelUp(true);
+              }
+              if (evStep.baseDamageFromIgnoredHorde > 0 && mainBase) {
+                const mbIdx = sim.buildings.findIndex((b) => b.id === mainBase.id);
+                if (mbIdx >= 0) {
+                  const dmg = applyZombieBuildingDamage(sim.buildings[mbIdx], evStep.baseDamageFromIgnoredHorde);
+                  sim.buildings[mbIdx] = dmg.updatedBuilding;
+                  soundEngine.playBuildingDamage(dmg.isDestroyed);
+                }
+              }
+              if (evStep.reputationPenalty > 0) {
+                sim.reputation = Math.max(0, sim.reputation - evStep.reputationPenalty);
+              }
+              for (const n of evStep.notifications) {
+                pushToast(sim, n.text, n.level);
+              }
+            }
+
+            // Periodic Random World Event roll during gameplay (~55s)
+            if (eventSpawnAccumulator >= 55) {
+              eventSpawnAccumulator = 0;
+              const evSpawn = spawnRandomWorldEvent({
+                existingEvents: sim.dynamicEvents || [],
+                playerX: sim.playerX,
+                playerZ: sim.playerZ,
+                dayCount: sim.dayCount,
+                seed: Math.floor(sim.survivalSeconds * 13) + frameCounter,
+              });
+              if (evSpawn.event) {
+                sim.dynamicEvents = [evSpawn.event, ...(sim.dynamicEvents || [])].slice(0, 10);
+                if (evSpawn.spawnedContainers.length > 0) sim.containers.push(...evSpawn.spawnedContainers);
+                if (evSpawn.spawnedZombies.length > 0) sim.zombies.push(...evSpawn.spawnedZombies);
+                if (evSpawn.spawnedNpc) sim.npcs.push(evSpawn.spawnedNpc);
+                if (evSpawn.soundAlert) {
+                  emitSoundWave(evSpawn.soundAlert.x, evSpawn.soundAlert.z, evSpawn.soundAlert.radius, sim.weather);
+                }
+                pushToast(sim, `Event: ${evSpawn.event.title}`, evSpawn.event.isHarmful ? 'warning' : 'info');
+              }
+            }
+
+            // Update Procedural Ambient, Weather & 5-State Dynamic Music Intensity (menu/explore/tense/siege/boss)
+            const bossNearby = sim.zombies.some(
+              (z) =>
+                z.state !== 'Dead' &&
+                z.archetype === 'boss' &&
+                Math.hypot(z.x - sim.playerX, z.z - sim.playerZ) < 28
+            );
+            const nearThreatCount = sim.zombies.filter(
+              (z) => z.state !== 'Dead' && Math.hypot(z.x - sim.playerX, z.z - sim.playerZ) < 16
+            ).length;
+            sim.nearbyThreatCount = nearThreatCount;
+            const musicIntensity: MusicIntensity = bossNearby
+              ? 'boss'
+              : sim.baseSiegeState?.phase === 'SIEGE_ACTIVE' || nearThreatCount >= 4
+              ? 'siege'
+              : nearThreatCount >= 1 || sim.timeOfDay < 5.5 || sim.timeOfDay > 18.5
+              ? 'tense'
+              : 'explore';
+            soundEngine.updateAtmosphere(sim.weather, sim.timeOfDay, musicIntensity, true);
+
+            // Periodic spatial ambient zombie growl from nearest live zombie
+            ambientZombieGrowlTimer -= stepSec;
+            if (ambientZombieGrowlTimer <= 0) {
+              ambientZombieGrowlTimer = 3.2 + Math.random() * 3.5;
+              let closestZ: ZombieInstance | null = null;
+              let closestD = 24;
+              for (const z of sim.zombies) {
+                if (z.state === 'Dead') continue;
+                const d = Math.hypot(z.x - sim.playerX, z.z - sim.playerZ);
+                if (d < closestD) {
+                  closestD = d;
+                  closestZ = z;
+                }
+              }
+              if (closestZ) {
+                const sp = computeSpatialAudio(closestZ.x, closestZ.z, sim.playerX, sim.playerZ, 26);
+                soundEngine.playZombieGrowl(closestZ.archetype, sp);
+              }
+            }
+
+            // Low health concise alert
+            if (lowHealthToastCooldown > 0) lowHealthToastCooldown = Math.max(0, lowHealthToastCooldown - stepSec);
+            if (sim.attributes.health > 0 && sim.attributes.health < 30 && lowHealthToastCooldown <= 0) {
+              lowHealthToastCooldown = 14;
+              pushToast(sim, 'Low Health', 'critical');
+            }
+
+            checkAndUnlockAchievements(sim);
+          }
+
+          // Closest Interactive Entities (Downed Teammate, Death Bag, NPC, Container, Vehicle, Door)
+          let closestDownedPlayer: RemotePlayerState | null = null;
+          let minDownedDist = 3.2;
+          for (const rp of Object.values(sim.remotePlayers || {})) {
+            if (rp.vitalStatus !== 'downed') continue;
+            const d = Math.hypot(rp.x - sim.playerX, rp.z - sim.playerZ);
+            if (d < minDownedDist) {
+              minDownedDist = d;
+              closestDownedPlayer = rp;
+            }
+          }
+          sim.nearbyDownedPlayerId = closestDownedPlayer ? closestDownedPlayer.id : null;
+
+          let closestDeathBag: DeathDropMarker | null = null;
+          let minBagDist = 3.2;
+          for (const bag of sim.deathDropMarkers || []) {
+            const d = Math.hypot(bag.x - sim.playerX, bag.z - sim.playerZ);
+            if (d < minBagDist) {
+              minBagDist = d;
+              closestDeathBag = bag;
+            }
+          }
+          sim.nearbyDeathBagId = closestDeathBag ? closestDeathBag.id : null;
+
           let closestNpc: NPCInstance | null = null;
           let minNpcDist = 3.5;
-          if (sim.npcs) {
-            for (let nIdx = 0; nIdx < sim.npcs.length; nIdx++) {
-              const updatedNpc = stepNPCAI(
-                sim.npcs[nIdx],
-                sim.playerX,
-                sim.playerZ,
-                sim.zombies,
-                dt
-              );
-              sim.npcs[nIdx] = updatedNpc;
-              const d = Math.hypot(updatedNpc.x - sim.playerX, updatedNpc.z - sim.playerZ);
-              if (d < minNpcDist) {
-                minNpcDist = d;
-                closestNpc = updatedNpc;
-              }
+          for (const npc of sim.npcs || []) {
+            if (npc.status === 'dead') continue;
+            const d = Math.hypot(npc.x - sim.playerX, npc.z - sim.playerZ);
+            if (d < minNpcDist) {
+              minNpcDist = d;
+              closestNpc = npc;
             }
           }
           sim.nearbyNpcId = closestNpc ? closestNpc.id : null;
@@ -972,7 +2351,6 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
           }
           sim.nearbyBuildingDoorId = closestBuildingDoor ? closestBuildingDoor.id : null;
 
-          // Active Mission Objective Point Interaction (Radio Darurat, Genset, Dokumen Lab, Inspeksi Ruangan)
           let closestMissionQuest: QuestDefinition | null = null;
           let minQuestDist = 3.6;
           if (sim.quests) {
@@ -986,319 +2364,1105 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             }
           }
 
-          const markasRoomLabel =
-            sim.activeMarkasRoom === 'RUANG_SENJATA'
-              ? '⚔️ Ruang Tempa Senjata (Upgrade Kayu -> Batu -> Besi -> Baja)'
-              : sim.activeMarkasRoom === 'RUANG_KONSTRUKSI'
-              ? '🏰 Ruang Konstruksi Markas (Upgrade Level & HP Markas CoC)'
-              : sim.activeMarkasRoom === 'RUANG_UTAMA_MEDIS'
-              ? '🩺 Ruang Utama & Medis Markas (Perbaiki HP Markas)'
-              : null;
+          // Closest interactive natural resource node (Trees, Rocks, Bushes, Wildlife)
+          let closestResourceNode: WorldResourceNode | null = null;
+          let minResDist = 2.85;
+          if (sim.resourceNodes) {
+            for (const rn of sim.resourceNodes) {
+              if (rn.hitFlash && rn.hitFlash > 0) rn.hitFlash = Math.max(0, rn.hitFlash - dt);
+              if (rn.depleted) continue;
+              const d = Math.hypot(rn.x - sim.playerX, rn.z - sim.playerZ);
+              if (d < minResDist) {
+                minResDist = d;
+                closestResourceNode = rn;
+              }
+            }
+          }
+          sim.nearbyResourceNodeId = closestResourceNode ? closestResourceNode.id : null;
 
-          if (sim.drivingVehicleId) {
-            sim.interactionPrompt = '[E] Keluar dari Kendaraan';
+          if (waterDrinkCooldown > 0) waterDrinkCooldown = Math.max(0, waterDrinkCooldown - dt);
+          const waterCheck = isNearWaterSource(sim.playerX, sim.playerZ, 2.8);
+          sim.nearWaterLabel = waterCheck.near ? waterCheck.label : null;
+
+          const resActionVerb = (node: WorldResourceNode): string =>
+            node.kind.startsWith('tree_')
+              ? 'Tebang'
+              : node.kind.startsWith('rock_')
+              ? 'Tambang'
+              : node.kind.startsWith('wildlife_')
+              ? 'Buru'
+              : node.kind === 'river_fish_spot'
+              ? 'Tangkap'
+              : 'Ambil';
+
+          // Detect nearby Evacuation Radio Tower, Base Farming Plot, Base Generator & Bed
+          const nearEvacTower =
+            sim.evacuation &&
+            sim.evacuation.status === 'idle' &&
+            Math.hypot(EVAC_TOWER_POS.x - sim.playerX, EVAC_TOWER_POS.z - sim.playerZ) <= 4.8;
+          let closestFarmPlot: FarmingPlotState | null = null;
+          let minFarmDist = 2.3;
+          for (const fp of sim.farmingPlots || []) {
+            const d = Math.hypot(fp.x - sim.playerX, fp.z - sim.playerZ);
+            if (d < minFarmDist) {
+              minFarmDist = d;
+              closestFarmPlot = fp;
+            }
+          }
+          const nearGenerator =
+            sim.baseGenerator &&
+            Math.hypot(GENERATOR_POS.x - sim.playerX, GENERATOR_POS.z - sim.playerZ) <= 2.35;
+          const nearBaseBed =
+            Math.hypot(BASE_BED_POS.x - sim.playerX, BASE_BED_POS.z - sim.playerZ) <= 2.35;
+          const mainBaseRef = sim.buildings.find((b) => b.isMainBase);
+          const nearMainBaseFront = Boolean(
+            mainBaseRef &&
+              Math.hypot(mainBaseRef.x - sim.playerX, mainBaseRef.z + 2.5 - sim.playerZ) <= 4.4
+          );
+
+          // Detect nearby Reinforced Gate/Door, Water Tank, Rain Collector, Water Purifier & Workbench
+          let closestGateStruct: PlayerStructure | null = null;
+          let closestWaterTank: PlayerStructure | null = null;
+          let closestRainCollector: PlayerStructure | null = null;
+          let closestWaterPurifier: PlayerStructure | null = null;
+          let closestWorkbench: PlayerStructure | null = null;
+          for (const st of sim.structures) {
+            if (st.health <= 0) continue;
+            const d = Math.hypot(st.x - sim.playerX, st.z - sim.playerZ);
+            if (
+              (st.type === 'reinforced_gate' || st.type === 'reinforced_door' || st.type === 'pintu_kayu') &&
+              d <= 2.4 &&
+              !closestGateStruct
+            ) {
+              closestGateStruct = st;
+            } else if (st.type === 'water_storage' && d <= 2.5 && !closestWaterTank) {
+              closestWaterTank = st;
+            } else if (st.type === 'rain_collector' && d <= 2.5 && !closestRainCollector) {
+              closestRainCollector = st;
+            } else if (st.type === 'water_purifier' && d <= 2.5 && !closestWaterPurifier) {
+              closestWaterPurifier = st;
+            } else if (st.type === 'workbench_station' && d <= 2.6 && !closestWorkbench) {
+              closestWorkbench = st;
+            }
+          }
+
+          if (isPlayerIncapacitated) {
+            sim.interactionPrompt = null;
+          } else if (sim.activeTimedActivity) {
+            sim.interactionPrompt = `[Space] Percepat: ${sim.activeTimedActivity.label}`;
+          } else if (sim.drivingVehicleId) {
+            sim.interactionPrompt = '[E] Keluar Kendaraan · [G] Bagasi/Servis · [H] Klakson';
+          } else if (closestDownedPlayer) {
+            sim.interactionPrompt = `[E] Revive ${closestDownedPlayer.username}`;
+          } else if (closestDeathBag) {
+            sim.interactionPrompt = `[E] Recover Bag (${closestDeathBag.items.length})`;
+          } else if (nearEvacTower) {
+            sim.interactionPrompt = '[E] Aktifkan Menara Radio Evakuasi';
           } else if (closestNpc) {
-            sim.interactionPrompt = `[E] Bicara dengan ${closestNpc.name} (${closestNpc.role})`;
+            sim.interactionPrompt =
+              closestNpc.status === 'stranded'
+                ? `[E] Rescue ${closestNpc.name}`
+                : `[E] Talk: ${closestNpc.name}`;
           } else if (closestContainer) {
-            sim.interactionPrompt = `[E] Geledah ${closestContainer.name} (${closestContainer.items.length} item)`;
-          } else if (sim.activeMarkasRoom && markasRoomLabel) {
-            sim.interactionPrompt = `[E] Gunakan ${markasRoomLabel}`;
-          } else if (closestMissionQuest) {
-            const pendingObj =
-              closestMissionQuest.objectives.find((o) => !o.completed) ||
-              closestMissionQuest.objectives[0];
-            sim.interactionPrompt = `[E] Misi ${closestMissionQuest.code}: ${
-              pendingObj ? pendingObj.description : closestMissionQuest.title
-            }`;
+            sim.interactionPrompt = `[E] Loot ${closestContainer.name}`;
           } else if (closestVehicle) {
-            sim.interactionPrompt = `[E] Kendarai ${closestVehicle.name} (BBM ${Math.round(closestVehicle.fuel)}%)`;
+            sim.interactionPrompt = `[E] Kendarai ${closestVehicle.name} · [G] Kelola/Bagasi`;
+          } else if (closestGateStruct) {
+            sim.interactionPrompt = `[E] ${closestGateStruct.isOpen ? 'Tutup' : 'Buka'} ${closestGateStruct.name}`;
+          } else if (closestWorkbench) {
+            sim.interactionPrompt = `[E] Buka Crafting Workbench (Tier ${sim.craftingWorkbench?.tier || 1})`;
+          } else if (closestWaterPurifier) {
+            sim.interactionPrompt = '[E] Jernihkan Air Kotor (Water Purifier)';
+          } else if (closestRainCollector) {
+            sim.interactionPrompt = `[E] Ambil Air Hujan Mentah (${Math.round(closestRainCollector.waterStored ?? 35)}%)`;
+          } else if (closestWaterTank) {
+            sim.interactionPrompt = `[E] Ambil Air Tandon (${Math.round(closestWaterTank.waterStored ?? 65)}%)`;
+          } else if (closestFarmPlot) {
+            const fpVerb =
+              closestFarmPlot.stage === 0
+                ? 'Tanam'
+                : closestFarmPlot.stage >= 4
+                ? 'Panen'
+                : 'Siram';
+            sim.interactionPrompt = `[E] ${fpVerb} Kebun (${closestFarmPlot.cropType})`;
+          } else if (nearGenerator && sim.baseGenerator) {
+            sim.interactionPrompt = `[E] Generator (${sim.baseGenerator.isRunning ? 'ON' : 'OFF'} · ${Math.round(sim.baseGenerator.fuel)}%)`;
+          } else if (nearBaseBed) {
+            sim.interactionPrompt = '[E] Tidur di Kasur Markas (Pulihkan Fatigue & HP)';
+          } else if (sim.activeMarkasRoom === 'RUANG_KONSTRUKSI') {
+            sim.interactionPrompt = '[E] Ruang Craft Senjata & Meja Grid 3×3';
+          } else if (sim.activeMarkasRoom) {
+            sim.interactionPrompt = `[E] Meja Arsitek: Upgrade Markas (Lv.${mainBaseRef?.level || 1})`;
+          } else if (nearMainBaseFront) {
+            sim.interactionPrompt = `[E] Meja Arsitek: Upgrade Markas (Lv.${mainBaseRef?.level || 1})`;
+          } else if (closestResourceNode) {
+            sim.interactionPrompt = `[E] ${resActionVerb(closestResourceNode)} ${closestResourceNode.name.split(' ')[0]}`;
+          } else if (waterCheck.near) {
+            sim.interactionPrompt = waterCheck.isFishingPier
+              ? `[E] Pancing Ikan (${waterCheck.label})`
+              : `[E] Pancing Ikan / Ambil Air (${waterCheck.label})`;
+          } else if (closestMissionQuest) {
+            sim.interactionPrompt = `[E] Quest: ${closestMissionQuest.code}`;
           } else if (closestBuildingDoor) {
-            sim.interactionPrompt = `[E] ${closestBuildingDoor.doorOpen ? 'Tutup' : 'Buka'} Pintu ${closestBuildingDoor.name}`;
+            sim.interactionPrompt = `[E] ${closestBuildingDoor.doorOpen ? 'Close' : 'Open'} Door`;
           } else {
             sim.interactionPrompt = null;
           }
 
-          if (actionTriggerRef.current.interact) {
+          if (actionTriggerRef.current.interact && !isPlayerIncapacitated) {
             actionTriggerRef.current.interact = false;
-            if (sim.drivingVehicleId) {
+            if (sim.activeTimedActivity?.canSkip) {
+              sim.activeTimedActivity.elapsed = sim.activeTimedActivity.duration;
+            } else if (sim.drivingVehicleId) {
               sim.drivingVehicleId = null;
               sim.playerX += 1.8;
+              triggerTimedAnim('Exiting vehicle', 0.32);
               soundEngine.playPickupOrCraft();
+            } else if (closestDownedPlayer) {
+              soundEngine.playSkillLevelUp(true);
+              callbacksRef.current.onReviveTeammate?.(closestDownedPlayer.id);
+            } else if (closestDeathBag) {
+              triggerTimedAnim('Picking up item', 0.38);
+              soundEngine.playLootPickup();
+              callbacksRef.current.onRecoverDeathBag?.(closestDeathBag.id);
+            } else if (nearEvacTower) {
+              soundEngine.playSkillLevelUp(true);
+              callbacksRef.current.onStartEvacuation?.();
             } else if (closestNpc) {
               soundEngine.playPickupOrCraft();
               callbacksRef.current.onOpenNpc?.(closestNpc.id);
             } else if (closestContainer) {
-              sim.animState = 'Looting';
-              soundEngine.playPickupOrCraft();
+              triggerTimedAnim('Looting', 0.42);
+              soundEngine.playChestOpen();
+              if (closestContainer.id.startsWith('chk_')) {
+                const cKey = closestContainer.id.split('_')[1];
+                sim.chunkDeltas = recordChunkDelta(sim.chunkDeltas || {}, cKey, {
+                  lootedContainerId: closestContainer.id,
+                });
+              }
+              callbacksRef.current.onTutorialAction?.('interacted_world');
               callbacksRef.current.onOpenContainer(closestContainer.id);
-            } else if (sim.activeMarkasRoom) {
+            } else if (closestVehicle) {
+              // INSTANT vehicle entry — zero blocking modal when chased by zombies! Press [G] for trunk/repair panel.
+              triggerTimedAnim('Entering vehicle', 0.22);
+              soundEngine.playVehicleEngine(closestVehicle.type === 'bicycle', 0.45);
+              sim.drivingVehicleId = closestVehicle.id;
+              sim.playerX = closestVehicle.x;
+              sim.playerZ = closestVehicle.z;
+              pushToast(sim, `Mengendarai ${closestVehicle.name} · [G] Bagasi/Servis · [E] Keluar`, 'info');
+              callbacksRef.current.onHudTick();
+            } else if (closestGateStruct) {
+              closestGateStruct.isOpen = !closestGateStruct.isOpen;
+              triggerTimedAnim('Opening door', 0.3);
               soundEngine.playPickupOrCraft();
-              callbacksRef.current.onOpenMarkasUpgrade?.(sim.activeMarkasRoom);
+              pushToast(
+                sim,
+                `${closestGateStruct.name} ${closestGateStruct.isOpen ? 'Dibuka' : 'Ditutup'}`,
+                'info'
+              );
+            } else if (closestWorkbench) {
+              triggerTimedAnim('Interaction', 0.25);
+              soundEngine.playButtonClick();
+              callbacksRef.current.onOpenMarkasUpgrade?.('RUANG_KONSTRUKSI');
+            } else if (closestWaterPurifier) {
+              const purRes = purifyDirtyWaterFromInventory(sim.inventory, true);
+              sim.inventory = purRes.nextInventory;
+              triggerTimedAnim('Interaction', 0.45);
+              soundEngine.playWaterDrink();
+              pushToast(sim, purRes.message, purRes.ok ? 'success' : 'warning');
+              if (purRes.ok) {
+                spawnPixelBurst(closestWaterPurifier.x, 1.0, closestWaterPurifier.z, '#38bdf8', 10);
+                spawnFloatingText(sim.playerX, 1.7, sim.playerZ, '+Air Steril!', '#38bdf8');
+              }
+              callbacksRef.current.onHudTick();
+            } else if (closestRainCollector) {
+              const stored = closestRainCollector.waterStored ?? 35;
+              if (stored < 15) {
+                pushToast(sim, 'Rain Collector masih kosong — tunggu hujan turun.', 'warning');
+              } else {
+                closestRainCollector.waterStored = Math.max(0, stored - 25);
+                sim.inventory = addMaterialToInventory(sim.inventory, 'air_kotor', 2);
+                triggerTimedAnim('Gathering', 0.35);
+                soundEngine.playWaterDrink();
+                spawnFloatingText(sim.playerX, 1.7, sim.playerZ, '+2 Air Mentah', '#7dd3fc');
+                pushToast(sim, 'Mengambil +2 Air Mentah — jernihkan di Water Purifier!', 'info');
+                callbacksRef.current.onHudTick();
+              }
+            } else if (closestWaterTank) {
+              const stored = closestWaterTank.waterStored ?? 65;
+              if (stored < 15) {
+                pushToast(sim, 'Air di Tandon masih terlalu sedikit — tunggu hujan atau isi ulang.', 'warning');
+              } else {
+                closestWaterTank.waterStored = Math.max(0, stored - 25);
+                sim.attributes.thirst = clamp(sim.attributes.thirst + 42, 0, 100);
+                sim.inventory = addMaterialToInventory(sim.inventory, 'air_mineral', 1);
+                triggerTimedAnim('Drinking', 0.48);
+                soundEngine.playWaterDrink();
+                spawnPixelBurst(closestWaterTank.x, 1.0, closestWaterTank.z, '#38bdf8', 10);
+                spawnFloatingText(sim.playerX, 1.7, sim.playerZ, '+Air Bersih Tandon!', '#38bdf8');
+                pushToast(sim, 'Mengambil Air Bersih dari Tandon (+1 Air Mineral, +42 Thirst)!', 'success');
+              }
+            } else if (closestFarmPlot) {
+              triggerTimedAnim('Gathering', 0.35);
+              soundEngine.playPickupOrCraft();
+              callbacksRef.current.onInteractFarmPlot?.(closestFarmPlot.id);
+            } else if (nearGenerator) {
+              triggerTimedAnim('Interaction', 0.3);
+              soundEngine.playButtonClick();
+              callbacksRef.current.onToggleGenerator?.();
+            } else if (nearBaseBed) {
+              callbacksRef.current.onSleepAtBase?.();
+            } else if (sim.activeMarkasRoom === 'RUANG_KONSTRUKSI') {
+              triggerTimedAnim('Interaction', 0.25);
+              soundEngine.playPickupOrCraft();
+              if (callbacksRef.current.onOpenWorkshopCraft) {
+                callbacksRef.current.onOpenWorkshopCraft();
+              } else {
+                callbacksRef.current.onOpenMarkasUpgrade?.('RUANG_KONSTRUKSI');
+              }
+            } else if (sim.activeMarkasRoom || nearMainBaseFront) {
+              triggerTimedAnim('Interaction', 0.35);
+              soundEngine.playPickupOrCraft();
+              callbacksRef.current.onOpenMarkasUpgrade?.(sim.activeMarkasRoom || 'RUANG_UTAMA_MEDIS');
+            } else if (closestResourceNode && sim.resourceNodes) {
+              const eqItem = sim.inventory.find((i) => i.isEquipped);
+              const harv = harvestResourceNode({
+                node: closestResourceNode,
+                inventory: sim.inventory,
+                equippedItemCode: eqItem?.itemCode,
+                currentDay: sim.dayCount,
+              });
+              sim.resourceNodes = sim.resourceNodes.map((n) =>
+                n.id === closestResourceNode!.id ? harv.updatedNode : n
+              );
+              sim.inventory = harv.updatedInventory;
+              const isTreeNode = closestResourceNode.kind.startsWith('tree_');
+              const isRockNode = closestResourceNode.kind.startsWith('rock_');
+              const sKind = isRockNode
+                ? 'rock'
+                : closestResourceNode.kind.startsWith('bush_')
+                ? 'bush'
+                : 'wood';
+              soundEngine.playChopOrMine(sKind);
+              triggerTimedAnim(isTreeNode ? 'Chopping' : isRockNode ? 'Mining' : 'Gathering', 0.42);
+              const burstCol = sKind === 'rock' ? '#94a3b8' : sKind === 'bush' ? '#4ade80' : '#a16207';
+              spawnPixelBurst(closestResourceNode.x, 0.7, closestResourceNode.z, burstCol, harv.harvested ? 16 : 7);
+              if (isTreeNode) {
+                spawnPixelBurst(closestResourceNode.x, 1.4, closestResourceNode.z, '#22c55e', harv.harvested ? 14 : 5);
+              }
+              spawnFloatingText(
+                closestResourceNode.x,
+                1.5,
+                closestResourceNode.z,
+                harv.harvested ? `+${harv.yieldedQty} ${INDONESIAN_ITEMS[harv.yieldItemCode]?.name.split(' ')[0] || 'Mat'}` : harv.message,
+                harv.harvested ? '#4ade80' : '#fde047'
+              );
+              if (harv.harvested) {
+                // Real Tree Topple Falling Animation + Chunk Delta Persistence!
+                if (isTreeNode) {
+                  soundEngine.playTreeFall();
+                  if (!sim.fallingTrees) sim.fallingTrees = [];
+                  sim.fallingTrees.push({
+                    id: `ft_${closestResourceNode.id}_${Date.now()}`,
+                    kind: closestResourceNode.kind,
+                    x: closestResourceNode.x,
+                    z: closestResourceNode.z,
+                    fallDir: sim.playerX <= closestResourceNode.x ? 1 : -1,
+                    elapsed: 0,
+                    duration: 0.68,
+                    sizeScale: closestResourceNode.sizeScale ?? 1.0,
+                  });
+                }
+                if (closestResourceNode.chunkKey) {
+                  sim.chunkDeltas = recordChunkDelta(sim.chunkDeltas || {}, closestResourceNode.chunkKey, {
+                    depletedNodeId: closestResourceNode.id,
+                  });
+                }
+                const perkModsH = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
+                let totalYield = harv.yieldedQty;
+                if (perkModsH.harvestBonusQty > 0) {
+                  sim.inventory = addMaterialToInventory(
+                    sim.inventory,
+                    harv.yieldItemCode,
+                    perkModsH.harvestBonusQty
+                  );
+                  totalYield += perkModsH.harvestBonusQty;
+                }
+                const xpH = awardSurvivorXpToSim(sim, 12, 'Panen Resource');
+                if (xpH.leveledUp) {
+                  spawnFloatingText(sim.playerX, 2.3, sim.playerZ, `LEVEL UP! LV.${xpH.newLevel}`, '#fde047');
+                }
+                if (sim.statistics) sim.statistics.resourcesCollected += totalYield;
+                triggerQuestAction(sim, 'gather_resource', harv.yieldItemCode, 1);
+                callbacksRef.current.onTutorialAction?.('harvested_resource');
+                callbacksRef.current.onTutorialAction?.('interacted_world');
+                triggerCharacterSkillGain(sim, sKind === 'wood' ? 'Carpentry' : 'Survival', 0.16, 'Resource Harvest');
+                pushLootNotification(
+                  sim,
+                  harv.yieldItemCode,
+                  INDONESIAN_ITEMS[harv.yieldItemCode]?.name || harv.yieldItemCode,
+                  totalYield
+                );
+                pushToast(sim, `Harvested +${totalYield} ${INDONESIAN_ITEMS[harv.yieldItemCode]?.name || harv.yieldItemCode} (+12 XP)`, 'success');
+                checkAndUnlockAchievements(sim);
+              }
+            } else if (waterCheck.near) {
+              const hasRod = sim.inventory.some((i) => i.itemCode === 'pancingan_bambu' && i.quantity > 0);
+              const doFishing = Boolean(waterCheck.isFishingPier || hasRod || sim.attributes.thirst >= 72);
+              if (doFishing) {
+                if (waterCheck.pier) {
+                  sim.playerRotation = Math.atan2(waterCheck.pier.waterDirX, waterCheck.pier.waterDirZ);
+                }
+                soundEngine.playFishingSplash(false);
+                spawnPixelBurst(
+                  sim.playerX + Math.sin(sim.playerRotation) * 2.4,
+                  0.15,
+                  sim.playerZ + Math.cos(sim.playerRotation) * 2.4,
+                  '#38bdf8',
+                  8
+                );
+                sim.activeTimedActivity = {
+                  kind: 'fishing',
+                  label: hasRod ? '🎣 Memancing (Joran Bambu)...' : '🎣 Memancing Ikan...',
+                  x: sim.playerX + Math.sin(sim.playerRotation) * 2.4,
+                  z: sim.playerZ + Math.cos(sim.playerRotation) * 2.4,
+                  elapsed: 0,
+                  duration: hasRod ? 1.8 : 2.5,
+                  canSkip: true,
+                };
+                sim.animState = 'Fishing';
+                pushToast(sim, 'Melempar kail pancing... (Tekan [Space] untuk percepat)', 'info');
+              } else {
+                triggerTimedAnim('Drinking', 0.45);
+                sim.attributes.thirst = clamp(sim.attributes.thirst + 36, 0, 100);
+                soundEngine.playWaterDrink();
+                spawnPixelBurst(sim.playerX, 0.4, sim.playerZ, '#38bdf8', 10);
+                if (waterDrinkCooldown <= 0) {
+                  waterDrinkCooldown = 6;
+                  sim.inventory = addMaterialToInventory(sim.inventory, 'air_mineral', 1);
+                  if (sim.statistics) sim.statistics.resourcesCollected += 1;
+                  triggerQuestAction(sim, 'gather_resource', 'air_mineral', 1);
+                  pushLootNotification(sim, 'air_mineral', 'Air Mineral 600ml', 1);
+                  spawnFloatingText(sim.playerX, 1.6, sim.playerZ, '+Water & Bottle', '#38bdf8');
+                  pushToast(sim, 'Minum & Mengambil Air Bersih (+1 Air Mineral)', 'success');
+                } else {
+                  spawnFloatingText(sim.playerX, 1.6, sim.playerZ, '+Thirst', '#38bdf8');
+                }
+              }
             } else if (closestMissionQuest) {
+              triggerTimedAnim('Interaction', 0.35);
               soundEngine.playPickupOrCraft();
               spawnPixelBurst(closestMissionQuest.targetX, 0.8, closestMissionQuest.targetZ, '#facc15', 14);
               spawnFloatingText(
                 closestMissionQuest.targetX,
                 1.4,
                 closestMissionQuest.targetZ,
-                `MISI ${closestMissionQuest.code}!`,
+                `${closestMissionQuest.code}!`,
                 '#fde047'
               );
               for (const obj of closestMissionQuest.objectives) {
                 if (!obj.completed) {
                   triggerQuestAction(sim, obj.triggerType, obj.targetCode || 'any', 1);
-                  recordSurvivalLog(
-                    sim,
-                    `Menjalankan objektif ruangan (${closestMissionQuest.locationLabel}): ${obj.description}`,
-                    'quest'
-                  );
                   break;
                 }
               }
-            } else if (closestVehicle) {
-              sim.drivingVehicleId = closestVehicle.id;
-              soundEngine.playPickupOrCraft();
-              recordSurvivalLog(sim, `Mengendarai kendaraan ${closestVehicle.name}`, 'explore');
-              triggerQuestAction(sim, 'drive_vehicle', closestVehicle.type, 1);
             } else if (closestBuildingDoor) {
               closestBuildingDoor.doorOpen = !closestBuildingDoor.doorOpen;
-              sim.animState = 'Opening door';
+              triggerTimedAnim('Opening door', 0.32);
               soundEngine.playPickupOrCraft();
-              recordSurvivalLog(
-                sim,
-                `${closestBuildingDoor.doorOpen ? 'Membuka' : 'Menutup'} pintu ${closestBuildingDoor.name}`,
-                'explore'
-              );
               triggerQuestAction(sim, 'enter_building', closestBuildingDoor.zone, 1);
+            }
+          } else if (actionTriggerRef.current.interact) {
+            actionTriggerRef.current.interact = false;
+          }
+
+          const processCombatHits = (hits: CombatHitResult[], isRanged: boolean) => {
+            if (hits.length === 0) return;
+            callbacksRef.current.onTutorialAction?.('attacked_zombie');
+            let kills = 0;
+            let killedBoss = false;
+            let anyCrit = false;
+
+            for (const h of hits) {
+              const sp = computeSpatialAudio(h.x, h.z, sim.playerX, sim.playerZ, 26);
+              if (h.isCrit) anyCrit = true;
+              spawnPixelBurst(h.x, 0.9, h.z, h.isCrit ? '#facc15' : '#dc2626', h.killed ? 16 : 9);
+              spawnFloatingText(
+                h.x,
+                1.55,
+                h.z,
+                h.killed
+                  ? h.isHeadshot
+                    ? `HEADSHOT -${h.damage}!`
+                    : h.isCrit
+                    ? `CRIT -${h.damage}!`
+                    : `KILL -${h.damage}`
+                  : h.isHeadshot
+                  ? `HEADSHOT -${h.damage}`
+                  : h.isCrit
+                  ? `CRIT -${h.damage}`
+                  : `-${h.damage}`,
+                h.killed || h.isCrit || h.isHeadshot ? '#facc15' : '#fca5a5'
+              );
+              if (h.killed) {
+                kills += 1;
+                if (h.isBoss) killedBoss = true;
+                soundEngine.playZombieDeath(h.archetype, sp);
+                const droppedMat = rollRandomScavengeMaterials(sim.zombieKills * 29 + frameCounter + kills);
+                sim.inventory = addMaterialToInventory(sim.inventory, droppedMat.itemCode, droppedMat.quantity);
+                if (sim.statistics) sim.statistics.resourcesCollected += droppedMat.quantity;
+                const kpnDrop = h.isBoss ? 120 : 6;
+                sim.currency = (sim.currency || 0) + kpnDrop;
+                spawnFloatingText(h.x, 2.05, h.z, `+${droppedMat.quantity} ${droppedMat.label}`, '#4ade80');
+                pushLootNotification(sim, droppedMat.itemCode, droppedMat.label, droppedMat.quantity);
+                if (h.isBoss) {
+                  const bossEntity = sim.zombies.find((zb) => zb.id === h.zombieId);
+                  const bKind = bossEntity?.bossKind || 'brute';
+                  const bEv = sim.bossEventState || createInitialBossEventState();
+                  const defRes = recordBossDefeat(bEv, bKind);
+                  sim.bossEventState = defRes.nextBossEvent;
+                  sim.currency = (sim.currency || 0) + defRes.rewards.currency;
+                  for (const rewItem of defRes.rewards.items) {
+                    sim.inventory = addMaterialToInventory(sim.inventory, rewItem.itemCode, rewItem.quantity);
+                    const rDef = INDONESIAN_ITEMS[rewItem.itemCode];
+                    pushLootNotification(sim, rewItem.itemCode, rDef?.name || rewItem.itemCode, rewItem.quantity);
+                  }
+                  if (!sim.craftingWorkbench) sim.craftingWorkbench = createInitialCraftingWorkbenchState();
+                  if (!sim.craftingWorkbench.unlockedBlueprints.includes(defRes.rewards.blueprintId)) {
+                    sim.craftingWorkbench = {
+                      ...sim.craftingWorkbench,
+                      unlockedBlueprints: [...sim.craftingWorkbench.unlockedBlueprints, defRes.rewards.blueprintId],
+                    };
+                  }
+                  soundEngine.playSkillLevelUp(true);
+                  pushToast(
+                    sim,
+                    `🏆 ${defRes.rewards.bossTitle} DIKALAHKAN! +${defRes.rewards.xp} XP · +${defRes.rewards.currency} KPN · Blueprint Boss Terbuka!`,
+                    'success'
+                  );
+                }
+                const xpReward = getXpForZombieArchetype(h.archetype);
+                const xpRes = awardSurvivorXpToSim(sim, xpReward, h.isBoss ? 'Eliminasi Boss' : 'Eliminasi Zombie');
+                if (xpRes.leveledUp) {
+                  spawnFloatingText(sim.playerX, 2.35, sim.playerZ, `LEVEL UP! LV.${xpRes.newLevel}`, '#fde047');
+                }
+                const pModsKill = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
+                if (pModsKill.healOnKill > 0 || pModsKill.staminaOnKill > 0) {
+                  sim.attributes.health = clamp(sim.attributes.health + pModsKill.healOnKill, 0, 100);
+                  sim.attributes.stamina = clamp(sim.attributes.stamina + pModsKill.staminaOnKill, 0, 100);
+                }
+                if (sim.stageMode?.enabled) {
+                  sim.stageMode.totalStageKills += 1;
+                }
+                if (sim.campaignLevel && !sim.campaignBossDefeated) {
+                  sim.campaignKills = (sim.campaignKills || 0) + 1;
+                  if (h.isBoss && sim.campaignBossSpawned) {
+                    sim.campaignBossDefeated = true;
+                    soundEngine.playSkillLevelUp(true);
+                    callbacksRef.current.onCampaignLevelCleared?.(sim.campaignLevel);
+                  }
+                }
+                recordSurvivalLog(sim, `Defeated Zombie (+${xpReward} XP, +${droppedMat.quantity} ${droppedMat.label})`, 'combat');
+              }
+            }
+
+            const firstHit = hits[0];
+            const firstSpatial = computeSpatialAudio(firstHit.x, firstHit.z, sim.playerX, sim.playerZ, 26);
+            soundEngine.playHitImpact(kills > 0, anyCrit, firstSpatial);
+            hitstopTimer = kills > 0 ? 0.045 : 0.025;
+            cameraTrauma = Math.min(1, cameraTrauma + (kills > 0 ? 0.36 : 0.18));
+
+            if (kills > 0) {
+              sim.zombieKills += kills;
+              callbacksRef.current.onTutorialAction?.('killed_zombie');
+              if (sim.statistics) {
+                sim.statistics.zombieKills += kills;
+                if (killedBoss) sim.statistics.bossesDefeated += 1;
+              }
+              triggerQuestAction(sim, killedBoss ? 'kill_boss' : 'kill_zombie', 'any', kills);
+              // Check if current dangerous location sector is now secured (<= 1 live zombie within 26m of center)
+              const curReg = getLocationAt(sim.playerX, sim.playerZ);
+              if (
+                !securedRegions.has(curReg.id) &&
+                (curReg.id === 'military_base' || curReg.id === 'hospital' || curReg.id === 'industrial' || curReg.id === 'city')
+              ) {
+                const remain = sim.zombies.filter(
+                  (z) =>
+                    z.state !== 'Dead' &&
+                    z.health > 0 &&
+                    Math.hypot(z.x - curReg.centerX, z.z - curReg.centerZ) <= 28
+                ).length;
+                if (remain <= 1) {
+                  securedRegions.add(curReg.id);
+                  triggerQuestAction(sim, 'secure_area', curReg.id, 1);
+                  pushToast(sim, `Area Secured: ${curReg.name}!`, 'success');
+                }
+              }
+              checkAndUnlockAchievements(sim);
+            }
+
+            if (isRanged) {
+              triggerCharacterSkillGain(
+                sim,
+                'Firearms',
+                kills > 0 ? 0.18 : 0.1,
+                kills > 0 ? 'Eliminasi Zombie (Senjata Api)' : 'Akurasi Tembakan'
+              );
+            } else {
+              triggerCharacterSkillGain(
+                sim,
+                'Melee',
+                kills > 0 ? 0.18 : 0.1,
+                kills > 0 ? 'Eliminasi Zombie (Melee)' : 'Serangan Melee'
+              );
+              if (kills > 0) {
+                triggerCharacterSkillGain(sim, 'Strength', 0.12, 'Kekuatan Fisik');
+              }
+            }
+          };
+
+          // Handle Thrown Explosives (Granat Fragmentasi / Bom Molotov via Quick Shortcuts 1-6)
+          if (actionTriggerRef.current.throwItemCode && !isPlayerIncapacitated) {
+            const throwCode = actionTriggerRef.current.throwItemCode;
+            actionTriggerRef.current.throwItemCode = null;
+            const slotIdx = sim.inventory.findIndex((i) => i.itemCode === throwCode && i.quantity > 0);
+            if (slotIdx >= 0) {
+              // Deduct 1 real item (anti-duplication)
+              const nextInv = sim.inventory
+                .map((it, idx) => (idx === slotIdx ? { ...it, quantity: it.quantity - 1 } : it))
+                .filter((it) => it.quantity > 0);
+              sim.inventory = nextInv;
+
+              const kind: 'grenade' | 'molotov' = throwCode === 'molotov_rakitan' ? 'molotov' : 'grenade';
+              const lockedZ = sim.lockedTargetZombieId
+                ? sim.zombies.find((z) => z.id === sim.lockedTargetZombieId && z.state !== 'Dead')
+                : null;
+              const throwX = clamp(
+                lockedZ ? lockedZ.x : sim.playerX + Math.sin(sim.playerRotation) * 4.5,
+                WORLD_BOUND_MIN,
+                WORLD_BOUND_MAX
+              );
+              const throwZ = clamp(
+                lockedZ ? lockedZ.z : sim.playerZ + Math.cos(sim.playerRotation) * 4.5,
+                WORLD_BOUND_MIN,
+                WORLD_BOUND_MAX
+              );
+              const expRes = executeThrowableExplosion({
+                throwX,
+                throwZ,
+                kind,
+                zombies: sim.zombies,
+                seed: frameCounter,
+              });
+              sim.zombies = expRes.updatedZombies;
+              explosions.push(expRes.explosionEffect);
+              soundEngine.playExplosion(kind);
+              spawnPixelBurst(throwX, 0.8, throwZ, kind === 'molotov' ? '#f97316' : '#fef08a', 24);
+              spawnFloatingText(throwX, 1.8, throwZ, kind === 'molotov' ? 'BURN!' : 'BOOM!', '#facc15');
+              emitSoundWave(throwX, throwZ, expRes.soundRadius, sim.weather);
+              cameraTrauma = Math.min(1, cameraTrauma + 0.55);
+              processCombatHits(expRes.hits, true);
+              callbacksRef.current.onHudTick();
+            } else {
+              pushToast(sim, 'Out of throwables', 'warning');
             }
           }
 
           if (attackCooldownTimer > 0) {
             attackCooldownTimer = Math.max(0, attackCooldownTimer - dt);
           }
-          if (actionTriggerRef.current.attack && attackCooldownTimer <= 0 && !sim.drivingVehicleId) {
-            actionTriggerRef.current.attack = false;
-            const equipped = sim.inventory.find((i) => i.isEquipped) || sim.inventory[0];
-            const wepCode = equipped?.itemCode || 'parang_baja';
-            const wepUpgradeLevel = equipped?.upgradeLevel || 1;
-            const wepDef = INDONESIAN_ITEMS[wepCode] || INDONESIAN_ITEMS.parang_baja;
-            const isRanged = wepDef.weaponStats?.type === 'ranged';
+          sim.attackCooldownRatio = clamp(attackCooldownTimer / Math.max(0.1, attackMaxCooldown), 0, 1);
 
-            const aimAngle =
-              Math.hypot(pointerWorldX - sim.playerX, pointerWorldZ - sim.playerZ) > 0.5
-                ? Math.atan2(pointerWorldX - sim.playerX, pointerWorldZ - sim.playerZ)
-                : sim.playerRotation;
-            sim.playerRotation = aimAngle;
-            sim.compassDir = getCompassDirection8(aimAngle);
-
-            if (isRanged) {
-              soundEngine.playGunshot();
-              sim.animState = 'Shooting';
-            } else {
-              soundEngine.playMeleeSwing();
-              sim.animState = 'Attacking';
+          // Step Active Ranged Projectiles every frame
+          if (projectiles.length > 0) {
+            const projStep = stepProjectiles({
+              projectiles,
+              zombies: sim.zombies,
+              buildings: sim.buildings,
+              structures: sim.structures,
+              dt,
+            });
+            projectiles = projStep.remainingProjectiles;
+            sim.zombies = projStep.updatedZombies;
+            for (const imp of projStep.wallImpacts) {
+              spawnPixelBurst(imp.x, 0.85, imp.z, '#eab308', 5);
             }
+            if (projStep.hits.length > 0) {
+              processCombatHits(projStep.hits, true);
+            }
+          }
 
-            const combatRes = resolvePlayerAttack(
+          // Decay melee combo window & ranged recoil bloom smoothly
+          if (meleeComboResetTimer > 0) {
+            meleeComboResetTimer = Math.max(0, meleeComboResetTimer - dt);
+            if (meleeComboResetTimer <= 0) meleeComboStep = 0;
+          }
+          if (recoilBloom > 0) {
+            recoilBloom = Math.max(0, recoilBloom - dt * 0.28);
+          }
+
+          // Maintain valid LOS-checked Target Lock & live passive Auto-Aim target indicator
+          const equippedWep =
+            sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats) ||
+            sim.inventory.find((i) => INDONESIAN_ITEMS[i.itemCode]?.weaponStats) ||
+            sim.inventory[0];
+          const activeWepCode = equippedWep?.itemCode || 'parang_baja';
+          const activeProfile = getWeaponCombatProfile(activeWepCode);
+          const effectiveAutoAimMode: AutoAimMode =
+            sim.autoAimMode || (sim.autoTargetAssist === false ? 'off' : 'high');
+          const lockAllowed = sim.targetLockEnabled !== false;
+          const targetPriority: TargetPriorityMode = sim.targetPriority || 'facing';
+          const aimSens = clamp(sim.aimSensitivity ?? 1.0, 0.5, 2.0);
+          const effectiveTargetRange = activeProfile.isRanged
+            ? activeProfile.range
+            : Math.max(activeProfile.range + 2.2, 5.2);
+
+          if (!lockAllowed) {
+            sim.lockedTargetZombieId = null;
+            sim.isAiming = false;
+          } else if (sim.lockedTargetZombieId) {
+            const lockedAlive = sim.zombies.find(
+              (z) =>
+                z.id === sim.lockedTargetZombieId &&
+                z.state !== 'Dead' &&
+                z.health > 0 &&
+                Math.hypot(z.x - sim.playerX, z.z - sim.playerZ) <= Math.max(activeProfile.range * 1.3, 16) &&
+                hasLineOfSight(sim.playerX, sim.playerZ, z.x, z.z, sim.buildings, sim.structures)
+            );
+            if (!lockedAlive) {
+              // Target died, moved out of range, or ducked behind a wall -> smoothly switch or release
+              const replacement =
+                effectiveAutoAimMode !== 'off'
+                  ? findAutoTargetZombie(
+                      sim.playerX,
+                      sim.playerZ,
+                      sim.playerRotation,
+                      sim.zombies,
+                      effectiveTargetRange,
+                      null,
+                      {
+                        autoAimMode: effectiveAutoAimMode,
+                        targetPriority,
+                        targetLockEnabled: false,
+                        buildings: sim.buildings,
+                        structures: sim.structures,
+                      }
+                    )
+                  : null;
+              sim.lockedTargetZombieId = replacement ? replacement.id : null;
+              sim.isAiming = Boolean(replacement);
+            }
+          }
+
+          // Continuous passive Auto-Aim target indicator (so reticle highlights valid LOS zombie!)
+          const passiveTarget =
+            effectiveAutoAimMode !== 'off' && !sim.drivingVehicleId && !isPlayerIncapacitated
+              ? findAutoTargetZombie(
+                  sim.playerX,
+                  sim.playerZ,
+                  sim.playerRotation,
+                  sim.zombies,
+                  effectiveTargetRange,
+                  sim.lockedTargetZombieId,
+                  {
+                    autoAimMode: effectiveAutoAimMode,
+                    targetPriority,
+                    targetLockEnabled: lockAllowed,
+                    buildings: sim.buildings,
+                    structures: sim.structures,
+                  }
+                )
+              : null;
+          sim.autoAimTargetZombieId = passiveTarget ? passiveTarget.id : null;
+
+          const wantsAttack = Boolean(
+            actionTriggerRef.current.attack ||
+            actionTriggerRef.current.attackHeld ||
+            (mouseAttackHeld && !sim.isTouchDevice)
+          );
+
+          if (wantsAttack && attackCooldownTimer <= 0 && !sim.drivingVehicleId && !isPlayerIncapacitated && dodgeTimer <= 0) {
+            actionTriggerRef.current.attack = false;
+            const wepUpgradeLevel = equippedWep?.upgradeLevel || 1;
+            const recentDesktopMouse =
+              !sim.isTouchDevice &&
+              now - lastMouseAimAt < 2200 &&
+              Math.hypot(pointerWorldX - sim.playerX, pointerWorldZ - sim.playerZ) > 0.45;
+
+            const rawAimAngle = recentDesktopMouse
+              ? Math.atan2(pointerWorldX - sim.playerX, pointerWorldZ - sim.playerZ)
+              : sim.playerRotation;
+
+            const combatRange = activeProfile.isRanged ? activeProfile.range : activeProfile.range + 1.5;
+            const autoTarget = findAutoTargetZombie(
               sim.playerX,
               sim.playerZ,
-              aimAngle,
-              wepCode,
-              sim.attributes,
-              sim.skills,
+              rawAimAngle,
               sim.zombies,
-              wepUpgradeLevel
-            );
-            sim.zombies = combatRes.updatedZombies;
-            attackCooldownTimer = 1 / (wepDef.weaponStats?.attackSpeed || 1.5);
-            latestSoundEvent = {
-              x: sim.playerX,
-              z: sim.playerZ,
-              radius: combatRes.soundRadius,
-              ttl: 0.45,
-            };
-
-            if (combatRes.hitCount > 0) {
-              hitstopTimer = combatRes.killCount > 0 ? 0.055 : 0.035;
-              cameraTrauma = Math.min(1, cameraTrauma + (combatRes.killCount > 0 ? 0.45 : 0.25));
-              sim.zombieKills += combatRes.killCount;
-              soundEngine.playHitImpact(combatRes.killCount > 0);
-
-              const hitX = sim.playerX + Math.sin(aimAngle) * 1.4;
-              const hitZ = sim.playerZ + Math.cos(aimAngle) * 1.4;
-              spawnPixelBurst(hitX, 0.9, hitZ, '#dc2626', combatRes.killCount > 0 ? 18 : 10);
-              spawnFloatingText(
-                hitX,
-                1.6,
-                hitZ,
-                combatRes.killCount > 0 ? 'ELIMINASI!' : `-${wepDef.weaponStats?.damage || 35}`,
-                combatRes.killCount > 0 ? '#facc15' : '#fca5a5'
-              );
-
-              if (combatRes.killCount > 0) {
-                // Random scavenge upgrade material drop from defeated zombie
-                const droppedMat = rollRandomScavengeMaterials(sim.zombieKills * 29 + frameCounter);
-                sim.inventory = addMaterialToInventory(sim.inventory, droppedMat.itemCode, droppedMat.quantity);
-                spawnFloatingText(hitX, 2.0, hitZ, `LOOT: ${droppedMat.label}`, '#4ade80');
-                recordSurvivalLog(
-                  sim,
-                  `Defeated Zombie (${combatRes.killCount} tereliminasi dengan ${wepDef.name}) · Loot Upgrade: ${droppedMat.label}`,
-                  'combat'
-                );
-                triggerQuestAction(sim, 'kill_zombie', 'any', combatRes.killCount);
+              combatRange,
+              sim.lockedTargetZombieId,
+              {
+                autoAimMode: effectiveAutoAimMode,
+                targetPriority,
+                targetLockEnabled: lockAllowed,
+                buildings: sim.buildings,
+                structures: sim.structures,
               }
+            );
 
-              if (isRanged) {
-                triggerCharacterSkillGain(
-                  sim,
-                  'Firearms',
-                  combatRes.killCount > 0 ? 0.18 : 0.1,
-                  combatRes.killCount > 0 ? 'Eliminasi Zombie (Senjata Api)' : 'Akurasi Tembakan'
-                );
-              } else {
-                triggerCharacterSkillGain(
-                  sim,
-                  'Melee',
-                  combatRes.killCount > 0 ? 0.18 : 0.1,
-                  combatRes.killCount > 0 ? 'Eliminasi Zombie (Parang/Melee)' : 'Serangan Melee'
-                );
-                if (combatRes.killCount > 0) {
-                  triggerCharacterSkillGain(sim, 'Strength', 0.12, 'Kekuatan Fisik Pertarungan');
+            let aimAngle = rawAimAngle;
+            if (autoTarget) {
+              const targetAngle = Math.atan2(autoTarget.x - sim.playerX, autoTarget.z - sim.playerZ);
+              const isHardLocked = Boolean(lockAllowed && sim.lockedTargetZombieId === autoTarget.id);
+              aimAngle = applyAimAssistAngle(
+                rawAimAngle,
+                targetAngle,
+                effectiveAutoAimMode,
+                aimSens,
+                isHardLocked
+              );
+              sim.autoAimTargetZombieId = autoTarget.id;
+            }
+
+            sim.playerRotation = aimAngle;
+            sim.compassDir = getCompassDirection8(aimAngle);
+            const atkPerkMods = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
+            const effectiveCooldown = activeProfile.isRanged
+              ? activeProfile.cooldownSec / Math.max(0.5, atkPerkMods.fireRateMult)
+              : activeProfile.cooldownSec;
+            attackMaxCooldown = effectiveCooldown;
+            attackCooldownTimer = effectiveCooldown;
+            sim.attributes.stamina = Math.max(
+              0,
+              sim.attributes.stamina - activeProfile.staminaCost * 0.6 * atkPerkMods.staminaDrainMult
+            );
+
+            if (activeProfile.isRanged && equippedWep) {
+              const fireRes = spawnRangedProjectiles({
+                playerX: sim.playerX,
+                playerZ: sim.playerZ,
+                aimAngle,
+                weaponSlot: equippedWep,
+                inventory: sim.inventory,
+                attrs: sim.attributes,
+                skills: sim.skills,
+                recoilBloom,
+                seed: frameCounter + Math.floor(now),
+              });
+              sim.inventory = fireRes.updatedInventory;
+              if (fireRes.fired) {
+                triggerTimedAnim('Shooting', 0.28);
+                soundEngine.playGunshot(activeWepCode === 'senapan_berburu' || activeWepCode === 'shotgun_taktis');
+                projectiles.push(...fireRes.projectiles);
+                if (fireRes.muzzleEffect) swingEffects.push(fireRes.muzzleEffect);
+                emitSoundWave(sim.playerX, sim.playerZ, fireRes.profile.soundRadius, sim.weather);
+                recoilBloom = Math.min(0.24, recoilBloom + fireRes.profile.recoilKick * 0.16);
+                cameraTrauma = Math.min(1, cameraTrauma + fireRes.profile.recoilKick);
+              } else if (fireRes.outOfAmmo) {
+                soundEngine.playButtonClick();
+                pushToast(sim, 'Out of Ammo — Press R / Switch Weapon', 'warning');
+              }
+            } else {
+              triggerTimedAnim('Attacking', Math.min(0.38, activeProfile.cooldownSec * 0.72));
+              soundEngine.playWeaponSwing(activeProfile.style);
+              const meleeRes = executeMeleeAttack({
+                playerX: sim.playerX,
+                playerZ: sim.playerZ,
+                aimAngle,
+                weaponCode: activeWepCode,
+                weaponUpgradeLevel: wepUpgradeLevel,
+                comboStep: meleeComboStep,
+                attrs: sim.attributes,
+                skills: sim.skills,
+                zombies: sim.zombies,
+                buildings: sim.buildings,
+                structures: sim.structures,
+                seed: frameCounter + Math.floor(now),
+              });
+              meleeComboStep = (meleeComboStep + 1) % 3;
+              meleeComboResetTimer = 1.15;
+              sim.zombies = meleeRes.updatedZombies;
+              swingEffects.push(meleeRes.swingEffect);
+              emitSoundWave(sim.playerX, sim.playerZ, meleeRes.profile.soundRadius, sim.weather);
+              // Gentle real weapon durability degradation on hit
+              if (equippedWep && meleeRes.hits.length > 0) {
+                const maxDur = equippedWep.maxDurability || INDONESIAN_ITEMS[equippedWep.itemCode]?.maxDurability || 100;
+                const nextDur = Math.max(1, equippedWep.durability - 0.65 * meleeRes.hits.length);
+                equippedWep.durability = Math.round(nextDur * 10) / 10;
+                if (nextDur / maxDur < 0.18 && frameCounter % 8 === 0) {
+                  pushToast(sim, '⚠️ Senjata hampir rusak — gunakan Repair Kit di Workbench!', 'warning');
                 }
               }
+              processCombatHits(meleeRes.hits, false);
             }
           } else {
             actionTriggerRef.current.attack = false;
           }
 
-          // Step Timed Zombie Attack Cycle against Main Base Markas (EXPLORATION -> SIEGE_WARNING -> SIEGE_ACTIVE)
+          // Step Dynamic Base Raid Scheduler (EXPLORATION -> SIEGE_WARNING -> SIEGE_ACTIVE -> REPAIR_PHASE)
           if (sim.baseSiegeState && mainBase) {
-            if (
-              sim.baseSiegeState.phase === 'EXPLORATION' ||
-              sim.baseSiegeState.phase === 'SIEGE_WARNING' ||
-              sim.baseSiegeState.phase === 'REPAIR_PHASE'
-            ) {
-              sim.baseSiegeState.countdownSeconds = Math.max(
-                0,
-                sim.baseSiegeState.countdownSeconds - dt
+            const raidRes = stepBaseRaidScheduler({
+              state: sim.baseSiegeState,
+              markas: mainBase,
+              zombies: sim.zombies,
+              dayCount: sim.dayCount,
+              playerLevel: sim.progression?.level || 1,
+              difficultyMult: worldMods.zombieDamageMult || 1.0,
+              dt,
+            });
+            sim.baseSiegeState = raidRes.nextState;
+
+            if (raidRes.warningStartedNow) {
+              soundEngine.playRaidAlarm();
+              const mins = Math.floor(raidRes.nextState.countdownSeconds / 60);
+              const secs = Math.floor(raidRes.nextState.countdownSeconds % 60);
+              const eta = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+              pushToast(
+                sim,
+                `⚠️ WARNING: ${raidRes.nextState.raidType} mendekat dari arah ${raidRes.nextState.approachDir}! ETA ${eta} (${raidRes.nextState.threatLevel})`,
+                'critical'
               );
-              if (
-                sim.baseSiegeState.phase === 'EXPLORATION' &&
-                sim.baseSiegeState.countdownSeconds <= 60 &&
-                sim.baseSiegeState.countdownSeconds > 0
-              ) {
-                sim.baseSiegeState.phase = 'SIEGE_WARNING';
-                recordSurvivalLog(
-                  sim,
-                  `⚠️ PERINGATAN SERANGAN ZOMBIE: Gerombolan zombie terdeteksi menuju Markas Utama dalam 60 detik! Segera kembali ke markas dan siapkan pertahanan.`,
-                  'combat'
-                );
-                callbacksRef.current.onHudTick();
-              }
-              if (sim.baseSiegeState.countdownSeconds <= 0) {
-                const waveRes = spawnSiegeZombieWave(
-                  mainBase,
-                  sim.baseSiegeState.waveNumber,
-                  sim.zombies
-                );
-                sim.zombies = waveRes.updatedZombies;
-                sim.baseSiegeState.phase = 'SIEGE_ACTIVE';
-                sim.baseSiegeState.totalWaveZombies = waveRes.spawnedCount;
-                sim.baseSiegeState.zombiesRemainingInWave = waveRes.spawnedCount;
-                spawnFloatingText(
-                  mainBase.x,
-                  2.6,
-                  mainBase.z,
-                  `🚨 GELOMBANG ZOMBIE #${sim.baseSiegeState.waveNumber} MENYERANG MARKAS!`,
-                  '#ef4444'
-                );
-                recordSurvivalLog(
-                  sim,
-                  `🚨 SERANGAN ZOMBIE GELOMBANG #${sim.baseSiegeState.waveNumber} DIMULAI! ${waveRes.spawnedCount} Zombie menyerbu pintu & dinding Markas Utama!`,
-                  'combat'
-                );
-                callbacksRef.current.onHudTick();
-              }
-            } else if (sim.baseSiegeState.phase === 'SIEGE_ACTIVE') {
-              const aliveSiegeZombies = sim.zombies.filter(
+              recordSurvivalLog(
+                sim,
+                `⚠️ WARNING: ZOMBIE HORDE APPROACHING (${raidRes.nextState.raidType} · Threat ${raidRes.nextState.threatLevel} · Arah ${raidRes.nextState.approachDir} · ETA ${eta})!`,
+                'combat'
+              );
+              callbacksRef.current.onHudTick();
+            }
+
+            if (raidRes.raidStartedNow && raidRes.spawnedZombies.length > 0) {
+              sim.zombies = [...sim.zombies, ...raidRes.spawnedZombies];
+              soundEngine.playRaidAlarm();
+              soundEngine.playZombieGrowl('brute');
+              spawnFloatingText(
+                mainBase.x,
+                2.6,
+                mainBase.z,
+                `🚨 ${raidRes.nextState.raidType?.toUpperCase() || 'RAID'} #${raidRes.nextState.waveNumber} MENYERANG!`,
+                '#ef4444'
+              );
+              recordSurvivalLog(
+                sim,
+                `🚨 BASE RAID #${raidRes.nextState.waveNumber} (${raidRes.nextState.raidType}): ${raidRes.spawnedZombies.length} zombie menyerbu dari arah ${raidRes.nextState.approachDir}!`,
+                'combat'
+              );
+              callbacksRef.current.onHudTick();
+            }
+
+            // Automated Main Base Roof Turret Defense (Lv.2 Batu / Lv.3 Besi / Lv.4 Baja Taktis)
+            if (
+              sim.baseSiegeState.phase === 'SIEGE_ACTIVE' &&
+              (mainBase.turretLevel || 0) > 0 &&
+              (mainBase.health || 0) > 0
+            ) {
+              const aliveNearBase = sim.zombies.filter(
                 (z) =>
                   z.state !== 'Dead' &&
-                  (z.id.startsWith('z_siege_') ||
-                    Math.hypot(z.x - mainBase.x, z.z - mainBase.z) < 22)
+                  z.health > 0 &&
+                  Math.hypot(z.x - mainBase.x, z.z - mainBase.z) < 22
               );
-              sim.baseSiegeState.zombiesRemainingInWave = aliveSiegeZombies.length;
-
-              // Automated Base Turret Defense (Lv.2 Batu / Lv.3 Besi / Lv.4 Baja Taktis)
-              if ((mainBase.turretLevel || 0) > 0 && (mainBase.health || 0) > 0) {
-                turretCooldownTimer = Math.max(0, turretCooldownTimer - dt);
-                if (turretCooldownTimer <= 0 && aliveSiegeZombies.length > 0) {
-                  turretCooldownTimer = Math.max(0.45, 1.35 - (mainBase.turretLevel || 1) * 0.25);
-                  const targetZ = aliveSiegeZombies[0];
-                  const turretDmg = 28 + (mainBase.turretLevel || 1) * 18;
-                  targetZ.health = Math.max(0, targetZ.health - turretDmg);
-                  spawnPixelBurst(targetZ.x, 1.0, targetZ.z, '#38bdf8', 8);
-                  spawnFloatingText(
-                    targetZ.x,
-                    1.7,
-                    targetZ.z,
-                    `TURRET -${turretDmg}`,
-                    '#38bdf8'
-                  );
-                  if (targetZ.health <= 0) {
-                    targetZ.state = 'Dead';
-                    targetZ.koTimer = 0.45;
-                    sim.zombieKills += 1;
-                  }
+              turretCooldownTimer = Math.max(0, turretCooldownTimer - dt);
+              if (turretCooldownTimer <= 0 && aliveNearBase.length > 0) {
+                const pModsT = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
+                turretCooldownTimer = Math.max(0.45, 1.35 - (mainBase.turretLevel || 1) * 0.25);
+                const targetZ = aliveNearBase[0];
+                const turretDmg = Math.round(
+                  (28 + (mainBase.turretLevel || 1) * 18) * (pModsT.turretDamageMult || 1)
+                );
+                targetZ.health = Math.max(0, targetZ.health - turretDmg);
+                soundEngine.playTurretShot();
+                spawnPixelBurst(targetZ.x, 1.0, targetZ.z, '#38bdf8', 8);
+                spawnFloatingText(targetZ.x, 1.7, targetZ.z, `TURRET -${turretDmg}`, '#38bdf8');
+                if (targetZ.health <= 0) {
+                  targetZ.state = 'Dead';
+                  targetZ.koTimer = 0.45;
+                  targetZ.deathProgress = 0.05;
+                  sim.zombieKills += 1;
                 }
               }
+            }
 
-              if (aliveSiegeZombies.length === 0) {
-                sim.baseSiegeState.phase = 'EXPLORATION';
-                sim.baseSiegeState.countdownSeconds = sim.baseSiegeState.cycleDurationSeconds;
-                const completedWave = sim.baseSiegeState.waveNumber;
-                sim.baseSiegeState.waveNumber += 1;
-                sim.inventory = addMaterialToInventory(sim.inventory, 'batu_bata', 4);
-                sim.inventory = addMaterialToInventory(sim.inventory, 'besi_logam', 3);
-                sim.inventory = addMaterialToInventory(sim.inventory, 'inti_baja', 1);
-                spawnFloatingText(
-                  mainBase.x,
-                  2.5,
-                  mainBase.z,
-                  `GELOMBANG #${completedWave} BERHASIL DITAHAN! (+4 BATU, +3 BESI, +1 INTI BAJA)`,
-                  '#4ade80'
-                );
-                recordSurvivalLog(
-                  sim,
-                  `🏆 Pertahanan Markas Berhasil! Gelombang Zombie #${completedWave} dikalahkan. Hadiah: +4 Batu Bata, +3 Pelat Besi, +1 Inti Baja Taktis.`,
-                  'combat'
-                );
-                callbacksRef.current.onHudTick();
+            if (raidRes.raidFinishedNow && raidRes.completedSummary) {
+              const sum = raidRes.completedSummary;
+              sim.inventory = addMaterialToInventory(sim.inventory, 'batu_bata', 4);
+              sim.inventory = addMaterialToInventory(sim.inventory, 'besi_logam', 3);
+              sim.inventory = addMaterialToInventory(sim.inventory, 'komponen_logam', 2);
+              sim.inventory = addMaterialToInventory(sim.inventory, 'inti_baja', 1);
+              awardSurvivorXpToSim(sim, 90 + sum.waveNumber * 25, `Bertahan dari Raid #${sum.waveNumber}`);
+              soundEngine.playSkillLevelUp(true);
+              spawnFloatingText(
+                mainBase.x,
+                2.5,
+                mainBase.z,
+                `RAID #${sum.waveNumber} SELESAI! (${sum.zombiesDefeated} KILLS · -${sum.baseDamageTaken} BASE HP)`,
+                '#4ade80'
+              );
+              pushToast(
+                sim,
+                `Raid #${sum.waveNumber} berhasil ditahan! ${sum.zombiesDefeated} zombie gugur · Kerusakan markas ${sum.baseDamageTaken} HP. Perbaiki struktur sebelum gelombang berikutnya!`,
+                'success'
+              );
+              recordSurvivalLog(
+                sim,
+                `🏆 RAID #${sum.waveNumber} (${sum.raidType}) SELESAI: ${sum.zombiesDefeated} zombie dikalahkan, kerusakan markas ${sum.baseDamageTaken} HP, ${sum.structuresDestroyed} struktur rusak. Hadiah material ditambahkan.`,
+                'combat'
+              );
+              callbacksRef.current.onHudTick();
+            }
+          }
+
+          // Step Active Base Defense & Survival Structures (Spike Traps, Bear Traps, Auto-Turrets, Alarms, Rain Collectors)
+          if (sim.structures.length > 0) {
+            const pModsDef = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
+            const defRes = stepBaseDefenseStructures({
+              structures: sim.structures,
+              zombies: sim.zombies,
+              weather: sim.weather,
+              generatorPowered: Boolean(sim.baseGenerator?.isRunning),
+              turretDamageMult: pModsDef.turretDamageMult || 1.0,
+              dt,
+            });
+            sim.structures = defRes.updatedStructures;
+            if (defRes.alarmTriggered) {
+              soundEngine.playRaidAlarm();
+              pushToast(sim, '🚨 Alarm Perimeter Markas berbunyi — zombie mendekat!', 'warning');
+            }
+            for (const shot of defRes.turretShots) {
+              soundEngine.playTurretShot();
+              projectiles.push({
+                id: `turret_${frameCounter}_${Math.random().toString(36).slice(2, 5)}`,
+                x: shot.sx,
+                z: shot.sz,
+                prevX: shot.sx,
+                prevZ: shot.sz,
+                vx: (shot.tx - shot.sx) * 14,
+                vz: (shot.tz - shot.sz) * 14,
+                damage: 0,
+                rangeRemaining: Math.hypot(shot.tx - shot.sx, shot.tz - shot.sz),
+                weaponCode: 'pistol_g2',
+                color: '#38bdf8',
+                isCrit: false,
+                life: 0.25,
+              });
+            }
+            for (const hit of defRes.damagedZombies) {
+              const targetZ = sim.zombies.find((z) => z.id === hit.zombieId);
+              if (!targetZ || targetZ.state === 'Dead') continue;
+              targetZ.health = Math.max(0, targetZ.health - hit.damage);
+              targetZ.hitFlashTimer = 0.16;
+              if (hit.staggerSec) {
+                targetZ.staggerTimer = Math.max(targetZ.staggerTimer || 0, hit.staggerSec);
+              }
+              if (hit.sourceType === 'bear_trap') {
+                soundEngine.playTrapSnap();
+                spawnFloatingText(hit.zx, 1.5, hit.zz, `SNAP! -${hit.damage}`, '#f97316');
+              } else if (hit.sourceType === 'auto_turret') {
+                spawnPixelBurst(hit.zx, 0.9, hit.zz, '#38bdf8', 5);
+              } else {
+                spawnPixelBurst(hit.zx, 0.5, hit.zz, '#dc2626', 4);
+              }
+              if (targetZ.health <= 0) {
+                targetZ.state = 'Dead';
+                targetZ.koTimer = 0.45;
+                targetZ.deathProgress = 0.05;
+                sim.zombieKills += 1;
+                if (sim.statistics) sim.statistics.zombieKills += 1;
+                triggerQuestAction(sim, 'kill_zombie', 'any', 1);
               }
             }
           }
 
           let activeAttackers = 0;
           let nearbyZombiesCount = 0;
+          let nearbyBossAlive = false;
           for (const z of sim.zombies) {
+            if (z.state === 'Dead' || z.health <= 0) continue;
             if (z.state === 'Attacking') activeAttackers++;
             const d = Math.hypot(z.x - sim.playerX, z.z - sim.playerZ);
-            if (z.state !== 'Dead' && d < 12) nearbyZombiesCount++;
+            if (d < 14) nearbyZombiesCount++;
+            if (z.archetype === 'boss' && d < 32) nearbyBossAlive = true;
+          }
+          // Dynamic Danger Tension Audio Pulse during Boss, Base Raid, or Zombie Assault!
+          if (nearbyBossAlive) {
+            soundEngine.playDangerPulse('boss');
+          } else if (sim.baseSiegeState?.phase === 'SIEGE_ACTIVE') {
+            soundEngine.playDangerPulse('raid');
+          } else if (activeAttackers > 0 || nearbyZombiesCount >= 3) {
+            soundEngine.playDangerPulse('zombie');
           }
 
+          const diffCfg = DIFFICULTY_CONFIGS[sim.difficulty || 'Normal'];
           const siegeTargetBuilding =
             sim.baseSiegeState?.phase === 'SIEGE_ACTIVE' && mainBase ? mainBase : null;
 
           for (let i = 0; i < sim.zombies.length; i++) {
             const z = sim.zombies[i];
-            const dist = Math.hypot(z.x - sim.playerX, z.z - sim.playerZ);
-            if (
-              !siegeTargetBuilding &&
-              dist > 30 &&
-              frameCounter % 4 !== i % 4
-            ) {
+            // Hard Guard: Dead or collapsing zombies NEVER move, chase, or deal damage!
+            if (z.state === 'Dead' || z.health <= 0 || (z.deathProgress ?? 0) > 0) {
+              z.state = 'Dead';
+              z.health = 0;
+              z.windupTimer = 0;
+              z.attackCooldown = 0;
+              if (typeof z.deathProgress === 'number' && z.deathProgress < 1) {
+                z.deathProgress = Math.min(1, z.deathProgress + dt * 2.8);
+              } else if (typeof z.deathProgress !== 'number') {
+                z.deathProgress = 1;
+              }
+              if (z.knockbackVx || z.knockbackVz) {
+                const kNx = clamp(z.x + (z.knockbackVx || 0) * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+                const kNz = clamp(z.z + (z.knockbackVz || 0) * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+                if (!isPointInWater(kNx, kNz) && !checkBuildingCollision(kNx, kNz, 0.42, sim.buildings, sim.structures)) {
+                  z.x = kNx;
+                  z.z = kNz;
+                }
+                const damp = Math.exp(-9 * dt);
+                z.knockbackVx = (z.knockbackVx || 0) * damp;
+                z.knockbackVz = (z.knockbackVz || 0) * damp;
+                if (Math.hypot(z.knockbackVx, z.knockbackVz) < 0.15) {
+                  z.knockbackVx = 0;
+                  z.knockbackVz = 0;
+                }
+              }
               continue;
             }
-            const stepDt = !siegeTargetBuilding && dist > 30 ? dt * 4 : dt;
+
+            if (z.knockbackVx || z.knockbackVz) {
+              const kNx = clamp(z.x + (z.knockbackVx || 0) * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+              const kNz = clamp(z.z + (z.knockbackVz || 0) * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+              if (!isPointInWater(kNx, kNz) && !checkBuildingCollision(kNx, kNz, 0.42, sim.buildings, sim.structures)) {
+                z.x = kNx;
+                z.z = kNz;
+              }
+              const damp = Math.exp(-8.5 * dt);
+              z.knockbackVx = (z.knockbackVx || 0) * damp;
+              z.knockbackVz = (z.knockbackVz || 0) * damp;
+              if (Math.hypot(z.knockbackVx, z.knockbackVz) < 0.15) {
+                z.knockbackVx = 0;
+                z.knockbackVz = 0;
+              }
+            }
+
+            if (z.staggerTimer && z.staggerTimer > 0) {
+              z.staggerTimer = Math.max(0, z.staggerTimer - dt);
+              z.hitFlashTimer = Math.max(0, z.hitFlashTimer - dt);
+              continue;
+            }
+
+            // Distance-based AI throttling optimization: distant offscreen zombies update 1/3 frames
+            const distToPlayerZ = Math.hypot(z.x - sim.playerX, z.z - sim.playerZ);
+            if (!z.raidSpawned && z.archetype !== 'boss' && distToPlayerZ > 44 && (frameCounter + i) % 3 !== 0) {
+              continue;
+            }
+
+            const dist = Math.hypot(z.x - sim.playerX, z.z - sim.playerZ);
+            if (!siegeTargetBuilding && dist > 56 && frameCounter % 16 !== i % 16) {
+              continue;
+            }
+            if (!siegeTargetBuilding && dist > 30 && dist <= 56 && frameCounter % 4 !== i % 4) {
+              continue;
+            }
+            const stepDt = !siegeTargetBuilding && dist > 56 ? dt * 16 : !siegeTargetBuilding && dist > 30 ? dt * 4 : dt;
+            const prevState = z.state;
 
             const aiOut = stepZombieAI(
               z,
@@ -1314,14 +3478,40 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               sim.zombies,
               siegeTargetBuilding
             );
-            sim.zombies[i] = aiOut.zombie;
+            sim.zombies[i] = {
+              ...aiOut.zombie,
+              knockbackVx: z.knockbackVx,
+              knockbackVz: z.knockbackVz,
+              staggerTimer: z.staggerTimer,
+              deathProgress: z.deathProgress,
+            };
 
-            if (aiOut.playerDamageDealt > 0 && !sim.drivingVehicleId) {
-              sim.attributes.health = Math.max(0, sim.attributes.health - aiOut.playerDamageDealt);
-              sim.attributes.pain = clamp(sim.attributes.pain + 14, 0, 100);
-              sim.animState = 'Taking damage';
-              if (Math.random() < 0.25) sim.attributes.bleeding = true;
-              if (Math.random() < 0.15) {
+            // Spatial Zombie detection vocalization & Screamer horde alert propagation
+            if (prevState !== 'Chasing' && aiOut.zombie.state === 'Chasing' && dist < 24) {
+              const sp = computeSpatialAudio(aiOut.zombie.x, aiOut.zombie.z, sim.playerX, sim.playerZ, 26);
+              soundEngine.playZombieGrowl(aiOut.zombie.archetype, sp);
+              if (aiOut.zombie.archetype === 'screamer') {
+                emitSoundWave(aiOut.zombie.x, aiOut.zombie.z, 24, sim.weather);
+              }
+            }
+
+            if (aiOut.playerDamageDealt > 0 && !sim.drivingVehicleId && !isPlayerIncapacitated && dodgeTimer <= 0) {
+              const isTutorialDummy = z.id === 'z_tutorial_dummy';
+              const armorRed = Math.min(0.45, ((sim.attributes.defense || 0) / 100));
+              const scaledDamage = isTutorialDummy
+                ? Math.min(3, Math.max(1, aiOut.playerDamageDealt * 0.2))
+                : Math.max(
+                    1,
+                    aiOut.playerDamageDealt *
+                      diffCfg.zombieDamageMultiplier *
+                      worldMods.zombieDamageMult *
+                      (1 - armorRed)
+                  );
+              sim.attributes.health = Math.max(isTutorialDummy ? 35 : 0, sim.attributes.health - scaledDamage);
+              sim.attributes.pain = clamp(sim.attributes.pain + (isTutorialDummy ? 3 : 14), 0, 100);
+              triggerTimedAnim('Taking damage', 0.32);
+              if (!isTutorialDummy && Math.random() < 0.25) sim.attributes.bleeding = true;
+              if (!isTutorialDummy && Math.random() < 0.15) {
                 sim.attributes.infection = clamp(sim.attributes.infection + 8, 0, 100);
               }
               cameraTrauma = Math.min(1, cameraTrauma + 0.55);
@@ -1331,28 +3521,47 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                 sim.playerX,
                 1.7,
                 sim.playerZ,
-                `-${Math.round(aiOut.playerDamageDealt)} HP`,
+                `-${Math.round(scaledDamage)} HP`,
                 '#ef4444'
               );
+              soundEngine.playZombieAttack(computeSpatialAudio(z.x, z.z, sim.playerX, sim.playerZ, 20));
               soundEngine.playHitImpact(false);
             }
 
-            if (aiOut.damagedStructureId && aiOut.structureDamageDealt > 0) {
+            if (worldMods.baseDamage && aiOut.damagedStructureId && aiOut.structureDamageDealt > 0) {
               const targetStruct = sim.structures.find((s) => s.id === aiOut.damagedStructureId);
               if (targetStruct) {
-                targetStruct.health = Math.max(0, targetStruct.health - aiOut.structureDamageDealt);
+                const bruteBonus = z.archetype === 'boss' && z.bossKind === 'brute' ? 3.0 : 1.0;
+                const finalStructDmg = Math.round(aiOut.structureDamageDealt * bruteBonus);
+                targetStruct.health = Math.max(0, targetStruct.health - finalStructDmg);
+                if (sim.baseSiegeState?.phase === 'SIEGE_ACTIVE') {
+                  sim.baseSiegeState.waveDamageTaken = (sim.baseSiegeState.waveDamageTaken || 0) + finalStructDmg;
+                  if (targetStruct.health <= 0) {
+                    sim.baseSiegeState.waveStructuresDestroyed = (sim.baseSiegeState.waveStructuresDestroyed || 0) + 1;
+                  }
+                }
                 spawnPixelBurst(targetStruct.x, 0.6, targetStruct.z, '#a16207', 6);
+                soundEngine.playBuildingDamage(targetStruct.health <= 0);
+                if (targetStruct.health <= 0) {
+                  pushToast(sim, `${targetStruct.name} Destroyed`, 'critical');
+                }
               }
             }
 
-            if (aiOut.damagedBuildingId && aiOut.buildingDamageDealt > 0) {
+            if (worldMods.baseDamage && aiOut.damagedBuildingId && aiOut.buildingDamageDealt > 0) {
               const bIdx = sim.buildings.findIndex((b) => b.id === aiOut.damagedBuildingId);
               if (bIdx >= 0) {
+                const wasBreached = Boolean(sim.buildings[bIdx].breached);
+                const bruteBonus = z.archetype === 'boss' && z.bossKind === 'brute' ? 2.5 : 1.0;
                 const dmgRes = applyZombieBuildingDamage(
                   sim.buildings[bIdx],
-                  aiOut.buildingDamageDealt
+                  Math.round(aiOut.buildingDamageDealt * bruteBonus)
                 );
                 sim.buildings[bIdx] = dmgRes.updatedBuilding;
+                if (sim.baseSiegeState?.phase === 'SIEGE_ACTIVE') {
+                  sim.baseSiegeState.waveDamageTaken =
+                    (sim.baseSiegeState.waveDamageTaken || 0) + dmgRes.actualDamage;
+                }
                 spawnPixelBurst(
                   sim.buildings[bIdx].x,
                   1.1,
@@ -1360,19 +3569,21 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                   '#f97316',
                   8
                 );
+                soundEngine.playBuildingDamage(dmgRes.isDestroyed || (!wasBreached && Boolean(dmgRes.updatedBuilding.breached)));
                 spawnFloatingText(
                   sim.buildings[bIdx].x,
                   2.1,
                   sim.buildings[bIdx].z,
-                  `-${dmgRes.actualDamage} HP MARKAS (${dmgRes.updatedBuilding.destructionPercent}% HANCUR)`,
+                  `-${dmgRes.actualDamage} BASE`,
                   '#fb923c'
                 );
+                if (!wasBreached && dmgRes.updatedBuilding.breached) {
+                  pushToast(sim, 'Door Destroyed', 'critical');
+                } else {
+                  pushToast(sim, 'Base Under Attack', 'critical');
+                }
                 if (dmgRes.isDestroyed) {
-                  recordSurvivalLog(
-                    sim,
-                    `⚠️ PERINGATAN: ${dmgRes.updatedBuilding.name} mengalami kerusakan 100%! Segera perbaiki di Ruang Konstruksi Markas!`,
-                    'combat'
-                  );
+                  recordSurvivalLog(sim, `${dmgRes.updatedBuilding.name} heavily damaged!`, 'combat');
                 }
               }
             }
@@ -1383,19 +3594,444 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             if (latestSoundEvent.ttl <= 0) latestSoundEvent = null;
           }
 
-          for (const plot of sim.farmingPlots) {
-            if (isRaining) {
-              plot.waterLevel = clamp(plot.waterLevel + dt * 4, 0, 100);
-            } else {
-              plot.waterLevel = clamp(plot.waterLevel - dt * 0.25, 0, 100);
+          // Step Interactive Base Farming Plots (perk-boosted)
+          const perkModsLoop = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
+          sim.farmingPlots = stepFarmingPlots(
+            sim.farmingPlots,
+            dt,
+            sim.weather,
+            perkModsLoop.cropGrowthMult
+          );
+
+          // Step Base Generator fuel & condition wear
+          if (sim.baseGenerator) {
+            const genRes = stepBaseGenerator(sim.baseGenerator, dt, perkModsLoop.generatorFuelMult);
+            sim.baseGenerator = genRes.next;
+            if (genRes.ranOutOfFuel) {
+              pushToast(sim, 'Generator Markas kehabisan BBM! Isi dengan Jeriken Bensin.', 'warning');
+              callbacksRef.current.onHudTick();
+            } else if (genRes.needsMaintenance) {
+              pushToast(sim, 'Generator rusak — butuh Repair Kit / Komponen Elektronik!', 'warning');
+              callbacksRef.current.onHudTick();
             }
-            if (plot.waterLevel > 15 && plot.stage < 4) {
-              plot.growthProgress += dt * 3.2;
-              if (plot.growthProgress >= 100) {
-                plot.growthProgress = 0;
-                plot.stage = Math.min(4, plot.stage + 1);
+          }
+
+          // Step Flashlight Battery Drain & Auto-Recharge near Active Generator
+          if (typeof sim.flashlightBattery !== 'number') sim.flashlightBattery = 100;
+          if (sim.flashlightOn) {
+            sim.flashlightBattery = Math.max(0, sim.flashlightBattery - dt * 0.45);
+            if (sim.flashlightBattery <= 0) {
+              const batIdx = sim.inventory.findIndex((i) => i.itemCode === 'baterai_aa' && i.quantity > 0);
+              if (batIdx >= 0) {
+                sim.inventory = sim.inventory
+                  .map((it, idx) => (idx === batIdx ? { ...it, quantity: it.quantity - 1 } : it))
+                  .filter((it) => it.quantity > 0);
+                sim.flashlightBattery = 100;
+                pushToast(sim, '🔋 Baterai Senter diganti otomatis (100%).', 'info');
+              } else {
+                sim.flashlightOn = false;
+                pushToast(sim, '🔋 Baterai Senter habis! Isi di dekat Generator atau rakit Baterai.', 'warning');
+              }
+              callbacksRef.current.onHudTick();
+            }
+          } else if (
+            sim.baseGenerator?.isRunning &&
+            Math.hypot(sim.playerX - sim.baseGenerator.x, sim.playerZ - sim.baseGenerator.z) <= sim.baseGenerator.powerRadius
+          ) {
+            sim.flashlightBattery = Math.min(100, sim.flashlightBattery + dt * 6.0);
+          }
+
+          // Step Background Crafting Workbench Queue (keeps running cleanly while exploring or closing modals!)
+          if (sim.craftingWorkbench && sim.craftingWorkbench.queue.length > 0) {
+            const crafterCount = (sim.npcs || []).filter(
+              (n) => n.status === 'base_member' && n.job === 'Crafter' && n.health > 0
+            ).length;
+            const maxCarry = 18 + (sim.skills.Strength || 1) * 2 + (perkModsLoop.extraCarryKg || 0) + 12;
+            const craftStep = stepCraftingQueue({
+              workbench: sim.craftingWorkbench,
+              inventory: sim.inventory,
+              dt,
+              maxCarryWeightKg: maxCarry,
+              generatorPowered: Boolean(sim.baseGenerator?.isRunning),
+              crafterNpcCount: crafterCount,
+            });
+            sim.craftingWorkbench = craftStep.updatedWorkbench;
+            sim.inventory = craftStep.updatedInventory;
+            if (craftStep.completedItems.length > 0) {
+              soundEngine.playCraftingSound('craft');
+              for (const done of craftStep.completedItems) {
+                triggerCharacterSkillGain(sim, done.requiredSkill, 0.25, `Craft ${done.name}`);
+                awardSurvivorXpToSim(sim, done.xpGain, `Crafting ${done.name}`);
+                pushLootNotification(sim, done.itemCode, done.name, done.quantity);
+                pushToast(
+                  sim,
+                  done.storedInOutputBuffer
+                    ? `⚒️ ${done.name} x${done.quantity} selesai → disimpan di Output Workbench (tas penuh).`
+                    : `⚒️ Crafting Selesai: ${done.name} x${done.quantity}`,
+                  'success'
+                );
+                recordSurvivalLog(sim, `Selesai merakit ${done.name} x${done.quantity}.`, 'craft');
+                callbacksRef.current.onTutorialAction?.('crafted_item');
+              }
+              callbacksRef.current.onHudTick();
+            }
+          }
+
+          // Step Active Food Buffs (HP Regen, Stamina Regen, Defense Bonus)
+          if (sim.activeFoodBuffs && sim.activeFoodBuffs.length > 0) {
+            sim.activeFoodBuffs = stepActiveFoodBuffs(sim.activeFoodBuffs, dt);
+            const buffBonus = computeActiveBuffBonuses(sim.activeFoodBuffs);
+            if (buffBonus.hpRegenPerSec > 0 && sim.attributes.health > 0 && sim.attributes.health < 100) {
+              sim.attributes.health = clamp(sim.attributes.health + buffBonus.hpRegenPerSec * dt, 0, 100);
+            }
+            if (buffBonus.staminaRegenBonus > 0 && !sim.isSprinting) {
+              sim.attributes.stamina = clamp(sim.attributes.stamina + buffBonus.staminaRegenBonus * 6 * dt, 0, 100);
+            }
+          }
+
+          // Step Scheduled Zombie Boss Event System (Day 5 Brute, Day 10 Screamer, Day 15 Abomination, Day 20 Stalker)
+          if (!sim.bossEventState) sim.bossEventState = createInitialBossEventState();
+          const bossSched = stepBossEventScheduler({
+            bossEvent: sim.bossEventState,
+            dayCount: sim.dayCount,
+            playerX: sim.playerX,
+            playerZ: sim.playerZ,
+            zombies: sim.zombies,
+            difficultyMult: worldMods.zombieDamageMult || 1.0,
+          });
+          sim.bossEventState = bossSched.nextBossEvent;
+          if (bossSched.spawnedBoss) {
+            sim.zombies = [...sim.zombies, bossSched.spawnedBoss];
+            soundEngine.playBossIntro(bossSched.spawnedBoss.bossKind || 'brute');
+            cameraTrauma = Math.min(1, cameraTrauma + 0.55);
+            if (bossSched.announcement) {
+              pushToast(sim, bossSched.announcement, 'critical');
+              recordSurvivalLog(sim, bossSched.announcement, 'event');
+            }
+            callbacksRef.current.onHudTick();
+          }
+
+          // Step Multi-Phase 4-Boss Abilities, Screamer Rallies, Stalker Ambush Dash & AoE Telegraphs
+          const bossRes = stepBossAbilities({
+            zombies: sim.zombies,
+            telegraphs: sim.bossTelegraphs || [],
+            playerX: sim.playerX,
+            playerZ: sim.playerZ,
+            isPlayerDodging: dodgeTimer > 0,
+            dt,
+          });
+          sim.activeBossId = bossRes.activeBoss ? bossRes.activeBoss.id : null;
+          sim.bossTelegraphs = bossRes.telegraphs;
+          if (bossRes.screamerAlertRadius > 0 && bossRes.activeBoss) {
+            soundEngine.playBossIntro('screamer');
+            emitSoundWave(bossRes.activeBoss.x, bossRes.activeBoss.z, bossRes.screamerAlertRadius, sim.weather);
+            spawnFloatingText(bossRes.activeBoss.x, 2.6, bossRes.activeBoss.z, 'SONIC SHRIEK!', '#c084fc');
+          }
+          if (bossRes.phaseTwoTriggered && bossRes.activeBoss) {
+            soundEngine.playBossIntro(bossRes.activeBoss.bossKind || 'brute');
+            cameraTrauma = Math.min(1, cameraTrauma + 0.5);
+            const pNum = bossRes.activeBoss.bossPhase || 2;
+            spawnFloatingText(bossRes.activeBoss.x, 2.5, bossRes.activeBoss.z, `BOSS PHASE ${pNum} — ENRAGED!`, '#ef4444');
+            pushToast(sim, `${bossRes.activeBoss.bossName || 'BOSS'} memasuki PHASE ${pNum} (ENRAGED)!`, 'critical');
+          }
+          if (bossRes.summonedMinions.length > 0) {
+            sim.zombies = [...sim.zombies, ...bossRes.summonedMinions];
+          }
+          for (const det of bossRes.detonatedZones) {
+            const burstCol =
+              det.kind === 'toxic_nova' || det.kind === 'acid_pool'
+                ? '#4ade80'
+                : det.kind === 'sonic_scream'
+                ? '#c084fc'
+                : det.kind === 'ambush_lunge'
+                ? '#38bdf8'
+                : '#ef4444';
+            spawnPixelBurst(det.x, 0.5, det.z, burstCol, 18);
+            cameraTrauma = Math.min(1, cameraTrauma + 0.38);
+          }
+          if (bossRes.playerHitDamage > 0 && !isPlayerIncapacitated) {
+            const buffDef = computeActiveBuffBonuses(sim.activeFoodBuffs).defenseBonus;
+            const red = Math.min(0.55, ((sim.attributes.defense || 0) + buffDef) / 100);
+            const finalBossDmg = Math.max(4, Math.round(bossRes.playerHitDamage * (1 - red)));
+            sim.attributes.health = Math.max(0, sim.attributes.health - finalBossDmg);
+            if (bossRes.playerHitKind === 'toxic_nova' || bossRes.playerHitKind === 'acid_pool') {
+              sim.attributes.infection = clamp(sim.attributes.infection + 12, 0, 100);
+            }
+            if (bossRes.playerDisoriented) {
+              sim.attributes.panic = clamp(sim.attributes.panic + 28, 0, 100);
+              sim.attributes.stamina = Math.max(0, sim.attributes.stamina - 18);
+              spawnFloatingText(sim.playerX, 2.3, sim.playerZ, 'DISORIENTED!', '#c084fc');
+            }
+            triggerTimedAnim('Taking damage', 0.35);
+            spawnFloatingText(sim.playerX, 1.9, sim.playerZ, `BOSS -${finalBossDmg} HP`, '#ef4444');
+            soundEngine.playHitImpact(false, true);
+          }
+
+          // Campaign Level Boss Spawner (Triggers when zombie kill target is reached!)
+          if (sim.campaignLevel && !sim.campaignBossSpawned && !sim.campaignBossDefeated) {
+            const cSpec = getCampaignLevelSpec(sim.campaignLevel);
+            if ((sim.campaignKills || 0) >= cSpec.zombieTarget) {
+              sim.campaignBossSpawned = true;
+              const angle = Math.random() * Math.PI * 2;
+              const bx = Math.round((sim.playerX + Math.cos(angle) * 18) * 10) / 10;
+              const bz = Math.round((sim.playerZ + Math.sin(angle) * 18) * 10) / 10;
+              const campaignBoss: ZombieInstance = {
+                id: `campaign_boss_lv_${cSpec.level}_${Date.now()}`,
+                archetype: 'boss',
+                bossKind: cSpec.bossKind,
+                variant: 'keamanan',
+                bossName: cSpec.bossName,
+                bossPhase: 1,
+                bossAbilityCooldown: 4.0,
+                bossSummonCooldown: 15,
+                x: bx,
+                z: bz,
+                spawnX: bx,
+                spawnZ: bz,
+                rotation: Math.atan2(sim.playerX - bx, sim.playerZ - bz),
+                health: cSpec.bossHp,
+                maxHealth: cSpec.bossHp,
+                state: 'Chasing',
+                targetX: sim.playerX,
+                targetZ: sim.playerZ,
+                attackCooldown: 0.9,
+                windupTimer: 0,
+                hitFlashTimer: 0,
+                koTimer: 0,
+                stateTimer: 1.0,
+                shirtColor:
+                  cSpec.bossKind === 'abomination'
+                    ? '#16a34a'
+                    : cSpec.bossKind === 'screamer'
+                    ? '#7e22ce'
+                    : cSpec.bossKind === 'stalker'
+                    ? '#0284c7'
+                    : '#7f1d1d',
+              };
+              sim.zombies = [...sim.zombies, campaignBoss];
+              sim.activeBossId = campaignBoss.id;
+              soundEngine.playBossWarHorn();
+              cameraTrauma = Math.min(1, cameraTrauma + 0.65);
+              pushToast(
+                sim,
+                `💀 BOSS ${cSpec.bossName} MUNCUL! Kalahkan Boss untuk membuka Level ${Math.min(8, cSpec.level + 1)}!`,
+                'critical'
+              );
+              callbacksRef.current.onHudTick();
+            }
+          }
+
+          // Step Stage Defense Mode (Level 1, 2, 3, 4, 5...)
+          if (sim.stageMode?.enabled) {
+            const st = sim.stageMode;
+            if (st.phase === 'prep') {
+              st.prepSecondsLeft = Math.max(0, st.prepSecondsLeft - dt);
+              if (st.prepSecondsLeft <= 0) {
+                const waveZombies = spawnStageWaveZombies(st.stageLevel, sim.playerX, sim.playerZ);
+                sim.zombies = [
+                  ...sim.zombies.filter((z) => !z.stageSpawned || z.state !== 'Dead'),
+                  ...waveZombies,
+                ];
+                st.phase = 'combat';
+                st.zombiesTotal = waveZombies.length;
+                st.zombiesRemaining = waveZombies.length;
+                st.bossSpawned = waveZombies.some((z) => z.archetype === 'boss');
+                spawnFloatingText(sim.playerX, 2.3, sim.playerZ, `STAGE LEVEL ${st.stageLevel} MULAI!`, '#fde047');
+                pushToast(sim, `STAGE LEVEL ${st.stageLevel}: ${waveZombies.length} Zombie Menyerbu!`, 'warning');
+                callbacksRef.current.onHudTick();
+              }
+            } else if (st.phase === 'combat') {
+              const aliveStage = sim.zombies.filter(
+                (z) => z.stageSpawned && z.state !== 'Dead' && z.health > 0
+              ).length;
+              st.zombiesRemaining = aliveStage;
+              if (aliveStage === 0) {
+                const spec = getStageLevelSpec(st.stageLevel);
+                st.phase = 'stage_clear';
+                sim.currency = (sim.currency || 0) + spec.rewardKpn;
+                sim.inventory = addMaterialToInventory(
+                  sim.inventory,
+                  spec.rewardItemCode,
+                  spec.rewardItemQty
+                );
+                const xpStage = awardSurvivorXpToSim(sim, spec.rewardXp, `Stage Level ${st.stageLevel}`);
+                if (sim.progression) {
+                  sim.progression.stageClearedLevel = Math.max(
+                    sim.progression.stageClearedLevel || 0,
+                    st.stageLevel
+                  );
+                }
+                const rewardItemName = INDONESIAN_ITEMS[spec.rewardItemCode]?.name || spec.rewardItemCode;
+                st.lastRewardText = `+${spec.rewardXp} XP · +${spec.rewardKpn} KPN · +${spec.rewardItemQty}x ${rewardItemName}`;
+                spawnFloatingText(sim.playerX, 2.4, sim.playerZ, `STAGE LV.${st.stageLevel} CLEAR!`, '#4ade80');
+                if (xpStage.leveledUp) {
+                  spawnFloatingText(sim.playerX, 2.9, sim.playerZ, `LEVEL UP! LV.${xpStage.newLevel}`, '#fde047');
+                }
+                pushToast(sim, `STAGE LEVEL ${st.stageLevel} SELESAI! (${st.lastRewardText})`, 'success');
+                soundEngine.playSkillLevelUp(true);
+                callbacksRef.current.onStageCleared?.(st.stageLevel);
+                callbacksRef.current.onHudTick();
               }
             }
+          }
+
+          // Step Evacuation Holdout Sequence (Military Base Radio Tower -> Victory Ending)
+          if (sim.evacuation && sim.evacuation.status === 'holding') {
+            const evRes = stepEvacuationHoldout(sim.evacuation, dt);
+            sim.evacuation = evRes.next;
+            if (evRes.shouldSpawnWave) {
+              const evacWave = spawnEvacuationHordeWave(
+                sim.evacuation.towerX,
+                sim.evacuation.towerZ,
+                sim.evacuation.wavesSpawned
+              );
+              sim.zombies = [...sim.zombies, ...evacWave];
+              pushToast(sim, `GELOMBANG EVAKUASI #${sim.evacuation.wavesSpawned}! Pertahankan Menara Radio!`, 'critical');
+            }
+            if (evRes.completedNow) {
+              awardSurvivorXpToSim(sim, 300, 'Evakuasi Helikopter Berhasil');
+              soundEngine.playSkillLevelUp(true);
+              pushToast(sim, 'HELIKOPTER EVAKUASI TIBA! KAMU BERHASIL SELAMAT!', 'success');
+              callbacksRef.current.onEvacuationVictory?.();
+              callbacksRef.current.onHudTick();
+            }
+          }
+
+          // Decay Base Upgrade 2.2s multi-stage construction transformation & face base with hammering pose!
+          if ((sim.baseUpgradeEffectTimer || 0) > 0) {
+            const prevUpT = sim.baseUpgradeEffectTimer || 0;
+            sim.baseUpgradeEffectTimer = Math.max(0, prevUpT - dt);
+            const mb = sim.buildings.find((b) => b.isMainBase);
+            if (mb) {
+              const prog = 1 - clamp(sim.baseUpgradeEffectTimer / 2.2, 0, 1);
+              // Face base & play hammering construction animation if player is standing nearby
+              const distBase = Math.hypot(mb.x - sim.playerX, mb.z - sim.playerZ);
+              if (distBase < 9.5 && !sim.drivingVehicleId && !animLockedState) {
+                sim.playerRotation = Math.atan2(mb.x - sim.playerX, mb.z - sim.playerZ);
+                sim.compassDir = getCompassDirection8(sim.playerRotation);
+                sim.animState = 'Building';
+                sim.animProgress = (prog * 5.0) % 1;
+              }
+              if (frameCounter % 3 === 0) {
+                const edgeAngle = prog * Math.PI * 6 + frameCounter * 0.5;
+                const sx = mb.x + Math.cos(edgeAngle) * (mb.width * 0.48);
+                const sz = mb.z + Math.sin(edgeAngle) * (mb.depth * 0.48);
+                if (prog < 0.3) {
+                  // Stage 1: Material arrival, scaffolding & demolition dust clouds
+                  spawnPixelBurst(sx, 0.7, sz, '#d6d3d1', 6);
+                } else {
+                  // Stage 2: Hammering & golden welding sparks along rising new tier walls
+                  spawnPixelBurst(sx, 0.8 + prog * 1.4, sz, frameCounter % 6 === 0 ? '#fde047' : '#fb923c', 7);
+                }
+              }
+              if (frameCounter % 22 === 0 && prog < 0.85) {
+                soundEngine.playHammerStrike();
+              }
+              if (prevUpT > 0.35 && sim.baseUpgradeEffectTimer <= 0.35) {
+                spawnPixelBurst(mb.x, 1.8, mb.z, '#fde047', 22);
+                spawnFloatingText(
+                  mb.x,
+                  2.8,
+                  mb.z,
+                  `MARKAS LV.${mb.level || 2} ${(mb.materialTier || 'BATU').toUpperCase()}!`,
+                  '#fde047'
+                );
+                cameraTrauma = Math.min(1, cameraTrauma + 0.32);
+              }
+            }
+          }
+
+          // Ambient Living Environment Particles: falling forest leaves, running generator exhaust, damaged parked vehicle smoke
+          if (frameCounter % 28 === 0) {
+            if (sim.currentLocationId === 'forest' || sim.currentLocationId === 'riverside_farmland') {
+              particlePool.spawnFallingLeaf(
+                sim.playerX + (Math.random() - 0.5) * 16,
+                2.6 + Math.random() * 1.4,
+                sim.playerZ + (Math.random() - 0.5) * 16,
+                '#65a30d'
+              );
+            }
+            if (sim.baseGenerator?.isRunning && Math.hypot(sim.baseGenerator.x - sim.playerX, sim.baseGenerator.z - sim.playerZ) < 22) {
+              particlePool.spawnSmokePuff(sim.baseGenerator.x, 0.95, sim.baseGenerator.z, false);
+            }
+            for (const v of sim.vehicles) {
+              const vHp = v.health ?? 100;
+              const vMaxHp = v.maxHealth ?? 100;
+              if (vHp < vMaxHp * 0.45 && Math.hypot(v.x - sim.playerX, v.z - sim.playerZ) < 22) {
+                particlePool.spawnSmokePuff(v.x, 0.7, v.z, vHp < vMaxHp * 0.2);
+              }
+            }
+          }
+
+          // Live Animated Auto-Turret Defense Fire from Upgraded Main Base (Lv.2+)
+          if (frameCounter % 55 === 0) {
+            const mbTurret = sim.buildings.find((b) => b.isMainBase);
+            const tLv = mbTurret?.turretLevel || 0;
+            if (mbTurret && tLv > 0) {
+              const targetZ = sim.zombies.find(
+                (z) =>
+                  z.state !== 'Dead' &&
+                  z.health > 0 &&
+                  Math.hypot(z.x - mbTurret.x, z.z - mbTurret.z) <= 15.5
+              );
+              if (targetZ) {
+                const genBoost = sim.baseGenerator?.isRunning ? 1.25 : 1.0;
+                const perkBoost = (sim.perkModifiers?.turretDamageMult || 1.0);
+                const tDmg = Math.round((14 + tLv * 6) * genBoost * perkBoost);
+                const dx = targetZ.x - mbTurret.x;
+                const dz = targetZ.z - mbTurret.z;
+                const len = Math.max(0.1, Math.hypot(dx, dz));
+                projectiles.push({
+                  id: `turret_p_${Date.now()}_${frameCounter}`,
+                  x: mbTurret.x,
+                  z: mbTurret.z,
+                  prevX: mbTurret.x,
+                  prevZ: mbTurret.z,
+                  vx: (dx / len) * 28,
+                  vz: (dz / len) * 28,
+                  damage: tDmg,
+                  isCrit: tLv >= 3,
+                  weaponCode: 'turret_auto',
+                  rangeRemaining: 18,
+                  color: tLv >= 3 ? '#38bdf8' : '#fde047',
+                  life: 0.9,
+                });
+                soundEngine.playGunshot(false);
+              }
+            }
+          }
+
+          // Clean expired Co-op Tactical Quick-Pings & Periodic Co-op World Sync (every ~1.5s)
+          if (sim.worldPings && sim.worldPings.length > 0) {
+            const wallMs = Date.now();
+            sim.worldPings = sim.worldPings.filter((p) => wallMs - p.createdAt < p.durationMs);
+          }
+          if (
+            frameCounter % 90 === 0 &&
+            callbacksRef.current.onBroadcastWorldSync &&
+            Object.keys(sim.remotePlayers || {}).length > 0
+          ) {
+            const syncZombies = sim.zombies
+              .filter((z) => z.state !== 'Dead' && z.health > 0 && Math.hypot(z.x - sim.playerX, z.z - sim.playerZ) <= 34)
+              .slice(0, 24)
+              .map((z) => ({
+                id: z.id,
+                archetype: z.archetype,
+                x: Math.round(z.x * 10) / 10,
+                z: Math.round(z.z * 10) / 10,
+                health: Math.round(z.health),
+                maxHealth: Math.round(z.maxHealth),
+                state: z.state,
+                bossName: z.bossName,
+                bossPhase: z.bossPhase,
+              }));
+            callbacksRef.current.onBroadcastWorldSync({
+              timeOfDay: sim.timeOfDay,
+              dayCount: sim.dayCount,
+              weather: sim.weather,
+              stageLevel: sim.stageMode?.enabled ? sim.stageMode.stageLevel : undefined,
+              zombies: syncZombies,
+            });
           }
 
           const nearCampfire = sim.structures.some(
@@ -1429,36 +4065,124 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             callbacksRef.current.onHudTick();
           }
 
-          if (sim.attributes.health <= 0) {
-            sim.animState = 'Death';
-            sim.gameState = 'gameover';
-            document.body.dataset.state = 'gameover';
-            callbacksRef.current.onGameOver();
+          if (sim.attributes.health <= 0 && sim.vitalLifecycle?.status === 'alive') {
+            const hasAliveMpTeammate = Object.values(sim.remotePlayers || {}).some(
+              (rp) => rp.vitalStatus !== 'downed' && rp.vitalStatus !== 'dead'
+            );
+            const fallRes = triggerPlayerDownOrDeath({
+              isMultiplayerWithAliveTeammate: hasAliveMpTeammate,
+              difficulty: sim.difficulty || 'Normal',
+              lifecycle: sim.vitalLifecycle,
+              inventory: sim.inventory,
+              currency: sim.currency || 0,
+              playerX: sim.playerX,
+              playerZ: sim.playerZ,
+              ownerName: 'Survivor',
+            });
+            sim.vitalLifecycle = fallRes.updatedLifecycle;
+            sim.drivingVehicleId = null;
+            soundEngine.playDownedAlert();
+
+            if (fallRes.enteredDownedState) {
+              sim.animState = 'Death';
+              pushToast(sim, 'Downed — Waiting for Revive', 'critical');
+              callbacksRef.current.onPlayerDowned?.(fallRes.updatedLifecycle.bleedoutSeconds);
+              callbacksRef.current.onHudTick();
+            } else {
+              sim.inventory = fallRes.updatedInventory;
+              sim.currency = fallRes.updatedCurrency;
+              if (fallRes.createdDeathBag) {
+                sim.deathDropMarkers = [...(sim.deathDropMarkers || []), fallRes.createdDeathBag];
+              }
+              if (sim.statistics) sim.statistics.deaths += 1;
+              sim.animState = 'Death';
+              sim.gameState = 'gameover';
+              document.body.dataset.state = 'gameover';
+              callbacksRef.current.onPlayerDied?.();
+              callbacksRef.current.onGameOver();
+            }
           }
         }
 
-        // Smooth camera follow + trauma shake
-        const dampFactor = 1 - Math.exp(-8.5 * dt);
-        camX += (sim.playerX - camX) * dampFactor;
-        camZ += (sim.playerZ - camZ) * dampFactor;
+        // Smooth camera follow with movement/combat look-ahead, map bounds & anti-jitter interpolation
+        const camSens = clamp(sim.cameraSensitivity ?? 1.0, 0.5, 2.0);
+        const maxCamZoom =
+          sim.pixelResolutionMode === 'PIXEL_2D_HD' || sim.pixelResolutionMode === 'NATIVE_HD' ? 2.85 : 2.15;
+        const targetZoom = clamp(sim.cameraZoom || 1.18, 0.62, maxCamZoom);
+        smoothZoom += (targetZoom - smoothZoom) * (1 - Math.exp(-10 * camSens * dt));
+
+        const lookAheadDist = sim.drivingVehicleId
+          ? 2.5
+          : sim.isSprinting
+          ? 1.55
+          : 1.05;
+        let desiredCamX = sim.playerX + Math.sin(sim.playerRotation) * lookAheadDist;
+        let desiredCamZ = sim.playerZ + Math.cos(sim.playerRotation) * lookAheadDist;
+
+        // Combat framing bias: gently frames both player and locked/auto-aimed zombie
+        const focusTargetId = sim.lockedTargetZombieId || sim.autoAimTargetZombieId;
+        if (focusTargetId && !sim.drivingVehicleId) {
+          const focusZ = sim.zombies.find((z) => z.id === focusTargetId && z.state !== 'Dead');
+          if (focusZ) {
+            const dxT = focusZ.x - sim.playerX;
+            const dzT = focusZ.z - sim.playerZ;
+            const dT = Math.hypot(dxT, dzT);
+            if (dT > 0.5 && dT < 18) {
+              const pull = Math.min(2.4, dT * 0.22);
+              desiredCamX = sim.playerX + (dxT / dT) * pull;
+              desiredCamZ = sim.playerZ + (dzT / dT) * pull;
+            }
+          }
+        }
+
+        // Tutorial smooth camera focus pan toward highlighted world object (releases smoothly while player walks)
+        const tutFocus = sim.tutorialFocusWorld;
+        if (tutFocus && !sim.drivingVehicleId) {
+          const dxF = tutFocus.x - sim.playerX;
+          const dzF = tutFocus.z - sim.playerZ;
+          const distF = Math.hypot(dxF, dzF);
+          if (distF > 1.2) {
+            const blend = keysHeld.size > 0 || Math.hypot(sim.mobileInput.dx, sim.mobileInput.dz) > 0.15 ? 0.28 : 0.72;
+            desiredCamX = sim.playerX + dxF * blend;
+            desiredCamZ = sim.playerZ + dzF * blend;
+          }
+        }
+
+        // Respect actual map bounds smoothly
+        desiredCamX = clamp(desiredCamX, WORLD_BOUND_MIN + 4, WORLD_BOUND_MAX - 4);
+        desiredCamZ = clamp(desiredCamZ, WORLD_BOUND_MIN + 4, WORLD_BOUND_MAX - 4);
+
+        const dampFactor = 1 - Math.exp(-7.8 * camSens * dt);
+        camX += (desiredCamX - camX) * dampFactor;
+        camZ += (desiredCamZ - camZ) * dampFactor;
 
         cameraTrauma = Math.max(0, cameraTrauma - dt * 2.2);
       }
 
-      // Step 2D Pixel Particles
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        p.life -= dt;
-        if (p.life <= 0) {
-          particles.splice(i, 1);
-          continue;
+      sim.cameraView = {
+        camX,
+        camZ,
+        zoom: smoothZoom,
+        bufferW: currentBufferW,
+        bufferH: currentBufferH,
+      };
+
+      // Step Swing Arc & Explosion Visual Effects
+      for (let i = swingEffects.length - 1; i >= 0; i--) {
+        swingEffects[i].life -= dt;
+        if (swingEffects[i].life <= 0) {
+          swingEffects.splice(i, 1);
         }
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.z += p.vz * dt;
-        p.vy -= 8.5 * dt;
-        if (p.y < 0.05) p.y = 0.05;
       }
+      for (let i = explosions.length - 1; i >= 0; i--) {
+        explosions[i].life -= dt;
+        if (explosions[i].life <= 0) {
+          explosions.splice(i, 1);
+        }
+      }
+
+      // Step Zero-GC Fixed-Capacity Particle Pool
+      particlePool.step(dt);
 
       // Step Floating Combat Texts
       for (let i = floatingTexts.length - 1; i >= 0; i--) {
@@ -1474,7 +4198,9 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       const shakeX = (Math.random() - 0.5) * shake;
       const shakeZ = (Math.random() - 0.5) * shake;
 
-      // Render Pure 2D Isometric Pixel Art Frame
+      // Render Pure 2D Isometric Pixel Art Frame with smooth interpolated zoom
+      const prevZoom = sim.cameraZoom;
+      sim.cameraZoom = smoothZoom;
       renderPixel2DWorld(
         canvasCtx,
         sim,
@@ -1486,9 +4212,13 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         walkCycleDistance,
         pointerWorldX,
         pointerWorldZ,
-        particles,
-        floatingTexts
+        particlePool.slots,
+        floatingTexts,
+        swingEffects,
+        projectiles,
+        explosions
       );
+      sim.cameraZoom = prevZoom;
 
       // Visual Weather Overlay System triggered directly by simRef.current.weather
       renderWeatherOverlaySystem(
@@ -1501,7 +4231,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       );
 
       hudSyncAccumulator += dt;
-      if (hudSyncAccumulator >= 0.45) {
+      if (hudSyncAccumulator >= 0.22) {
         hudSyncAccumulator = 0;
         callbacksRef.current.onHudTick();
       }
@@ -1521,27 +4251,33 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
           animState: sim.animState,
           health: Math.round(sim.attributes.health),
           equippedItemCode: equipped?.itemCode || 'parang_baja',
+          vitalStatus: sim.vitalLifecycle?.status || 'alive',
+          bleedoutSeconds: Math.round(sim.vitalLifecycle?.bleedoutSeconds || 0),
         });
       }
 
-      timerId = window.setTimeout(() => {
-        tick(performance.now());
-      }, 32);
+      if (!isDisposed) {
+        frameId = requestAnimationFrame(tick);
+      }
     }
 
-    let timerId = 0;
-    tick(performance.now());
+    frameId = requestAnimationFrame(tick);
 
     return () => {
+      isDisposed = true;
       cancelAnimationFrame(frameId);
-      clearTimeout(timerId);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleSkipActivityKey);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('pointerup', handlePointerUp);
       pixel2dCanvas.removeEventListener('pointermove', handlePointerMove);
       pixel2dCanvas.removeEventListener('pointerdown', handlePointerDown);
       pixel2dCanvas.removeEventListener('wheel', handleWheel);
+      pixel2dCanvas.removeEventListener('touchstart', handleTouchStart);
+      pixel2dCanvas.removeEventListener('touchmove', handleTouchMove);
+      pixel2dCanvas.removeEventListener('touchend', handleTouchEnd);
     };
   }, [simRef, actionTriggerRef]);
 
@@ -1549,7 +4285,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     <div
       ref={mountRef}
       data-testid="isometric-canvas-container"
-      className="fixed inset-0 w-screen h-screen overflow-hidden select-none"
+      className="fixed inset-0 w-full h-[100dvh] overflow-hidden select-none touch-none"
     />
   );
 };

@@ -1,0 +1,395 @@
+{
+  "characterId": "zombie_tanker",
+  "engine": "component-row",
+  "game_input": "boss_brute.png",
+  "degraded_static_fallback": false,
+  "curation_applied": false,
+  "frame_variant": "pixel",
+  "sprite_sheet_alpha": "boss_brute.png",
+  "sprite_sheet_alpha_report": "sprite-sheet-alpha.report.json",
+  "base_image": "base-source.png",
+  "cell": {
+    "shape": "square",
+    "width": 88,
+    "height": 88,
+    "safe_margin_x": 7,
+    "safe_margin_y": 7,
+    "size": 88,
+    "safe_margin": 7
+  },
+  "chroma_key": {
+    "name": "magenta",
+    "hex": "#FF00FF",
+    "rgb": [
+      255,
+      0,
+      255
+    ],
+    "selection": "manual"
+  },
+  "animation": {
+    "cellWidth": 88,
+    "cellHeight": 88,
+    "columns": 8,
+    "rows": {
+      "idle": {
+        "row": 0,
+        "frames": 4,
+        "fps": 5,
+        "durations_ms": [
+          200,
+          200,
+          200,
+          200
+        ],
+        "loop": true,
+        "frame_variant": "pixel"
+      },
+      "walk": {
+        "row": 1,
+        "frames": 8,
+        "fps": 10,
+        "durations_ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true,
+        "frame_variant": "pixel"
+      },
+      "run": {
+        "row": 2,
+        "frames": 8,
+        "fps": 13,
+        "durations_ms": [
+          77,
+          77,
+          77,
+          77,
+          77,
+          77,
+          77,
+          77
+        ],
+        "loop": true,
+        "frame_variant": "pixel"
+      },
+      "up_walk": {
+        "row": 3,
+        "frames": 8,
+        "fps": 10,
+        "durations_ms": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true,
+        "frame_variant": "pixel"
+      },
+      "attack": {
+        "row": 4,
+        "frames": 4,
+        "fps": 11,
+        "durations_ms": [
+          91,
+          91,
+          91,
+          91
+        ],
+        "loop": false,
+        "frame_variant": "pixel"
+      },
+      "hurt": {
+        "row": 5,
+        "frames": 3,
+        "fps": 11,
+        "durations_ms": [
+          91,
+          91,
+          91
+        ],
+        "loop": false,
+        "frame_variant": "pixel"
+      },
+      "death": {
+        "row": 6,
+        "frames": 4,
+        "fps": 7,
+        "durations_ms": [
+          143,
+          143,
+          143,
+          143
+        ],
+        "loop": false,
+        "frame_variant": "pixel"
+      }
+    }
+  },
+  "frame_layout": {
+    "sheetWidth": 704,
+    "sheetHeight": 616,
+    "cellWidth": 88,
+    "cellHeight": 88,
+    "rows": {
+      "idle": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 88,
+          "y": 0,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 176,
+          "y": 0,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 264,
+          "y": 0,
+          "w": 88,
+          "h": 88
+        }
+      ],
+      "walk": [
+        {
+          "x": 0,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 88,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 176,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 264,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 352,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 440,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 528,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 616,
+          "y": 88,
+          "w": 88,
+          "h": 88
+        }
+      ],
+      "run": [
+        {
+          "x": 0,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 88,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 176,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 264,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 352,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 440,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 528,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 616,
+          "y": 176,
+          "w": 88,
+          "h": 88
+        }
+      ],
+      "up_walk": [
+        {
+          "x": 0,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 88,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 176,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 264,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 352,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 440,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 528,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 616,
+          "y": 264,
+          "w": 88,
+          "h": 88
+        }
+      ],
+      "attack": [
+        {
+          "x": 0,
+          "y": 352,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 88,
+          "y": 352,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 176,
+          "y": 352,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 264,
+          "y": 352,
+          "w": 88,
+          "h": 88
+        }
+      ],
+      "hurt": [
+        {
+          "x": 0,
+          "y": 440,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 88,
+          "y": 440,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 176,
+          "y": 440,
+          "w": 88,
+          "h": 88
+        }
+      ],
+      "death": [
+        {
+          "x": 0,
+          "y": 528,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 88,
+          "y": 528,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 176,
+          "y": 528,
+          "w": 88,
+          "h": 88
+        },
+        {
+          "x": 264,
+          "y": 528,
+          "w": 88,
+          "h": 88
+        }
+      ]
+    }
+  }
+}

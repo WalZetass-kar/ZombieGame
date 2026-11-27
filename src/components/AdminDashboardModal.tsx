@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { NPCInstance, QuestDefinition, QuestStatus } from '../game/types';
 import { DISTRICT_METADATA } from '../game/questsData';
+import { getApiUrl } from '../lib/endpoints';
 
 interface AdminDashboardOverview {
   metrics: {
@@ -77,7 +78,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const loadAdminOverview = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/overview');
+      const res = await fetch(getApiUrl('/api/admin/overview'));
       if (res.ok) {
         const json = await res.json();
         setData(json);
@@ -267,19 +268,19 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 <div className="p-4 bg-[#151916] border border-[#262E28]">
                   <div className="text-[11px] font-mono text-[#949E95] uppercase">TOTAL AKUN TERDAFTAR</div>
                   <div className="text-2xl font-mono font-bold text-[#E8E4D9] mt-1">
-                    {data?.metrics?.totalUsers ?? 1}
+                    {data?.metrics?.totalUsers ?? 0}
                   </div>
                 </div>
                 <div className="p-4 bg-[#151916] border border-[#262E28]">
                   <div className="text-[11px] font-mono text-[#949E95] uppercase">KARAKTER SURVIVOR</div>
                   <div className="text-2xl font-mono font-bold text-[#E5A93C] mt-1">
-                    {data?.metrics?.totalCharacters ?? 1}
+                    {data?.metrics?.totalCharacters ?? 0}
                   </div>
                 </div>
                 <div className="p-4 bg-[#151916] border border-[#262E28]">
                   <div className="text-[11px] font-mono text-[#949E95] uppercase">KONEKSI WEBSOCKET AKTIF</div>
                   <div className="text-2xl font-mono font-bold text-[#3B8246] mt-1">
-                    {data?.activeWsClients ?? 1}
+                    {data?.activeWsClients ?? 0}
                   </div>
                 </div>
                 <div className="p-4 bg-[#151916] border border-[#262E28]">

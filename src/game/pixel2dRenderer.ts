@@ -1,11 +1,44 @@
 import { clamp, getCompassDirection8, getPixelResolutionMeta } from './rules';
 import type { SimulationSharedState } from './IsometricEngine';
+import { INDONESIAN_ITEMS } from './itemsData';
+import {
+  drawAnatomicalPixelCharacter,
+  type CharacterSpriteOptions,
+} from './pixelCharacterRenderer';
+import {
+  drawSpriteGenEntity,
+  getSpriteAtlasMode,
+  preloadCoreSpriteAtlases,
+  resolveEntitySpriteAtlasId,
+} from './spriteAtlasLoader';
+import {
+  drawExpandedStructure2D,
+  drawNightLightsOverlay2D,
+  drawOverhauledVehicle2D,
+  drawPixelBoss2D,
+  drawTireTracks2D,
+} from './advancedEntityRenderer';
 import type {
+  AttackSwingEffect,
+  ChunkProceduralProp,
   CompassDirection8,
+  FallingTreeEffect,
   PlayerAnimationState,
+  Projectile2D,
+  ThrownExplosionEffect,
   VehicleInstance,
   WorldBuilding,
+  WorldResourceNode,
 } from './types';
+import {
+  getLocationAt,
+  isPointInFarmlandField,
+  isPointInWater,
+  isPointOnBridge,
+  isPointOnDirtPath,
+  isPointOnHill,
+  WORLD_FISHING_PIERS,
+} from './worldEnvironment';
 
 // Classic 2D Isometric Project Zomboid Tile Scale (2:1 isometric diamond grid at 270p buffer)
 export const ISO_TILE_W = 16;
@@ -96,6 +129,176 @@ function tileHash(tx: number, tz: number): number {
   return (n ^ (n >> 16)) >>> 0;
 }
 
+// ============================================================================
+// RENDERING PERFORMANCE OPTIMIZATION:
+// 1. Static Ground Tile Classification Cache (eliminates ~4,500 biome/water/road queries/frame!)
+// 2. Color-Batched Isometric Path Buckets (reduces ~6,500 fill/stroke calls/frame -> ~18!)
+// ============================================================================
+interface CachedGroundTileInfo {
+  kind: 'bridge' | 'water' | 'road' | 'sidewalk' | 'dirt' | 'farm' | 'hill' | 'turf';
+  fill: string;
+  stroke?: string;
+  hash: number;
+  farmCrop?: string;
+  hillLv?: number;
+  locId?: string;
+  roadDash?: boolean;
+  roadCrosswalk?: boolean;
+  bridgeAccent?: boolean;
+  turfPatchColor?: string;
+  grassBladeColor?: string;
+}
+
+const groundTileCache = new Map<number, CachedGroundTileInfo>();
+
+function packTileKey(tx: number, tz: number): number {
+  return ((tx + 32768) << 16) | ((tz + 32768) & 0xffff);
+}
+
+function getCachedGroundTileInfo(tx: number, tz: number): CachedGroundTileInfo {
+  const key = packTileKey(tx, tz);
+  const existing = groundTileCache.get(key);
+  if (existing) return existing;
+
+  if (groundTileCache.size > 24000) {
+    groundTileCache.clear();
+  }
+
+  const h = tileHash(tx, tz);
+  const isRoadX = Math.abs(tx) <= 3;
+  const isRoadZ = Math.abs(tz) <= 3;
+  const isSidewalkX = Math.abs(tx) === 4;
+  const isSidewalkZ = Math.abs(tz) === 4;
+  const onBridge = isPointOnBridge(tx, tz);
+  const inWater = !onBridge && isPointInWater(tx, tz);
+
+  let info: CachedGroundTileInfo;
+  if (onBridge) {
+    info = {
+      kind: 'bridge',
+      fill: (tx + tz) % 2 === 0 ? '#78502f' : '#634024',
+      stroke: '#3d2514',
+      hash: h,
+      bridgeAccent: Math.abs(tz % 3) === 0,
+    };
+  } else if (inWater) {
+    info = { kind: 'water', fill: '#0e495e', hash: h };
+  } else if (isRoadX || isRoadZ) {
+    info = {
+      kind: 'road',
+      fill: (h & 1) === 0 ? '#2b2f33' : '#262a2e',
+      hash: h,
+      roadCrosswalk:
+        (Math.abs(tx) === 4 && Math.abs(tz) <= 2) || (Math.abs(tz) === 4 && Math.abs(tx) <= 2),
+      roadDash:
+        (tx === 0 && !isRoadZ && Math.abs(tz) % 2 === 0) ||
+        (tz === 0 && !isRoadX && Math.abs(tx) % 2 === 0),
+    };
+  } else if (isSidewalkX || isSidewalkZ) {
+    info = {
+      kind: 'sidewalk',
+      fill: (tx + tz) % 2 === 0 ? '#646a73' : '#525861',
+      stroke: '#383d45',
+      hash: h,
+    };
+  } else if (isPointOnDirtPath(tx, tz)) {
+    info = {
+      kind: 'dirt',
+      fill: (h & 1) === 0 ? '#5c4632' : '#4f3b29',
+      hash: h,
+    };
+  } else {
+    const farmPatch = isPointInFarmlandField(tx, tz);
+    if (farmPatch) {
+      const rowStripe = Math.abs(tz) % 2 === 0;
+      const patchCol =
+        farmPatch.cropTone === 'paddy'
+          ? rowStripe
+            ? '#4d7c2c'
+            : '#365314'
+          : farmPatch.cropTone === 'corn'
+          ? rowStripe
+            ? '#65a30d'
+            : '#4d6b23'
+          : rowStripe
+          ? '#3f6212'
+          : '#4a3728';
+      info = {
+        kind: 'farm',
+        fill: patchCol,
+        stroke: 'rgba(20,30,12,0.22)',
+        hash: h,
+        farmCrop: farmPatch.cropTone,
+      };
+    } else {
+      const hillLv = isPointOnHill(tx, tz);
+      const loc = getLocationAt(tx, tz);
+      if (hillLv > 0) {
+        info = {
+          kind: 'hill',
+          fill: hillLv === 2 ? '#456132' : '#3a5429',
+          stroke: hillLv === 2 ? '#293b1d' : undefined,
+          hash: h,
+          hillLv,
+          locId: loc.id,
+        };
+      } else {
+        const variant = h & 3;
+        let turfPatchColor: string | undefined;
+        if (variant === 1) {
+          turfPatchColor =
+            loc.id === 'forest'
+              ? '#1c3317'
+              : loc.id === 'industrial'
+              ? '#3d4132'
+              : loc.id === 'riverside_farmland'
+              ? '#3a5728'
+              : '#354a27';
+        } else if (variant === 2) {
+          turfPatchColor = loc.id === 'military_base' ? '#262d24' : '#27381b';
+        }
+        info = {
+          kind: 'turf',
+          fill: loc.id !== 'residential' ? loc.groundTint : '',
+          hash: h,
+          locId: loc.id,
+          turfPatchColor,
+          grassBladeColor: (h & 7) === 0 ? (loc.id === 'forest' ? '#3f7330' : '#4d6b37') : undefined,
+        };
+      }
+    }
+  }
+
+  groundTileCache.set(key, info);
+  return info;
+}
+
+// Pre-allocated color-batch buckets (reused via `.length = 0` each frame -> zero GC!)
+const diamondFillBuckets = new Map<string, number[]>();
+const diamondStrokeBuckets = new Map<string, number[]>();
+const groundRectBuckets = new Map<string, number[]>();
+const particleColorBuckets = new Map<string, number[]>();
+const buildingFloorFillBuckets = new Map<string, number[]>();
+const buildingFloorStrokeCoords: number[] = [];
+
+function pushBucket2(map: Map<string, number[]>, color: string, x: number, y: number): void {
+  let arr = map.get(color);
+  if (!arr) {
+    arr = [];
+    map.set(color, arr);
+  }
+  arr.push(x, y);
+}
+
+function pushRect4(map: Map<string, number[]>, color: string, x: number, y: number, w: number, h: number): void {
+  let arr = map.get(color);
+  if (!arr) {
+    arr = [];
+    map.set(color, arr);
+  }
+  arr.push(x, y, w, h);
+}
+
 // Helper: Draw a filled 2D isometric diamond tile centered at (cx, cy)
 function drawIsoDiamond(
   ctx: CanvasRenderingContext2D,
@@ -159,9 +362,6 @@ function drawIsoBox(
   ctx.closePath();
   ctx.fillStyle = leftColor;
   ctx.fill();
-  ctx.strokeStyle = outlineColor;
-  ctx.lineWidth = 1;
-  ctx.stroke();
 
   // Right-front face (South-East face)
   ctx.beginPath();
@@ -172,9 +372,6 @@ function drawIsoBox(
   ctx.closePath();
   ctx.fillStyle = rightColor;
   ctx.fill();
-  ctx.strokeStyle = outlineColor;
-  ctx.lineWidth = 1;
-  ctx.stroke();
 
   // Top face
   ctx.beginPath();
@@ -185,13 +382,30 @@ function drawIsoBox(
   ctx.closePath();
   ctx.fillStyle = topColor;
   ctx.fill();
-  ctx.strokeStyle = outlineColor;
-  ctx.lineWidth = 1;
-  ctx.stroke();
+
+  // Batched 1-pass silhouette & edge outline for all 3 visible faces (66% fewer stroke calls!)
+  if (outlineColor) {
+    ctx.beginPath();
+    ctx.moveTo(bLeft.px, bLeft.py);
+    ctx.lineTo(bFront.px, bFront.py);
+    ctx.lineTo(bRight.px, bRight.py);
+    ctx.lineTo(tRight.px, tRight.py);
+    ctx.lineTo(tBack.px, tBack.py);
+    ctx.lineTo(tLeft.px, tLeft.py);
+    ctx.closePath();
+    ctx.moveTo(tLeft.px, tLeft.py);
+    ctx.lineTo(tFront.px, tFront.py);
+    ctx.lineTo(tRight.px, tRight.py);
+    ctx.moveTo(tFront.px, tFront.py);
+    ctx.lineTo(bFront.px, bFront.py);
+    ctx.strokeStyle = outlineColor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
 }
 
 // Helper: Draw a small pixel rectangle with optional 1px outline
-function fillPixelRect(
+export function fillPixelRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -212,213 +426,84 @@ function fillPixelRect(
   ctx.fillRect(rx, ry, rw, rh);
 }
 
+let spriteAtlasesPreloaded = false;
+
 /**
- * Draws a detailed 2D Pixel Art Humanoid or Zombie Sprite at screen position (footX, footY).
- * Includes 1px crisp dark pixel outlines, two-tone pixel shading, 8-direction orientation,
- * clothing details, headgear, weapons, and 15 animation states.
+ * Draws a detailed anatomical 2D Isometric Pixel Art Humanoid or Zombie Sprite at (footX, footY).
+ * Uses baked `sprite-gen` transparent atlases (`manifest.json.frame_layout`) when `atlas_hd` mode is active,
+ * falling back seamlessly to the sculpted 52x56 procedural rasterizer while loading or in `custom_pixel` mode.
  */
-function drawPixelCharacterSprite(
+export function drawPixelCharacterSprite(
   ctx: CanvasRenderingContext2D,
   footX: number,
   footY: number,
   scale: number,
-  opts: {
-    isZombie: boolean;
-    isPlayer?: boolean;
-    isNpc?: boolean;
-    skinColor: string;
-    shirtColor: string;
-    pantsColor: string;
-    hairColor: string;
-    compassDir: CompassDirection8;
-    animState: PlayerAnimationState | string;
-    walkPhase: number;
-    isCrouching?: boolean;
-    equippedWeaponCode?: string;
-    zombieVariant?: string;
-    zombieArchetype?: string;
-    hitFlash?: boolean;
-    isDead?: boolean;
-    npcRole?: string;
-  }
+  opts: CharacterSpriteOptions
 ): void {
-  const s = Math.max(1, Math.round(scale));
-  const outline = '#090c0a';
-
-  // 1. Dithered Pixel Ground Shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-  ctx.fillRect(footX - 4 * s, footY - 1 * s, 8 * s, 2 * s);
-  ctx.fillRect(footX - 3 * s, footY - 2 * s, 6 * s, 4 * s);
-
-  // Dead horizontal pixel corpse
-  if (opts.isDead || opts.animState === 'Death') {
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(footX - 6 * s, footY - 2 * s, 12 * s, 4 * s);
-    fillPixelRect(ctx, footX - 5 * s, footY - 3 * s, 4 * s, 2 * s, opts.pantsColor, outline);
-    fillPixelRect(ctx, footX - 1 * s, footY - 3 * s, 4 * s, 3 * s, opts.shirtColor, outline);
-    fillPixelRect(ctx, footX + 3 * s, footY - 3 * s, 3 * s, 3 * s, opts.skinColor, outline);
-    return;
+  if (!spriteAtlasesPreloaded && typeof window !== 'undefined') {
+    spriteAtlasesPreloaded = true;
+    preloadCoreSpriteAtlases();
   }
 
-  if (opts.zombieArchetype === 'crawler') {
-    const crawlOff = Math.round(Math.sin(opts.walkPhase) * s);
-    fillPixelRect(ctx, footX - 4 * s, footY - 2 * s, 3 * s, 2 * s, opts.pantsColor, outline);
-    fillPixelRect(ctx, footX - 1 * s, footY - 3 * s, 4 * s, 2 * s, opts.shirtColor, outline);
-    fillPixelRect(ctx, footX + 2 * s, footY - 5 * s, 3 * s, 3 * s, opts.skinColor, outline);
-    fillPixelRect(ctx, footX + 4 * s + crawlOff, footY - 2 * s, 2 * s, s, opts.skinColor, outline);
-    return;
-  }
+  const mode = getSpriteAtlasMode();
+  const useAtlas = mode === 'atlas_hd';
+  if (useAtlas) {
+    const atlasId = resolveEntitySpriteAtlasId({
+      isZombie: opts.isZombie,
+      isPlayer: opts.isPlayer,
+      isNpc: opts.isNpc,
+      gender: opts.gender || opts.appearance?.gender,
+      shirtColor: opts.shirtColor,
+      jacketColor: opts.jacketColor || opts.appearance?.jacketColor,
+      zombieArchetype: opts.zombieArchetype,
+      zombieVariant: opts.zombieVariant,
+      npcRole: opts.npcRole,
+    });
+    const normState = String(opts.animState || 'Idle').trim().toLowerCase();
+    const isMoving =
+      normState.includes('walk') ||
+      normState.includes('run') ||
+      normState.includes('sprint') ||
+      normState.includes('chas') ||
+      normState.includes('wander') ||
+      normState.includes('investigat') ||
+      normState.includes('search') ||
+      normState.includes('return') ||
+      normState.includes('detect') ||
+      normState.includes('patrol') ||
+      normState.includes('follow') ||
+      normState.includes('flee') ||
+      normState.includes('carry') ||
+      normState.includes('dodge') ||
+      normState.includes('sneak') ||
+      normState.includes('work');
+    const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : Date.now() * 0.001;
+    // Calibrated grounded cadence: ~1.05 natural 8-frame left+right cycles/sec walking (~2.1 steps/sec)
+    const timeSec = isMoving ? Math.abs(opts.walkPhase) * 0.085 : nowSec;
 
-  const isTanker = opts.zombieArchetype === 'tanker';
-  const bodyW = isTanker ? 7 * s : 5 * s;
-  const crouchDrop = opts.isCrouching ? 2 * s : 0;
-  const torsoH = (isTanker ? 7 * s : 6 * s) - (opts.isCrouching ? 2 * s : 0);
-  const legH = opts.isCrouching ? 3 * s : 4 * s;
-
-  const isMoving =
-    opts.animState === 'Walking' ||
-    opts.animState === 'Running' ||
-    opts.animState === 'Sprinting' ||
-    opts.animState === 'Crouch walking' ||
-    opts.animState === 'Chasing' ||
-    opts.animState === 'Patrolling' ||
-    opts.animState === 'Fleeing';
-
-  const legStride = isMoving ? Math.round(Math.sin(opts.walkPhase) * 1.6 * s) : 0;
-  const bobY = isMoving ? Math.abs(Math.round(Math.cos(opts.walkPhase) * s)) : 0;
-
-  const skin = opts.hitFlash ? '#ffffff' : opts.skinColor;
-  const shirt = opts.hitFlash ? '#fca5a5' : opts.shirtColor;
-  const pants = opts.hitFlash ? '#fecaca' : opts.pantsColor;
-
-  const facingBack = opts.compassDir === 'N' || opts.compassDir === 'NE' || opts.compassDir === 'NW';
-  const facingRight = opts.compassDir === 'E' || opts.compassDir === 'SE' || opts.compassDir === 'NE';
-  const facingLeft = opts.compassDir === 'W' || opts.compassDir === 'SW' || opts.compassDir === 'NW';
-  const dirSign = facingLeft ? -1 : 1;
-
-  // 2. Pixel Boots & Legs
-  const leftLegY = footY - legH + (legStride > 0 ? -legStride : 0);
-  const rightLegY = footY - legH + (legStride < 0 ? legStride : 0);
-  fillPixelRect(ctx, footX - Math.floor(bodyW / 2), leftLegY, 2 * s, legH, pants, outline);
-  fillPixelRect(ctx, footX - Math.floor(bodyW / 2), leftLegY + legH - s, 2 * s, s, '#1c1917');
-  fillPixelRect(ctx, footX + Math.floor(bodyW / 2) - 2 * s, rightLegY, 2 * s, legH, pants, outline);
-  fillPixelRect(ctx, footX + Math.floor(bodyW / 2) - 2 * s, rightLegY + legH - s, 2 * s, s, '#1c1917');
-
-  // 3. Pixel Torso / Jacket / Vest with two-tone pixel shading
-  const torsoTopY = footY - legH - torsoH - bobY + crouchDrop;
-  fillPixelRect(ctx, footX - Math.floor(bodyW / 2), torsoTopY, bodyW, torsoH, shirt, outline);
-  // Subtle right-side shadow column for 2D pixel depth
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-  ctx.fillRect(footX + Math.floor(bodyW / 2) - s, torsoTopY, s, torsoH);
-
-  if (opts.isPlayer || opts.isNpc) {
-    if (facingBack) {
-      fillPixelRect(ctx, footX - 2 * s, torsoTopY + s, 4 * s, torsoH - 2 * s, '#453222', outline);
-    } else {
-      ctx.fillStyle = '#1c1917';
-      ctx.fillRect(footX - Math.floor(bodyW / 2), torsoTopY + torsoH - s, bodyW, s);
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      ctx.fillRect(footX - Math.floor(bodyW / 2), torsoTopY, s, torsoH - s);
-    }
-  } else if (opts.isZombie) {
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(footX - s, torsoTopY + s, 2 * s, 2 * s);
-    ctx.fillRect(footX + s, torsoTopY + 3 * s, s, 2 * s);
-    if (opts.zombieVariant === 'pekerja_proyek') {
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(footX - Math.floor(bodyW / 2), torsoTopY + 2 * s, bodyW, s);
-    } else if (opts.zombieVariant === 'tenaga_medis') {
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(footX + s, torsoTopY + s, s, 2 * s);
+    const drawn = drawSpriteGenEntity(ctx, footX, footY, scale, {
+      atlasId,
+      compassDir: opts.compassDir,
+      animState: opts.animState,
+      timeSec,
+      animProgress: opts.animProgress,
+      isDead: opts.isDead,
+      deathProgress: opts.deathProgress,
+      hitFlash: opts.hitFlash,
+      isCrouching: opts.isCrouching,
+      isDodging: opts.isDodging,
+      drawShadow: true,
+      isZombie: opts.isZombie,
+      zombieArchetype: opts.zombieArchetype,
+      hpRatio: (opts as { hpRatio?: number }).hpRatio,
+      lodLow: (opts as { lodLow?: boolean }).lodLow,
+    });
+    if (drawn) {
+      return;
     }
   }
 
-  // 4. Pixel Head & Hair / Helmet
-  const headW = isTanker ? 5 * s : 4 * s;
-  const headH = 4 * s;
-  const headX = footX - Math.floor(headW / 2);
-  const headY = torsoTopY - headH;
-  fillPixelRect(ctx, headX, headY, headW, headH, skin, outline);
-
-  if (opts.zombieVariant === 'pekerja_proyek') {
-    fillPixelRect(ctx, headX - s, headY - s, headW + 2 * s, 2 * s, '#eab308', outline);
-  } else if (
-    opts.zombieVariant === 'petugas_keamanan' ||
-    opts.npcRole?.includes('TNI') ||
-    opts.npcRole?.includes('Polisi')
-  ) {
-    fillPixelRect(ctx, headX, headY - s, headW + s * dirSign, 2 * s, '#1e293b', outline);
-  } else if (opts.isPlayer) {
-    fillPixelRect(ctx, headX, headY - s, headW, 2 * s, '#273826', outline);
-  } else {
-    fillPixelRect(ctx, headX, headY - s, headW, 2 * s, opts.hairColor || '#18181b', outline);
-  }
-
-  if (!facingBack) {
-    const eyeColor = opts.isZombie ? '#ef4444' : '#090c0a';
-    const eyeY = headY + 2 * s;
-    ctx.fillStyle = eyeColor;
-    if (facingRight) {
-      ctx.fillRect(headX + headW - s, eyeY, s, s);
-      ctx.fillRect(headX + headW - 3 * s, eyeY, s, s);
-    } else if (facingLeft) {
-      ctx.fillRect(headX, eyeY, s, s);
-      ctx.fillRect(headX + 2 * s, eyeY, s, s);
-    } else {
-      ctx.fillRect(headX, eyeY, s, s);
-      ctx.fillRect(headX + headW - s, eyeY, s, s);
-    }
-  }
-
-  // 5. Pixel Arms & Equipped Weapon
-  const armY = torsoTopY + s;
-  if (opts.isZombie) {
-    const reachX = facingLeft ? footX - Math.floor(bodyW / 2) - 2 * s : footX + Math.floor(bodyW / 2);
-    fillPixelRect(ctx, reachX, armY, 2 * s, 2 * s, skin, outline);
-    fillPixelRect(ctx, reachX, armY + 2 * s, 2 * s, s, shirt, outline);
-  } else {
-    const isAttacking =
-      opts.animState === 'Attacking' || opts.animState === 'Shooting' || opts.animState === 'Combat';
-    const leftArmX = footX - Math.floor(bodyW / 2) - s;
-    const rightArmX = footX + Math.floor(bodyW / 2);
-    fillPixelRect(ctx, leftArmX, armY - Math.round(legStride * 0.35), s, 3 * s, shirt, outline);
-    fillPixelRect(
-      ctx,
-      rightArmX,
-      armY + (isAttacking ? -s : Math.round(legStride * 0.35)),
-      s,
-      3 * s,
-      shirt,
-      outline
-    );
-
-    // 2D Pixel Equipped Weapon (Parang / Firearm)
-    const wep = opts.equippedWeaponCode || 'parang_baja';
-    const handX = facingLeft ? leftArmX - s : rightArmX + s;
-    const handY = armY + s;
-
-    if (wep.includes('pistol') || wep.includes('senapan')) {
-      const barrelLen = wep.includes('senapan') ? 5 * s : 3 * s;
-      const gunX = facingLeft ? handX - barrelLen : handX;
-      fillPixelRect(ctx, gunX, handY, barrelLen, s, '#27272a', outline);
-      if (opts.animState === 'Shooting') {
-        const flashX = facingLeft ? gunX - 2 * s : gunX + barrelLen;
-        fillPixelRect(ctx, flashX, handY - s, 2 * s, 2 * s, '#facc15', '#ea580c');
-      }
-    } else {
-      const bladeColor = wep.includes('bambu') ? '#ca8a04' : '#e2e8f0';
-      if (opts.animState === 'Attacking') {
-        const slashX = facingLeft ? handX - 5 * s : handX;
-        fillPixelRect(ctx, slashX, handY - 2 * s, 5 * s, s, bladeColor, outline);
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(slashX, handY - 3 * s, 5 * s, s);
-      } else {
-        // Slim 1px wide pixel machete blade with wooden hilt
-        fillPixelRect(ctx, handX, handY, s, s, '#78350f', outline);
-        fillPixelRect(ctx, handX, handY - 3 * s, s, 3 * s, bladeColor, outline);
-      }
-    }
-  }
+  drawAnatomicalPixelCharacter(ctx, footX, footY, scale, opts);
 }
 
 /**
@@ -434,20 +519,25 @@ export function drawPixelBuildingBackAndInterior2D(
   camZ: number,
   bufferW: number,
   bufferH: number,
-  zoom: number
+  zoom: number,
+  now = performance.now()
 ): void {
+  const halfW = b.width / 2;
+  const halfD = b.depth / 2;
+  const halfTileW = Math.ceil((ISO_TILE_W * zoom) / 2);
+  const halfTileH = Math.ceil((ISO_TILE_H * zoom) / 2);
   const centerPt = worldToIsoPixel(b.x, 0, b.z, camX, camZ, bufferW, bufferH, zoom);
+  const bSpanX = (halfW + halfD) * halfTileW + 24;
+  const bSpanY = (halfW + halfD) * halfTileH + 48 * zoom;
   if (
-    centerPt.px < -240 * zoom ||
-    centerPt.px > bufferW + 240 * zoom ||
-    centerPt.py < -240 * zoom ||
-    centerPt.py > bufferH + 240 * zoom
+    centerPt.px < -bSpanX ||
+    centerPt.px > bufferW + bSpanX ||
+    centerPt.py < -bSpanY ||
+    centerPt.py > bufferH + bSpanY
   ) {
     return;
   }
 
-  const halfW = b.width / 2;
-  const halfD = b.depth / 2;
   const minX = b.x - halfW;
   const maxX = b.x + halfW;
   const minZ = b.z - halfD;
@@ -467,17 +557,26 @@ export function drawPixelBuildingBackAndInterior2D(
   const bLevel = b.level ?? 1;
   const bTier = b.materialTier ?? 'Kayu';
 
-  // 1. Multi-Room Checkerboard Ceramic / Workshop Interior Floor Tiles
+  // 1. Multi-Room Checkerboard Ceramic / Workshop Interior Floor Tiles (Color-Batched: ~100 draws -> ~4 draws/building!)
   const floorStartX = Math.ceil(minX);
   const floorEndX = Math.floor(maxX);
   const floorStartZ = Math.ceil(minZ);
   const floorEndZ = Math.floor(maxZ);
-  const halfTileW = Math.ceil((ISO_TILE_W * zoom) / 2);
-  const halfTileH = Math.ceil((ISO_TILE_H * zoom) / 2);
+
+  for (const arr of buildingFloorFillBuckets.values()) arr.length = 0;
+  buildingFloorStrokeCoords.length = 0;
 
   for (let tx = floorStartX; tx <= floorEndX; tx++) {
     for (let tz = floorStartZ; tz <= floorEndZ; tz++) {
       const pt = worldToIsoPixel(tx, 0.02, tz, camX, camZ, bufferW, bufferH, zoom);
+      if (
+        pt.px < -halfTileW * 2 ||
+        pt.px > bufferW + halfTileW * 2 ||
+        pt.py < -halfTileH * 2 ||
+        pt.py > bufferH + halfTileH * 2
+      ) {
+        continue;
+      }
       const isBackRoom = tz < b.z - 0.3;
       const isEastBackRoom = isBackRoom && tx > b.x + 0.4;
       let fColor = (tx + tz) % 2 === 0 ? '#5c5449' : '#4a433a';
@@ -545,15 +644,92 @@ export function drawPixelBuildingBackAndInterior2D(
       } else if (isBackRoom) {
         fColor = (tx + tz) % 2 === 0 ? '#78716c' : '#57534e';
       }
-      drawIsoDiamond(ctx, pt.px, pt.py, halfTileW, halfTileH, fColor, 'rgba(0,0,0,0.24)');
+      pushBucket2(buildingFloorFillBuckets, fColor, pt.px, pt.py);
+      buildingFloorStrokeCoords.push(pt.px, pt.py);
     }
   }
 
-  // 2. North & West Back Exterior Walls (Scaled & colored by Dinding Part Tier: Kayu -> Batu -> Besi -> Baja)
-  const wallPartTier = b.parts?.dinding?.tier || bTier;
-  const wallPartLevel = b.parts?.dinding?.level || bLevel;
-  const wallH = isRoofless ? 1.65 : 2.6;
-  const wallThickness = 0.28 + (wallPartLevel - 1) * 0.04;
+  for (const [fCol, coords] of buildingFloorFillBuckets) {
+    if (coords.length === 0) continue;
+    ctx.beginPath();
+    for (let i = 0; i < coords.length; i += 2) {
+      const cx = coords[i];
+      const cy = coords[i + 1];
+      ctx.moveTo(cx, cy - halfTileH);
+      ctx.lineTo(cx + halfTileW, cy);
+      ctx.lineTo(cx, cy + halfTileH);
+      ctx.lineTo(cx - halfTileW, cy);
+      ctx.closePath();
+    }
+    ctx.fillStyle = fCol;
+    ctx.fill();
+  }
+  if (buildingFloorStrokeCoords.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < buildingFloorStrokeCoords.length; i += 2) {
+      const cx = buildingFloorStrokeCoords[i];
+      const cy = buildingFloorStrokeCoords[i + 1];
+      ctx.moveTo(cx, cy - halfTileH);
+      ctx.lineTo(cx + halfTileW, cy);
+      ctx.lineTo(cx, cy + halfTileH);
+      ctx.lineTo(cx - halfTileW, cy);
+      ctx.closePath();
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.24)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // 2. North & West Back Exterior Walls (True 4-Tier Visual Transformation: Kayu -> Batu -> Besi -> Baja)
+  const effectiveWallLevel = b.isMainBase
+    ? Math.max(bLevel, b.parts?.dinding?.level || 1)
+    : b.parts?.dinding?.level || bLevel;
+  const wallPartTier: 'Kayu' | 'Batu' | 'Besi' | 'Baja' = b.isMainBase
+    ? effectiveWallLevel >= 4
+      ? 'Baja'
+      : effectiveWallLevel === 3
+      ? 'Besi'
+      : effectiveWallLevel === 2
+      ? 'Batu'
+      : 'Kayu'
+    : (b.parts?.dinding?.tier || bTier);
+  const wallPartLevel = effectiveWallLevel;
+
+  // Live 2.2s Construction & Morph Bounce Animation during Base Upgrade!
+  const upgradeTimer = b.isMainBase ? sim.baseUpgradeEffectTimer || 0 : 0;
+  const isUpgradingNow = upgradeTimer > 0;
+  let upgradeHeightScale = 1.0;
+  let upgradeFlash = false;
+  if (isUpgradingNow) {
+    const p = 1 - clamp(upgradeTimer / 2.2, 0, 1);
+    if (p < 0.24) {
+      // Phase 1: Demolition settle & dust squish
+      upgradeHeightScale = 1.0 - (p / 0.24) * 0.42;
+    } else if (p < 0.78) {
+      // Phase 2: Rising new tier walls with elastic overshoot bounce
+      const riseP = (p - 0.24) / 0.54;
+      upgradeHeightScale = 0.58 + riseP * 0.56 - Math.sin(riseP * Math.PI) * 0.08 + Math.sin(riseP * Math.PI * 1.5) * 0.14;
+    } else {
+      // Phase 3: Completion snap & golden energy flash
+      const endP = (p - 0.78) / 0.22;
+      upgradeHeightScale = 1.0 + (1 - endP) * 0.08;
+      upgradeFlash = Math.floor(now / 65) % 2 === 0;
+    }
+  }
+
+  const baseTierHeight = b.isMainBase
+    ? wallPartLevel >= 4
+      ? 2.32
+      : wallPartLevel === 3
+      ? 2.04
+      : wallPartLevel === 2
+      ? 1.82
+      : 1.55
+    : isRoofless
+    ? 1.65
+    : 2.6;
+  const wallH = Math.max(0.55, baseTierHeight * upgradeHeightScale);
+  const wallThickness = 0.28 + (wallPartLevel - 1) * 0.06;
 
   let wallBase = '#b4a692';
   let wallShade = '#8c7f6d';
@@ -561,21 +737,24 @@ export function drawPixelBuildingBackAndInterior2D(
 
   if (b.isMainBase || wallPartLevel > 1) {
     if (wallPartTier === 'Baja') {
-      wallBase = '#334155';
-      wallShade = '#1e293b';
+      wallBase = '#273549';
+      wallShade = '#131c2b';
       wallTop = '#facc15';
     } else if (wallPartTier === 'Besi') {
       wallBase = '#64748b';
-      wallShade = '#475569';
-      wallTop = '#cbd5e1';
+      wallShade = '#334155';
+      wallTop = '#e2e8f0';
     } else if (wallPartTier === 'Batu') {
       wallBase = '#a8a29e';
       wallShade = '#78716c';
-      wallTop = '#d6d3d1';
+      wallTop = '#e7e5e4';
     } else {
       wallBase = '#9a6b43';
       wallShade = '#78502f';
-      wallTop = '#b45309';
+      wallTop = '#c27838';
+    }
+    if (upgradeFlash) {
+      wallTop = '#fef08a';
     }
   } else if (b.zone === 'Puskesmas' || b.zone === 'Rumah Sakit') {
     wallBase = '#d1fae5';
@@ -632,16 +811,235 @@ export function drawPixelBuildingBackAndInterior2D(
     wallShade
   );
 
-  // Render Jendela (Windows) along North & West back walls
+  // 2A. Tier-Distinct Architectural Details on Back Walls (Wood Beams -> Stone Pillars -> Iron Bastions -> Gold Steel Citadel!)
+  if (b.isMainBase) {
+    if (wallPartLevel === 1) {
+      // Lv.1 Kayu: Rustic corner wooden support posts
+      drawIsoBox(ctx, minX - 0.06, minZ - 0.06, minX + 0.36, minZ + 0.36, 0, wallH + 0.14, camX, camZ, bufferW, bufferH, zoom, '#d97706', '#78350f', '#451a03');
+    } else if (wallPartLevel === 2) {
+      // Lv.2 Batu: Carved Stone Brick Coping Course & 3 Back Corner Stone Buttresses
+      const stonePillars: [number, number][] = [
+        [minX + 0.15, minZ + 0.15],
+        [maxX - 0.2, minZ + 0.15],
+        [minX + 0.15, maxZ - 0.2],
+      ];
+      for (const [px, pz] of stonePillars) {
+        drawIsoBox(ctx, px - 0.3, pz - 0.3, px + 0.3, pz + 0.3, 0, wallH + 0.36, camX, camZ, bufferW, bufferH, zoom, '#f5f5f4', '#a8a29e', '#57534e');
+      }
+      // Stone decorative brick band mid-wall
+      drawIsoBox(ctx, minX, minZ, maxX, minZ + wallThickness + 0.04, wallH * 0.45, wallH * 0.56, camX, camZ, bufferW, bufferH, zoom, '#d6d3d1', '#78716c', '#57534e');
+    } else if (wallPartLevel === 3) {
+      // Lv.3 Besi: Riveted Steel Fortress Towers + Glowing Cyan Tactical Armor Stripe
+      const ironTowers: [number, number][] = [
+        [minX + 0.18, minZ + 0.18],
+        [maxX - 0.22, minZ + 0.18],
+        [minX + 0.18, maxZ - 0.22],
+      ];
+      for (const [px, pz] of ironTowers) {
+        drawIsoBox(ctx, px - 0.38, pz - 0.38, px + 0.38, pz + 0.38, 0, wallH + 0.62, camX, camZ, bufferW, bufferH, zoom, '#38bdf8', '#475569', '#1e293b');
+      }
+      drawIsoBox(ctx, minX, minZ, maxX, minZ + wallThickness + 0.06, wallH - 0.22, wallH - 0.06, camX, camZ, bufferW, bufferH, zoom, '#38bdf8', '#0284c7', '#0369a1');
+    } else if (wallPartLevel >= 4) {
+      // Lv.4 Baja Taktis: Towering Gold-Crested Citadel Bastions + Floodlight Beacons + Laser Crest Rail
+      const steelBastions: [number, number][] = [
+        [minX + 0.2, minZ + 0.2],
+        [maxX - 0.22, minZ + 0.2],
+        [minX + 0.2, maxZ - 0.22],
+      ];
+      for (const [px, pz] of steelBastions) {
+        drawIsoBox(ctx, px - 0.44, pz - 0.44, px + 0.44, pz + 0.44, 0, wallH + 0.92, camX, camZ, bufferW, bufferH, zoom, '#facc15', '#1e293b', '#090d16');
+        const beaconPt = worldToIsoPixel(px, wallH + 1.02, pz, camX, camZ, bufferW, bufferH, zoom);
+        const blink = Math.floor(now / 320) % 2 === 0;
+        fillPixelRect(ctx, beaconPt.px - 2, beaconPt.py - 2, 4, 4, blink ? '#38bdf8' : '#fde047', '#090c0a');
+      }
+      drawIsoBox(ctx, minX, minZ, maxX, minZ + wallThickness + 0.07, wallH - 0.26, wallH - 0.08, camX, camZ, bufferW, bufferH, zoom, '#facc15', '#ca8a04', '#854d0e');
+    }
+
+    // Holographic Blueprint Construction Sweep during Upgrade Animation
+    if (isUpgradingNow) {
+      const p = 1 - clamp(upgradeTimer / 2.2, 0, 1);
+      const scanY = Math.max(0.1, p * (wallH + 0.5));
+      drawIsoBox(
+        ctx,
+        minX - 0.1,
+        minZ - 0.1,
+        maxX + 0.1,
+        minZ + wallThickness + 0.12,
+        Math.max(0, scanY - 0.18),
+        scanY,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom,
+        '#fef08a',
+        '#facc15',
+        '#f59e0b',
+        '#ffffff'
+      );
+    }
+  }
+
+  // 2A-2. Rich Roofline Eaves / Gutter Trim & Exterior Architectural Details per Building Style
+  const roofAccent =
+    b.roofType === 'genteng'
+      ? '#9a3412'
+      : b.roofType === 'seng'
+      ? '#64748b'
+      : b.roofType === 'kanopi'
+      ? '#dc2626'
+      : '#475569';
+  // Decorative roof eaves/gutter band along North & West crown so buildings never look like plain cubes
+  if (!b.isMainBase) {
+    drawIsoBox(
+      ctx,
+      minX - 0.14,
+      minZ - 0.14,
+      maxX + 0.14,
+      minZ + wallThickness + 0.08,
+      wallH - 0.16,
+      wallH + 0.12,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      roofAccent,
+      b.roofColor || roofAccent,
+      '#1e293b'
+    );
+    drawIsoBox(
+      ctx,
+      minX - 0.14,
+      minZ - 0.14,
+      minX + wallThickness + 0.08,
+      maxZ + 0.14,
+      wallH - 0.16,
+      wallH + 0.12,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      roofAccent,
+      b.roofColor || roofAccent,
+      '#1e293b'
+    );
+  }
+
+  // Exterior Roof-Mounted Water Tank (Tandon Air)
+  if (b.hasWaterTank) {
+    drawIsoBox(
+      ctx,
+      minX + 0.35,
+      minZ - 0.12,
+      minX + 1.2,
+      minZ + 0.58,
+      wallH + 0.08,
+      wallH + 0.96,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      '#38bdf8',
+      '#0284c7',
+      '#0369a1'
+    );
+  }
+
+  // Exterior TV / Radio Antenna Mast with Blinking Signal LED
+  if (b.hasAntenna) {
+    const antBase = worldToIsoPixel(maxX - 0.6, wallH + 0.05, minZ + 0.25, camX, camZ, bufferW, bufferH, zoom);
+    const antTop = worldToIsoPixel(maxX - 0.6, wallH + 1.85, minZ + 0.25, camX, camZ, bufferW, bufferH, zoom);
+    ctx.save();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = Math.max(1, zoom);
+    ctx.beginPath();
+    ctx.moveTo(antBase.px, antBase.py);
+    ctx.lineTo(antTop.px, antTop.py);
+    ctx.moveTo(antTop.px - 4 * zoom, antTop.py + 2 * zoom);
+    ctx.lineTo(antTop.px + 4 * zoom, antTop.py + 2 * zoom);
+    ctx.stroke();
+    const antBlink = Math.floor(now / 650 + b.x) % 2 === 0;
+    fillPixelRect(ctx, antTop.px - 1, antTop.py - 1, 2, 2, antBlink ? '#ef4444' : '#7f1d1d');
+    ctx.restore();
+  }
+
+  // Exterior Wall-Mounted AC Unit on West Facade
+  if (b.hasAC) {
+    drawIsoBox(
+      ctx,
+      minX - 0.42,
+      b.z + 0.4,
+      minX + 0.02,
+      b.z + 1.2,
+      0.55,
+      1.15,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      '#e2e8f0',
+      '#cbd5e1',
+      '#94a3b8'
+    );
+  }
+
+  // Industrial Smokestack Chimney with Living Rising Smoke Wisps
+  if (b.buildingStyle === 'industrial') {
+    drawIsoBox(
+      ctx,
+      maxX - 1.15,
+      minZ + 0.1,
+      maxX - 0.45,
+      minZ + 0.78,
+      wallH,
+      wallH + 1.45,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      '#52525b',
+      '#3f3f46',
+      '#27272a'
+    );
+    for (let si = 0; si < 3; si++) {
+      const smokePhase = ((now * 0.00055 + si * 0.33 + b.x * 0.1) % 1);
+      const smPt = worldToIsoPixel(
+        maxX - 0.8 + Math.sin(smokePhase * 5 + si) * 0.45,
+        wallH + 1.55 + smokePhase * 2.1,
+        minZ + 0.4,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom
+      );
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (1 - smokePhase) * 0.42);
+      const sr = Math.max(2, Math.round((2 + smokePhase * 4) * zoom));
+      fillPixelRect(ctx, smPt.px - sr, smPt.py - sr, sr * 2, sr * 1.4, '#94a3b8');
+      ctx.restore();
+    }
+  }
+
+  // Render Jendela (Windows) along North & West back walls + Visible Window Barricades!
   const winTier = b.parts?.jendela?.tier || 'Kayu';
   const winBreached = b.parts?.jendela ? b.parts.jendela.health <= 0 : false;
+  const winBroken = Boolean(b.windowBroken || winBreached || (b.destructionPercent ?? 0) >= 30);
+  const winBarricadeLv = b.windowBarricadeLevel ?? 0;
   const winColor = winBreached
-    ? '#7f1d1d'
+    ? '#450a0a'
+    : winBroken
+    ? '#1e293b'
     : winTier === 'Besi'
     ? '#38bdf8'
     : winTier === 'Batu'
     ? '#cbd5e1'
-    : '#f59e0b';
+    : '#7dd3fc';
   drawIsoBox(
     ctx,
     b.x - 1.6,
@@ -676,6 +1074,48 @@ export function drawPixelBuildingBackAndInterior2D(
     winColor,
     '#0f172a'
   );
+
+  // Visible Wooden Planks (Lv.1) or Steel Bars (Lv.2) nailed across barricaded windows!
+  if (winBarricadeLv > 0) {
+    const plankTop = winBarricadeLv >= 2 ? '#94a3b8' : '#d97706';
+    const plankSide = winBarricadeLv >= 2 ? '#475569' : '#92400e';
+    for (const barY of [0.76, 1.04, 1.24]) {
+      drawIsoBox(
+        ctx,
+        b.x - 1.72,
+        minZ + 0.06,
+        b.x - 0.38,
+        minZ + wallThickness + 0.14,
+        barY,
+        barY + 0.11,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom,
+        plankTop,
+        plankSide,
+        '#1c1917'
+      );
+      drawIsoBox(
+        ctx,
+        minX + 0.06,
+        b.z - 1.62,
+        minX + wallThickness + 0.14,
+        b.z - 0.28,
+        barY,
+        barY + 0.11,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom,
+        plankTop,
+        plankSide,
+        '#1c1917'
+      );
+    }
+  }
 
   // 2B. Interior Partition Walls (Dividing Building into Distinct Visible Rooms with Open Interior Doorways)
   const partH = 0.95;
@@ -733,55 +1173,87 @@ export function drawPixelBuildingBackAndInterior2D(
     wallShade
   );
 
-  // 3. Multi-Room 2D Pixel Art Interior Furniture & 6 Cutaway Markas Rooms
+  // 3. Multi-Room 2D Pixel Art Interior Furniture (Detailed tables, chairs, beds, sofas, stoves, fridges, TVs, shelves, scattered loot)
   if (b.isMainBase) {
     const rooms = b.rooms;
-    // 1. Workshop (North-West — always unlocked from start): Weapon Anvil & Forge Furnace
-    drawIsoBox(ctx, minX + 0.75, minZ + 0.6, minX + 2.0, minZ + 1.35, 0, 0.92, camX, camZ, bufferW, bufferH, zoom, '#ea580c', '#c2410c', '#7c2d12');
-    drawIsoBox(ctx, minX + 2.1, minZ + 0.7, minX + 2.65, minZ + 1.2, 0, 0.72, camX, camZ, bufferW, bufferH, zoom, '#94a3b8', '#64748b', '#334155');
+    // 1. Workshop (North-West — always unlocked): Forge Furnace + Steel Anvil + Tool Rack
+    drawIsoBox(ctx, minX + 0.75, minZ + 0.6, minX + 1.95, minZ + 1.35, 0, 0.92, camX, camZ, bufferW, bufferH, zoom, '#ea580c', '#c2410c', '#7c2d12');
+    const forgePt = worldToIsoPixel(minX + 1.35, 0.95, minZ + 0.98, camX, camZ, bufferW, bufferH, zoom);
+    fillPixelRect(ctx, forgePt.px - 2, forgePt.py - 2, 4, 2, Math.floor(now / 180) % 2 === 0 ? '#fef08a' : '#f97316');
+    drawIsoBox(ctx, minX + 2.1, minZ + 0.7, minX + 2.68, minZ + 1.22, 0, 0.72, camX, camZ, bufferW, bufferH, zoom, '#94a3b8', '#64748b', '#334155');
 
-    // 2. Storage (North-Center — unlocked via material build)
+    // 2. Storage (North-Center): Stacked Logistic Crates & Steel Shelf
     if (rooms?.storage?.unlocked) {
-      drawIsoBox(ctx, b.x - 0.85, minZ + 0.55, b.x + 0.2, minZ + 1.25, 0, 0.88, camX, camZ, bufferW, bufferH, zoom, '#eab308', '#ca8a04', '#854d0e');
+      drawIsoBox(ctx, b.x - 0.95, minZ + 0.55, b.x + 0.25, minZ + 1.25, 0, 0.92, camX, camZ, bufferW, bufferH, zoom, '#eab308', '#ca8a04', '#854d0e');
+      drawIsoBox(ctx, b.x - 0.65, minZ + 0.65, b.x - 0.05, minZ + 1.15, 0.92, 1.35, camX, camZ, bufferW, bufferH, zoom, '#d97706', '#92400e', '#78350f');
     }
 
-    // 3. Defense Room (North-East — unlocked via material build)
+    // 3. Defense Room (North-East): Tactical Radar Console + Ammo Rack
     if (rooms?.defense?.unlocked) {
       drawIsoBox(ctx, b.x + 1.25, minZ + 0.6, maxX - 0.8, minZ + 1.35, 0, 0.98, camX, camZ, bufferW, bufferH, zoom, '#38bdf8', '#0284c7', '#0369a1');
+      const radarPt = worldToIsoPixel(b.x + 1.85, 1.05, minZ + 0.95, camX, camZ, bufferW, bufferH, zoom);
+      fillPixelRect(ctx, radarPt.px - 3, radarPt.py - 2, 6, 3, '#0f172a', '#38bdf8');
+      fillPixelRect(ctx, radarPt.px - 1 + (Math.floor(now / 260) % 3), radarPt.py - 1, 1, 1, '#4ade80');
     }
 
-    // 4. Kitchen (South-West — unlocked via material build)
+    // 4. Kitchen (South-West): Gas Stove + Silver Refrigerator + Prep Counter
     if (rooms?.kitchen?.unlocked) {
-      drawIsoBox(ctx, minX + 0.8, b.z + 0.45, minX + 2.2, b.z + 1.25, 0, 0.85, camX, camZ, bufferW, bufferH, zoom, '#f97316', '#ea580c', '#9a3412');
+      drawIsoBox(ctx, minX + 0.78, b.z + 0.45, minX + 1.75, b.z + 1.22, 0, 0.84, camX, camZ, bufferW, bufferH, zoom, '#f97316', '#ea580c', '#9a3412');
+      drawIsoBox(ctx, minX + 1.88, b.z + 0.42, minX + 2.48, b.z + 1.18, 0, 1.28, camX, camZ, bufferW, bufferH, zoom, '#f1f5f9', '#cbd5e1', '#94a3b8');
     }
 
-    // 5. Living Room (South-Center — always unlocked from start): Survivor Dipan & Radio
-    drawIsoBox(ctx, b.x - 0.85, b.z + 1.5, b.x + 0.65, maxZ - 0.75, 0, 0.55, camX, camZ, bufferW, bufferH, zoom, '#84cc16', '#4d7c0f', '#365314');
+    // 5. Living Room (South-Center): Bed with White Pillow + CRT TV + Coffee Table + Radio
+    drawIsoBox(ctx, b.x - 0.95, b.z + 1.45, b.x + 0.58, maxZ - 0.78, 0, 0.52, camX, camZ, bufferW, bufferH, zoom, '#84cc16', '#4d7c0f', '#365314');
+    drawIsoBox(ctx, b.x - 0.88, b.z + 1.52, b.x - 0.35, b.z + 2.15, 0.52, 0.68, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#e2e8f0', '#cbd5e1');
+    // Small CRT TV & Table
+    drawIsoBox(ctx, b.x + 0.75, b.z + 0.42, b.x + 1.28, b.z + 0.98, 0, 0.62, camX, camZ, bufferW, bufferH, zoom, '#334155', '#1e293b', '#0f172a');
+    const tvPt = worldToIsoPixel(b.x + 1.0, 0.76, b.z + 0.7, camX, camZ, bufferW, bufferH, zoom);
+    fillPixelRect(ctx, tvPt.px - 2, tvPt.py - 2, 4, 3, Math.floor(now / 350) % 2 === 0 ? '#38bdf8' : '#1d4ed8', '#090c0a');
 
-    // 6. Medical Room (South-East — unlocked via material build)
+    // 6. Medical Room (South-East): Sterile Treatment Table + Medicine Cabinet
     if (rooms?.medical?.unlocked) {
       drawIsoBox(ctx, b.x + 1.35, b.z + 0.45, maxX - 0.8, b.z + 1.25, 0, 0.88, camX, camZ, bufferW, bufferH, zoom, '#22c55e', '#16a34a', '#14532d');
+      const medCross = worldToIsoPixel(b.x + 1.95, 0.95, b.z + 0.85, camX, camZ, bufferW, bufferH, zoom);
+      fillPixelRect(ctx, medCross.px - 2, medCross.py, 5, 1, '#ffffff');
+      fillPixelRect(ctx, medCross.px, medCross.py - 2, 1, 5, '#ffffff');
     }
   } else if (b.zone === 'Puskesmas' || b.zone === 'Rumah Sakit') {
-    drawIsoBox(ctx, minX + 0.8, b.z + 0.3, minX + 2.2, b.z + 1.4, 0, 0.65, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#cbd5e1', '#94a3b8');
-    drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 2.2, minZ + 1.4, 0, 0.65, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#cbd5e1', '#94a3b8');
-    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 1.15, camX, camZ, bufferW, bufferH, zoom, '#059669', '#047857', '#065f46');
+    // Hospital beds with crisp white sheets & green pillows + sterile medicine cabinet + reception desk
+    drawIsoBox(ctx, minX + 0.8, b.z + 0.3, minX + 2.2, b.z + 1.35, 0, 0.62, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#cbd5e1', '#94a3b8');
+    drawIsoBox(ctx, minX + 0.85, b.z + 0.35, minX + 1.3, b.z + 1.25, 0.62, 0.76, camX, camZ, bufferW, bufferH, zoom, '#86efac', '#4ade80', '#16a34a');
+    drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 2.2, minZ + 1.4, 0, 0.62, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#cbd5e1', '#94a3b8');
+    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 1.22, camX, camZ, bufferW, bufferH, zoom, '#059669', '#047857', '#065f46');
+    drawIsoBox(ctx, b.x + 1.0, b.z + 0.45, maxX - 1.1, b.z + 1.15, 0, 0.78, camX, camZ, bufferW, bufferH, zoom, '#e2e8f0', '#94a3b8', '#64748b');
   } else if (b.zone === 'Warung Kelontong' || b.zone === 'Minimarket' || b.zone === 'Pasar Tradisional') {
+    // Stocked Display Shelves + Cashier Desk + Glass Drink Refrigerator + Stove
     drawIsoBox(ctx, minX + 0.8, b.z + 0.4, b.x - 1.2, b.z + 1.2, 0, 0.95, camX, camZ, bufferW, bufferH, zoom, '#b45309', '#92400e', '#78350f');
-    drawIsoBox(ctx, b.x + 1.2, b.z + 0.4, maxX - 0.8, b.z + 1.2, 0, 0.85, camX, camZ, bufferW, bufferH, zoom, '#d97706', '#b45309', '#92400e');
-    drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 2.2, minZ + 1.4, 0, 0.8, camX, camZ, bufferW, bufferH, zoom, '#52525b', '#3f3f46', '#27272a');
-    drawIsoBox(ctx, minX + 2.35, minZ + 0.7, minX + 2.85, minZ + 1.2, 0, 0.55, camX, camZ, bufferW, bufferH, zoom, '#22c55e', '#16a34a', '#15803d');
-    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 0.95, camX, camZ, bufferW, bufferH, zoom, '#a16207', '#854d0e', '#713f12');
+    drawIsoBox(ctx, b.x + 1.2, b.z + 0.4, maxX - 0.8, b.z + 1.2, 0, 0.88, camX, camZ, bufferW, bufferH, zoom, '#d97706', '#b45309', '#92400e');
+    // Glass Beverage Fridge
+    drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 1.65, minZ + 1.38, 0, 1.32, camX, camZ, bufferW, bufferH, zoom, '#e0f2fe', '#38bdf8', '#0284c7');
+    drawIsoBox(ctx, minX + 1.85, minZ + 0.68, minX + 2.55, minZ + 1.25, 0, 0.68, camX, camZ, bufferW, bufferH, zoom, '#52525b', '#3f3f46', '#27272a');
+    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 1.05, camX, camZ, bufferW, bufferH, zoom, '#a16207', '#854d0e', '#713f12');
   } else if (b.zone === 'Pos Keamanan' || b.zone === 'Kantor Pemerintahan') {
+    // Tactical Briefing Desk + Chairs + Radio Transceiver + Steel Gun Lockers
     drawIsoBox(ctx, minX + 0.8, b.z + 0.4, b.x - 1.1, b.z + 1.2, 0, 0.75, camX, camZ, bufferW, bufferH, zoom, '#475569', '#334155', '#1e293b');
     drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 2.2, minZ + 1.4, 0, 0.85, camX, camZ, bufferW, bufferH, zoom, '#1e293b', '#0f172a', '#020617');
     const radioPt = worldToIsoPixel(minX + 1.5, 1.0, minZ + 1.0, camX, camZ, bufferW, bufferH, zoom);
-    fillPixelRect(ctx, radioPt.px - 2, radioPt.py - 2, 4, 3, '#22c55e', '#090c0a');
-    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 1.15, camX, camZ, bufferW, bufferH, zoom, '#334155', '#1e293b', '#0f172a');
+    fillPixelRect(ctx, radioPt.px - 2, radioPt.py - 2, 4, 3, Math.floor(now / 420) % 2 === 0 ? '#22c55e' : '#15803d', '#090c0a');
+    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 1.28, camX, camZ, bufferW, bufferH, zoom, '#334155', '#1e293b', '#0f172a');
+  } else if (b.buildingStyle === 'farmhouse') {
+    // Farmhouse interior: Wooden bed, kitchen hearth stove, grain sacks, dining table & chairs
+    drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 2.15, minZ + 1.45, 0, 0.58, camX, camZ, bufferW, bufferH, zoom, '#dc2626', '#991b1b', '#7f1d1d');
+    drawIsoBox(ctx, minX + 0.85, minZ + 0.65, minX + 1.32, minZ + 1.38, 0.58, 0.72, camX, camZ, bufferW, bufferH, zoom, '#fef3c7', '#fde68a', '#d97706');
+    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 0.85, camX, camZ, bufferW, bufferH, zoom, '#eab308', '#ca8a04', '#854d0e');
+    drawIsoBox(ctx, minX + 0.9, b.z + 0.45, b.x - 1.1, b.z + 1.2, 0, 0.72, camX, camZ, bufferW, bufferH, zoom, '#92400e', '#78350f', '#451a03');
+    drawIsoBox(ctx, b.x + 1.1, b.z + 0.5, maxX - 0.9, b.z + 1.15, 0, 0.68, camX, camZ, bufferW, bufferH, zoom, '#57534e', '#44403c', '#292524');
   } else {
-    drawIsoBox(ctx, minX + 0.8, b.z + 0.4, b.x - 1.1, b.z + 1.2, 0, 0.72, camX, camZ, bufferW, bufferH, zoom, '#78502f', '#5c3d22', '#472e19');
-    drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 2.2, minZ + 1.4, 0, 0.65, camX, camZ, bufferW, bufferH, zoom, '#dc2626', '#991b1b', '#7f1d1d');
-    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 1.05, camX, camZ, bufferW, bufferH, zoom, '#5c3d22', '#472e19', '#362212');
+    // Residential / Industrial detailed interior: Sofa, Dining Table + Chair, Bed with Pillow, Fridge & Wardrobe + scattered items
+    drawIsoBox(ctx, minX + 0.8, b.z + 0.42, b.x - 1.1, b.z + 1.18, 0, 0.68, camX, camZ, bufferW, bufferH, zoom, '#9a5b32', '#784422', '#472814'); // Table
+    drawIsoBox(ctx, minX + 1.0, b.z + 1.35, minX + 1.55, b.z + 1.8, 0, 0.46, camX, camZ, bufferW, bufferH, zoom, '#b45309', '#78350f', '#451a03'); // Chair
+    drawIsoBox(ctx, b.x + 1.15, b.z + 0.48, maxX - 0.85, b.z + 1.22, 0, 0.66, camX, camZ, bufferW, bufferH, zoom, '#4f46e5', '#3730a3', '#312e81'); // Sofa
+    drawIsoBox(ctx, minX + 0.8, minZ + 0.6, minX + 2.2, minZ + 1.4, 0, 0.62, camX, camZ, bufferW, bufferH, zoom, '#dc2626', '#991b1b', '#7f1d1d'); // Bed
+    drawIsoBox(ctx, minX + 0.85, minZ + 0.66, minX + 1.3, minZ + 1.32, 0.62, 0.74, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#cbd5e1', '#94a3b8'); // Pillow
+    drawIsoBox(ctx, b.x + 1.2, minZ + 0.6, maxX - 0.8, minZ + 1.3, 0, 1.18, camX, camZ, bufferW, bufferH, zoom, '#cbd5e1', '#94a3b8', '#64748b'); // Fridge/Wardrobe
   }
 
   // Subtle floor-level room decals ONLY inside Main Base Markas when player is inside or inspecting
@@ -816,20 +1288,25 @@ export function drawPixelBuildingFrontAndRoof2D(
   camZ: number,
   bufferW: number,
   bufferH: number,
-  zoom: number
+  zoom: number,
+  now = performance.now()
 ): void {
+  const halfW = b.width / 2;
+  const halfD = b.depth / 2;
+  const halfTileW = Math.ceil((ISO_TILE_W * zoom) / 2);
+  const halfTileH = Math.ceil((ISO_TILE_H * zoom) / 2);
   const centerPt = worldToIsoPixel(b.x, 0, b.z, camX, camZ, bufferW, bufferH, zoom);
+  const bSpanX = (halfW + halfD) * halfTileW + 24;
+  const bSpanY = (halfW + halfD) * halfTileH + 48 * zoom;
   if (
-    centerPt.px < -240 * zoom ||
-    centerPt.px > bufferW + 240 * zoom ||
-    centerPt.py < -240 * zoom ||
-    centerPt.py > bufferH + 240 * zoom
+    centerPt.px < -bSpanX ||
+    centerPt.px > bufferW + bSpanX ||
+    centerPt.py < -bSpanY ||
+    centerPt.py > bufferH + bSpanY
   ) {
     return;
   }
 
-  const halfW = b.width / 2;
-  const halfD = b.depth / 2;
   const minX = b.x - halfW;
   const maxX = b.x + halfW;
   const minZ = b.z - halfD;
@@ -842,9 +1319,25 @@ export function drawPixelBuildingFrontAndRoof2D(
     sim.playerZ >= minZ - 0.35 &&
     sim.playerZ <= maxZ + 0.35;
 
-  const bLevel = b.parts?.dinding?.level || b.level || 1;
-  const bTier = b.parts?.dinding?.tier || b.materialTier || 'Kayu';
-  const wallThickness = 0.28 + (bLevel - 1) * 0.04;
+  const bLevel = b.isMainBase
+    ? Math.max(b.level || 1, b.parts?.dinding?.level || 1)
+    : b.parts?.dinding?.level || b.level || 1;
+  const bTier: 'Kayu' | 'Batu' | 'Besi' | 'Baja' = b.isMainBase
+    ? bLevel >= 4
+      ? 'Baja'
+      : bLevel === 3
+      ? 'Besi'
+      : bLevel === 2
+      ? 'Batu'
+      : 'Kayu'
+    : (b.parts?.dinding?.tier || b.materialTier || 'Kayu');
+  const wallThickness = 0.28 + (bLevel - 1) * 0.06;
+
+  const frontUpgradeTimer = b.isMainBase ? sim.baseUpgradeEffectTimer || 0 : 0;
+  const frontUpgradeScale =
+    frontUpgradeTimer > 0
+      ? 0.65 + (1 - clamp(frontUpgradeTimer / 2.2, 0, 1)) * 0.42
+      : 1.0;
 
   let wallBase = '#b4a692';
   let wallShade = '#8c7f6d';
@@ -853,24 +1346,24 @@ export function drawPixelBuildingFrontAndRoof2D(
 
   if (b.isMainBase || bLevel > 1) {
     if (bTier === 'Baja') {
-      wallBase = '#334155';
-      wallShade = '#1e293b';
+      wallBase = '#273549';
+      wallShade = '#131c2b';
       wallTop = '#facc15';
       accentStripe = '#facc15';
     } else if (bTier === 'Besi') {
       wallBase = '#64748b';
-      wallShade = '#475569';
-      wallTop = '#cbd5e1';
+      wallShade = '#334155';
+      wallTop = '#e2e8f0';
       accentStripe = '#38bdf8';
     } else if (bTier === 'Batu') {
       wallBase = '#a8a29e';
       wallShade = '#78716c';
-      wallTop = '#d6d3d1';
+      wallTop = '#e7e5e4';
       accentStripe = '#f97316';
     } else {
       wallBase = '#9a6b43';
       wallShade = '#78502f';
-      wallTop = '#b45309';
+      wallTop = '#c27838';
       accentStripe = '#22c55e';
     }
   } else if (b.zone === 'Puskesmas' || b.zone === 'Rumah Sakit') {
@@ -895,15 +1388,28 @@ export function drawPixelBuildingFrontAndRoof2D(
     accentStripe = '#f97316';
   }
 
-  // 4. Cutaway Front South & East Exterior Walls (Low open-top cutaway wall so interior rooms are 100% visible without a roof)
+  // 4. Cutaway Front South & East Exterior Walls with Dynamic Occlusion Transparency
+  const playerBehindFrontWall =
+    playerInFootprint ||
+    (sim.playerX >= minX - 2.2 &&
+      sim.playerX <= maxX + 1.2 &&
+      sim.playerZ >= minZ - 2.2 &&
+      sim.playerZ <= maxZ + 0.35);
+
   const isWallBreached = b.parts?.dinding ? b.parts.dinding.health <= 0 : false;
-  const frontWallHeight = isWallBreached
+  const rawFrontH = isWallBreached
     ? 0.16
     : playerInFootprint
     ? 0.35
     : isRoofless
-    ? 0.58
+    ? 0.58 + (b.isMainBase ? (bLevel - 1) * 0.14 : 0)
     : 2.6;
+  const frontWallHeight = rawFrontH * frontUpgradeScale;
+
+  if (playerBehindFrontWall && !isWallBreached) {
+    ctx.save();
+    ctx.globalAlpha = 0.44;
+  }
 
   drawIsoBox(
     ctx,
@@ -941,6 +1447,10 @@ export function drawPixelBuildingFrontAndRoof2D(
     wallBase
   );
 
+  if (playerBehindFrontWall && !isWallBreached) {
+    ctx.restore();
+  }
+
   // Pixel Door at (b.doorX, b.doorZ) — Reflects Pintu tier (Kayu, Batu, Besi) or breached state
   const doorBreached = b.parts?.pintu ? b.parts.pintu.health <= 0 : false;
   const doorTier = b.parts?.pintu?.tier || 'Kayu';
@@ -973,7 +1483,31 @@ export function drawPixelBuildingFrontAndRoof2D(
     '#1c1917'
   );
 
-  // 4B. Automated Defense Turrets on Corner Walls when Defense Room is Unlocked / Upgraded
+  // 4B. Animated Rotating Automated Defense Turrets + Front Corner Bastion Pillar
+  if (b.isMainBase && bLevel >= 2 && !isWallBreached) {
+    // South-East front corner bastion pillar matching the House Tier!
+    const pColTop = bLevel >= 4 ? '#facc15' : bLevel === 3 ? '#38bdf8' : '#f5f5f4';
+    const pColL = bLevel >= 4 ? '#1e293b' : bLevel === 3 ? '#475569' : '#a8a29e';
+    const pColR = bLevel >= 4 ? '#090d16' : bLevel === 3 ? '#1e293b' : '#57534e';
+    drawIsoBox(
+      ctx,
+      maxX - 0.55,
+      maxZ - 0.55,
+      maxX + 0.08,
+      maxZ + 0.08,
+      0,
+      frontWallHeight + 0.32 * (bLevel - 1),
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      pColTop,
+      pColL,
+      pColR
+    );
+  }
+
   const turretLv = b.turretLevel ?? 0;
   if (turretLv > 0) {
     const turretCorners: [number, number][] = [
@@ -981,52 +1515,204 @@ export function drawPixelBuildingFrontAndRoof2D(
       [maxX - 0.4, maxZ - 0.4],
       [maxX - 0.4, minZ + 0.4],
     ];
+    const genPowered = Boolean(sim.baseGenerator?.isRunning);
     for (let ti = 0; ti < Math.min(turretLv, turretCorners.length); ti++) {
       const [tx, tz] = turretCorners[ti];
+      // Pedestal mount
       drawIsoBox(
         ctx,
-        tx - 0.35,
-        tz - 0.35,
-        tx + 0.35,
-        tz + 0.35,
+        tx - 0.36,
+        tz - 0.36,
+        tx + 0.36,
+        tz + 0.36,
         frontWallHeight,
-        frontWallHeight + 0.65,
+        frontWallHeight + 0.52,
         camX,
         camZ,
         bufferW,
         bufferH,
         zoom,
-        '#facc15',
+        bLevel >= 4 ? '#facc15' : '#cbd5e1',
         '#475569',
         '#1e293b'
       );
+      // Rotating Turret Head tracking nearest live zombie or sweeping smoothly!
+      let nearestZ: { x: number; z: number } | null = null;
+      let bestD = 18;
+      for (const z of sim.zombies) {
+        if (z.state === 'Dead' || z.health <= 0) continue;
+        const d = Math.hypot(z.x - tx, z.z - tz);
+        if (d < bestD) {
+          bestD = d;
+          nearestZ = z;
+        }
+      }
+      const aimAng = nearestZ
+        ? Math.atan2(nearestZ.x - tx, nearestZ.z - tz)
+        : Math.sin(now * 0.0018 + ti * 2.1) * 1.35 + 0.6;
+      const headPt = worldToIsoPixel(tx, frontWallHeight + 0.68, tz, camX, camZ, bufferW, bufferH, zoom);
+      const muzzlePt = worldToIsoPixel(
+        tx + Math.sin(aimAng) * 1.05,
+        frontWallHeight + 0.68,
+        tz + Math.cos(aimAng) * 1.05,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom
+      );
+      ctx.save();
+      // Rotating heavy gun barrel
+      ctx.strokeStyle = '#090c0a';
+      ctx.lineWidth = Math.max(2.6, 3.4 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(headPt.px, headPt.py);
+      ctx.lineTo(muzzlePt.px, muzzlePt.py);
+      ctx.stroke();
+      ctx.strokeStyle = bLevel >= 4 ? '#fde047' : '#cbd5e1';
+      ctx.lineWidth = Math.max(1.4, 2.0 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(headPt.px, headPt.py);
+      ctx.lineTo(muzzlePt.px, muzzlePt.py);
+      ctx.stroke();
+      // Targeting LED & Laser Sight when locked on a zombie!
+      if (nearestZ) {
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+        ctx.lineWidth = 1;
+        const targetPt = worldToIsoPixel(nearestZ.x, 0.7, nearestZ.z, camX, camZ, bufferW, bufferH, zoom);
+        ctx.beginPath();
+        ctx.moveTo(muzzlePt.px, muzzlePt.py);
+        ctx.lineTo(targetPt.px, targetPt.py);
+        ctx.stroke();
+      }
+      fillPixelRect(
+        ctx,
+        headPt.px - 2,
+        headPt.py - 2,
+        4,
+        4,
+        nearestZ ? '#ef4444' : genPowered ? '#4ade80' : '#f59e0b',
+        '#090c0a'
+      );
+      ctx.restore();
     }
   }
 
-  // 4C. CoC-Style Visual Wall Damage Cracks & Rubble when Destruction Percent > 0
+  // 4C. Front Entry Steps, Flickering Exterior Wall Lamp, Balcony / Farmhouse / Military Exterior Trim & 4-Stage Visual Damage!
+  // Entry stone/wood threshold step right outside doorway
+  drawIsoBox(
+    ctx,
+    b.doorX - 0.7,
+    b.doorZ + 0.25,
+    b.doorX + 0.7,
+    b.doorZ + 0.78,
+    0,
+    0.16,
+    camX,
+    camZ,
+    bufferW,
+    bufferH,
+    zoom,
+    '#94a3b8',
+    '#64748b',
+    '#475569'
+  );
+
+  // Exterior Flickering Wall Lamp beside doorway (casts warm glow in dusk/night)
+  const lampPt = worldToIsoPixel(b.doorX + 0.85, frontWallHeight + 0.12, b.doorZ + 0.1, camX, camZ, bufferW, bufferH, zoom);
+  const isNightOrDusk = sim.timeOfDay < 6.5 || sim.timeOfDay >= 17.5;
+  const lampFlicker = ((Math.sin(now * 0.017 + b.x * 3.1) + Math.sin(now * 0.043 + b.z)) > -1.35) || b.isMainBase;
+  if (lampFlicker && (isNightOrDusk || b.isMainBase)) {
+    fillPixelRect(ctx, lampPt.px - 1, lampPt.py - 1, 3, 3, '#fef08a', '#090c0a');
+    if (isNightOrDusk) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const lg = ctx.createRadialGradient(lampPt.px, lampPt.py, 1, lampPt.px, lampPt.py, 15 * zoom);
+      lg.addColorStop(0, 'rgba(253, 224, 71, 0.26)');
+      lg.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lampPt.px, lampPt.py, 15 * zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else {
+    fillPixelRect(ctx, lampPt.px - 1, lampPt.py - 1, 2, 2, '#52525b', '#090c0a');
+  }
+
+  // Balcony Guardrail on City/Hospital buildings, Hay Bales on Farmhouse, Sandbags on Military
+  if (b.hasBalcony && !isWallBreached) {
+    drawIsoBox(ctx, minX + 0.5, maxZ, minX + 2.6, maxZ + 0.45, 0.2, 0.58, camX, camZ, bufferW, bufferH, zoom, '#cbd5e1', '#64748b', '#334155');
+  } else if (b.buildingStyle === 'farmhouse') {
+    drawIsoBox(ctx, maxX + 0.15, maxZ - 1.2, maxX + 0.95, maxZ - 0.3, 0, 0.65, camX, camZ, bufferW, bufferH, zoom, '#eab308', '#ca8a04', '#854d0e');
+  } else if (b.buildingStyle === 'military') {
+    drawIsoBox(ctx, minX + 0.3, maxZ + 0.1, minX + 2.4, maxZ + 0.52, 0, 0.44, camX, camZ, bufferW, bufferH, zoom, '#a3a380', '#7c7c5c', '#54543d');
+  }
+
+  // 4-Stage Progressive Destruction Visuals (0: Normal <25%, 1: Cracked 25-54%, 2: Heavily Damaged + Burn Marks 55-84%, 3: Destroyed/Breached 85%+)
   const destruction = b.destructionPercent ?? 0;
+  const damageStage = isWallBreached || destruction >= 85 ? 3 : destruction >= 55 ? 2 : destruction >= 25 ? 1 : 0;
+
+  // Stage 1+: Visible Wall Cracks & Broken Glass Shards
+  if (damageStage >= 1) {
+    const crackCount = damageStage === 1 ? 2 : damageStage === 2 ? 4 : 6;
+    ctx.save();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = Math.max(1, zoom * 0.9);
+    for (let ci = 0; ci < crackCount; ci++) {
+      const cx = minX + 1.1 + ((ci * 1.9) % Math.max(1.8, b.width - 2.2));
+      const p1 = worldToIsoPixel(cx, frontWallHeight * 0.85, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+      const p2 = worldToIsoPixel(cx + 0.25, frontWallHeight * 0.45, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+      const p3 = worldToIsoPixel(cx - 0.12, 0.08, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+      ctx.beginPath();
+      ctx.moveTo(p1.px, p1.py);
+      ctx.lineTo(p2.px, p2.py);
+      ctx.lineTo(p3.px, p3.py);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Stage 2+ or Burn Marks: Scorched Char Patches on Exterior Facade
+  if (damageStage >= 2 || b.burnMarks) {
+    const scorchPt = worldToIsoPixel(minX + b.width * 0.32, frontWallHeight * 0.45, maxZ + 0.03, camX, camZ, bufferW, bufferH, zoom);
+    ctx.save();
+    ctx.globalAlpha = damageStage >= 2 ? 0.58 : 0.34;
+    fillPixelRect(ctx, scorchPt.px - 4 * zoom, scorchPt.py - 3 * zoom, 8 * zoom, 5 * zoom, '#1c1917');
+    ctx.restore();
+  }
+
+  // Rubble & Debris scaling with destructionPercent + Stage 3 Rising Smoke
   if (destruction > 0) {
-    const numRubble = Math.min(6, Math.ceil(destruction / 18));
+    const numRubble = Math.min(7, Math.ceil(destruction / 15));
     for (let ri = 0; ri < numRubble; ri++) {
       const rx = minX + 1.0 + ((ri * 2.3) % Math.max(2, b.width - 2));
-      const rz = maxZ - 0.2;
+      const rz = maxZ - 0.15;
       drawIsoBox(
         ctx,
-        rx - 0.3,
-        rz - 0.3,
-        rx + 0.3,
-        rz + 0.3,
+        rx - 0.32,
+        rz - 0.28,
+        rx + 0.32,
+        rz + 0.28,
         0,
-        0.35,
+        damageStage >= 3 ? 0.48 : 0.32,
         camX,
         camZ,
         bufferW,
         bufferH,
         zoom,
-        '#7f1d1d',
+        damageStage >= 3 ? '#7f1d1d' : '#78716c',
         '#44403c',
         '#1c1917'
       );
+    }
+    if (damageStage >= 3) {
+      const smPhase = (now * 0.0007 + b.x) % 1;
+      const smPt = worldToIsoPixel(b.x, 0.7 + smPhase * 2.2, maxZ - 0.2, camX, camZ, bufferW, bufferH, zoom);
+      ctx.save();
+      ctx.globalAlpha = (1 - smPhase) * 0.55;
+      fillPixelRect(ctx, smPt.px - 4 * zoom, smPt.py - 3 * zoom, 8 * zoom, 5 * zoom, '#334155');
+      ctx.restore();
     }
   }
 
@@ -1072,6 +1758,21 @@ function drawPixelVehicle2D(
   const isAmbulans = nameLower.includes('ambulans') || v.type === 'van';
   const isPolisi = nameLower.includes('polisi') || nameLower.includes('patroli');
 
+  if (v.type === 'bicycle') {
+    const centerGround = worldToIsoPixel(v.x, 0, v.z, camX, camZ, bufferW, bufferH, zoom);
+    const s = Math.max(1, Math.round(zoom));
+    const outline = isNearby ? '#86efac' : '#090c0a';
+    drawIsoDiamond(ctx, centerGround.px, centerGround.py, 6 * s, 3 * s, 'rgba(0,0,0,0.35)');
+    // Front & rear bicycle wheels
+    fillPixelRect(ctx, centerGround.px - 6 * s, centerGround.py - 3 * s, 3 * s, 3 * s, '#18181b', outline);
+    fillPixelRect(ctx, centerGround.px + 3 * s, centerGround.py - 3 * s, 3 * s, 3 * s, '#18181b', outline);
+    // Green steel frame & handlebars + basket
+    fillPixelRect(ctx, centerGround.px - 4 * s, centerGround.py - 6 * s, 8 * s, 2 * s, '#16a34a', outline);
+    fillPixelRect(ctx, centerGround.px + 2 * s, centerGround.py - 9 * s, 2 * s, 4 * s, '#d6d3d1', outline);
+    fillPixelRect(ctx, centerGround.px - 3 * s, centerGround.py - 8 * s, 3 * s, 2 * s, '#78350f', outline);
+    return;
+  }
+
   if (isBajaj) {
     vxHalf = 0.85;
     vzHalf = 0.65;
@@ -1086,6 +1787,13 @@ function drawPixelVehicle2D(
     topColor = '#dc2626';
     leftColor = '#b91c1c';
     rightColor = '#991b1b';
+  } else if (v.type === 'mobil') {
+    vxHalf = 1.25;
+    vzHalf = 0.78;
+    bodyH = 1.02;
+    topColor = '#3b82f6';
+    leftColor = '#2563eb';
+    rightColor = '#1d4ed8';
   } else if (v.type === 'pickup' || v.type === 'truk') {
     vxHalf = 1.35;
     vzHalf = 0.82;
@@ -1199,7 +1907,7 @@ function drawPixelTreeOrProp2D(
 ): void {
   const base = worldToIsoPixel(wx, 0, wz, camX, camZ, bufferW, bufferH, zoom);
   if (base.px < -60 || base.px > bufferW + 60 || base.py < -60 || base.py > bufferH + 60) return;
-  const s = Math.max(1, Math.round(zoom));
+  const s = Math.max(0.58, zoom);
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.fillRect(base.px - 5 * s, base.py - 2 * s, 10 * s, 3 * s);
@@ -1220,6 +1928,8 @@ function drawPixelTreeOrProp2D(
 
   const trunkH = kind === 'coconut' ? 16 * s : kind === 'banyan' ? 12 * s : 9 * s;
   const trunkW = kind === 'banyan' ? 3 * s : 2 * s;
+  // Living Wind-Sway Animation on Tree Canopy
+  const sway = Math.round(Math.sin(now * 0.0024 + wx * 0.55 + wz * 0.35) * 1.45 * s);
   fillPixelRect(
     ctx,
     base.px - Math.floor(trunkW / 2),
@@ -1232,17 +1942,17 @@ function drawPixelTreeOrProp2D(
 
   const topY = base.py - trunkH;
   if (kind === 'banana') {
-    fillPixelRect(ctx, base.px - 8 * s, topY - 3 * s, 16 * s, 4 * s, '#3f6212', '#090c0a');
-    fillPixelRect(ctx, base.px - 5 * s, topY - 6 * s, 10 * s, 4 * s, '#65a30d', '#090c0a');
+    fillPixelRect(ctx, base.px - 8 * s + sway, topY - 3 * s, 16 * s, 4 * s, '#3f6212', '#090c0a');
+    fillPixelRect(ctx, base.px - 5 * s + sway, topY - 6 * s, 10 * s, 4 * s, '#65a30d', '#090c0a');
   } else if (kind === 'coconut') {
-    fillPixelRect(ctx, base.px - 9 * s, topY - 3 * s, 18 * s, 3 * s, '#15803d', '#090c0a');
-    fillPixelRect(ctx, base.px - 3 * s, topY - 7 * s, 6 * s, 7 * s, '#16a34a', '#090c0a');
-    fillPixelRect(ctx, base.px - 2 * s, topY, 2 * s, 2 * s, '#78350f');
-    fillPixelRect(ctx, base.px + s, topY, 2 * s, 2 * s, '#78350f');
+    fillPixelRect(ctx, base.px - 9 * s + sway, topY - 3 * s, 18 * s, 3 * s, '#15803d', '#090c0a');
+    fillPixelRect(ctx, base.px - 3 * s + sway, topY - 7 * s, 6 * s, 7 * s, '#16a34a', '#090c0a');
+    fillPixelRect(ctx, base.px - 2 * s + Math.round(sway * 0.5), topY, 2 * s, 2 * s, '#78350f');
+    fillPixelRect(ctx, base.px + s + Math.round(sway * 0.5), topY, 2 * s, 2 * s, '#78350f');
   } else {
-    fillPixelRect(ctx, base.px - 10 * s, topY - 4 * s, 20 * s, 6 * s, '#1e3a1e', '#090c0a');
-    fillPixelRect(ctx, base.px - 7 * s, topY - 8 * s, 14 * s, 5 * s, '#274e27', '#090c0a');
-    fillPixelRect(ctx, base.px - 4 * s, topY - 11 * s, 8 * s, 4 * s, '#346632', '#090c0a');
+    fillPixelRect(ctx, base.px - 10 * s + sway, topY - 4 * s, 20 * s, 6 * s, '#1e3a1e', '#090c0a');
+    fillPixelRect(ctx, base.px - 7 * s + sway, topY - 8 * s, 14 * s, 5 * s, '#274e27', '#090c0a');
+    fillPixelRect(ctx, base.px - 4 * s + sway, topY - 11 * s, 8 * s, 4 * s, '#346632', '#090c0a');
   }
 }
 
@@ -1269,9 +1979,195 @@ const STATIC_PIXEL_PROPS: Array<{
   { x: 17, z: 17, kind: 'banyan' },
 ];
 
+function drawPixelResourceNode2D(
+  ctx: CanvasRenderingContext2D,
+  node: WorldResourceNode,
+  isNearby: boolean,
+  camX: number,
+  camZ: number,
+  bufferW: number,
+  bufferH: number,
+  zoom: number,
+  now: number
+): void {
+  const base = worldToIsoPixel(node.x, 0, node.z, camX, camZ, bufferW, bufferH, zoom);
+  if (base.px < -60 || base.px > bufferW + 60 || base.py < -60 || base.py > bufferH + 60) return;
+  const s = Math.max(0.58, zoom) * (node.sizeScale ?? 1.0);
+  const flash = Boolean(node.hitFlash && node.hitFlash > 0);
+  const outline = isNearby ? '#facc15' : '#090c0a';
+
+  if (isNearby && !node.depleted) {
+    drawIsoDiamond(
+      ctx,
+      base.px,
+      base.py,
+      Math.round(8 * s),
+      Math.round(4 * s),
+      'rgba(250, 204, 21, 0.18)',
+      '#facc15'
+    );
+  }
+
+  if (node.kind === 'wildlife_chicken') {
+    if (node.depleted) return;
+    const peck = Math.round(Math.sin(now * 0.008 + node.x * 2) * 1.4 * s);
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillRect(base.px - 3 * s, base.py - 1 * s, 6 * s, 2 * s);
+    // Plump tropical chicken body + tail + red comb + orange beak
+    fillPixelRect(ctx, base.px - 3 * s + peck, base.py - 4 * s, 5 * s, 3 * s, flash ? '#ffffff' : '#f5f5f4', outline);
+    fillPixelRect(ctx, base.px - 4 * s + peck, base.py - 5 * s, 2 * s, 2 * s, '#a16207', outline);
+    fillPixelRect(ctx, base.px + 1 * s + peck, base.py - 6 * s, 2.5 * s, 2.5 * s, flash ? '#ffffff' : '#e7e5e4', outline);
+    fillPixelRect(ctx, base.px + 1.5 * s + peck, base.py - 7 * s, 1.5 * s, 1.2 * s, '#dc2626');
+    fillPixelRect(ctx, base.px + 3 * s + peck, base.py - 5 * s, 1.5 * s, 1 * s, '#f59e0b');
+    fillPixelRect(ctx, base.px - 1 * s + peck, base.py - 1 * s, 1 * s, 1.5 * s, '#eab308');
+    fillPixelRect(ctx, base.px + 1 * s + peck, base.py - 1 * s, 1 * s, 1.5 * s, '#eab308');
+  } else if (node.kind === 'wildlife_rabbit') {
+    if (node.depleted) return;
+    const hopY = Math.round(Math.abs(Math.sin(now * 0.006 + node.z)) * 2.2 * s);
+    const hopX = Math.round(Math.cos(now * 0.003 + node.x) * 1.5 * s);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(base.px - 3 * s + hopX, base.py - 1 * s, 6 * s, 2 * s);
+    fillPixelRect(ctx, base.px - 3 * s + hopX, base.py - 4 * s - hopY, 5 * s, 3 * s, flash ? '#ffffff' : '#d6d3d1', outline);
+    fillPixelRect(ctx, base.px + 1 * s + hopX, base.py - 5.5 * s - hopY, 2.5 * s, 2.5 * s, flash ? '#ffffff' : '#e7e5e4', outline);
+    fillPixelRect(ctx, base.px + 1 * s + hopX, base.py - 8 * s - hopY, 1 * s, 2.5 * s, '#a8a29e', outline);
+    fillPixelRect(ctx, base.px + 2.2 * s + hopX, base.py - 7.8 * s - hopY, 1 * s, 2.3 * s, '#a8a29e', outline);
+    fillPixelRect(ctx, base.px - 4 * s + hopX, base.py - 3 * s - hopY, 1.5 * s, 1.5 * s, '#ffffff');
+  } else if (node.kind === 'wildlife_deer') {
+    if (node.depleted) return;
+    const step = Math.round(Math.sin(now * 0.004 + node.x) * 1.6 * s);
+    ctx.fillStyle = 'rgba(0,0,0,0.36)';
+    ctx.fillRect(base.px - 5 * s, base.py - 1 * s, 10 * s, 2.5 * s);
+    // Slender legs + graceful deer body + neck + antlers
+    fillPixelRect(ctx, base.px - 4 * s + step, base.py - 3.5 * s, 1.2 * s, 3.5 * s, '#5c3a21');
+    fillPixelRect(ctx, base.px + 2.5 * s - step, base.py - 3.5 * s, 1.2 * s, 3.5 * s, '#5c3a21');
+    fillPixelRect(ctx, base.px - 5 * s, base.py - 7.5 * s, 9 * s, 4.2 * s, flash ? '#ffffff' : '#9a5b32', outline);
+    fillPixelRect(ctx, base.px - 6 * s, base.py - 7 * s, 1.6 * s, 1.8 * s, '#f8fafc'); // White tail
+    fillPixelRect(ctx, base.px + 2.5 * s, base.py - 11 * s, 2.5 * s, 4.5 * s, flash ? '#ffffff' : '#b4693a', outline);
+    fillPixelRect(ctx, base.px + 3 * s, base.py - 12.5 * s, 3.5 * s, 2.2 * s, flash ? '#ffffff' : '#b4693a', outline);
+    // Antlers
+    fillPixelRect(ctx, base.px + 2 * s, base.py - 15 * s, 1 * s, 3 * s, '#e7e5e4');
+    fillPixelRect(ctx, base.px + 4 * s, base.py - 15.5 * s, 1 * s, 3.5 * s, '#e7e5e4');
+    fillPixelRect(ctx, base.px + 1 * s, base.py - 14.5 * s, 4 * s, 1 * s, '#d6d3d1');
+  } else if (node.kind === 'river_fish_spot') {
+    if (node.depleted) return;
+    const ripple = (now * 0.0018 + node.z * 0.3) % 1;
+    const fishArc = Math.sin(ripple * Math.PI);
+    ctx.save();
+    ctx.strokeStyle = `rgba(186, 230, 253, ${(1 - ripple) * 0.85})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(base.px, base.py, Math.max(3, (4 + ripple * 8) * s), Math.max(1.5, (2 + ripple * 4) * s), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    // Jumping shimmering river fish silhouette
+    const fy = base.py - Math.round(fishArc * 5.5 * s);
+    fillPixelRect(ctx, base.px - 2.5 * s, fy - 1.5 * s, 5 * s, 2.2 * s, '#38bdf8', '#0c4a6e');
+    fillPixelRect(ctx, base.px - 4 * s, fy - 1 * s, 1.8 * s, 1.6 * s, '#7dd3fc');
+  } else if (node.kind === 'wildlife_boar') {
+    if (node.depleted) return;
+    const hop = Math.round(Math.sin(now * 0.004 + node.x) * 1.5 * s);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(base.px - 4 * s, base.py - 1 * s, 8 * s, 2 * s);
+    fillPixelRect(ctx, base.px - 4 * s + hop, base.py - 5 * s, 7 * s, 4 * s, flash ? '#ffffff' : '#6b4423', outline);
+    fillPixelRect(ctx, base.px + 2 * s + hop, base.py - 4 * s, 3 * s, 3 * s, flash ? '#ffffff' : '#543318', outline);
+    fillPixelRect(ctx, base.px + 4 * s + hop, base.py - 3 * s, 2 * s, 1.5 * s, '#d6a485');
+    fillPixelRect(ctx, base.px - 3 * s + hop, base.py - 1 * s, 1.5 * s, 2 * s, '#291a0e');
+    fillPixelRect(ctx, base.px + 1 * s + hop, base.py - 1 * s, 1.5 * s, 2 * s, '#291a0e');
+  } else if (node.kind === 'rock_stone' || node.kind === 'rock_iron') {
+    const isIron = node.kind === 'rock_iron';
+    if (node.depleted) {
+      fillPixelRect(ctx, base.px - 3 * s, base.py - 2 * s, 6 * s, 2 * s, '#44403c', '#090c0a');
+      return;
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(base.px - 5 * s, base.py - 1 * s, 10 * s, 3 * s);
+    fillPixelRect(
+      ctx,
+      base.px - 5 * s,
+      base.py - 5 * s,
+      10 * s,
+      5 * s,
+      flash ? '#ffffff' : isIron ? '#475569' : '#78716c',
+      outline
+    );
+    fillPixelRect(
+      ctx,
+      base.px - 3 * s,
+      base.py - 8 * s,
+      7 * s,
+      4 * s,
+      flash ? '#e2e8f0' : isIron ? '#64748b' : '#a8a29e',
+      outline
+    );
+    if (isIron) {
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(Math.round(base.px - 2 * s), Math.round(base.py - 6 * s), Math.max(1, Math.round(2 * s)), Math.max(1, Math.round(s)));
+      ctx.fillRect(Math.round(base.px + 1 * s), Math.round(base.py - 4 * s), Math.max(1, Math.round(2 * s)), Math.max(1, Math.round(s)));
+    }
+  } else if (node.kind === 'bush_berry' || node.kind === 'bush_herb') {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(base.px - 4 * s, base.py - 1 * s, 8 * s, 2 * s);
+    fillPixelRect(
+      ctx,
+      base.px - 5 * s,
+      base.py - 5 * s,
+      10 * s,
+      5 * s,
+      flash ? '#ffffff' : node.depleted ? '#3f4a2e' : '#254d23',
+      outline
+    );
+    if (!node.depleted) {
+      const dotColor = node.kind === 'bush_herb' ? '#34d399' : '#ef4444';
+      ctx.fillStyle = dotColor;
+      ctx.fillRect(Math.round(base.px - 3 * s), Math.round(base.py - 4 * s), Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.5 * s)));
+      ctx.fillRect(Math.round(base.px + 1 * s), Math.round(base.py - 3 * s), Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.5 * s)));
+      ctx.fillRect(Math.round(base.px - 1 * s), Math.round(base.py - 2 * s), Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.5 * s)));
+    }
+  } else {
+    // Choppable Tree (tree_wood, tree_bamboo, tree_coconut) with Wind Sway & Chop Shake!
+    if (node.depleted) {
+      fillPixelRect(ctx, base.px - 2 * s, base.py - 3 * s, 4 * s, 3 * s, '#6b4423', '#090c0a');
+      fillPixelRect(ctx, base.px - 2 * s, base.py - 3 * s, 4 * s, s, '#b08968');
+      return;
+    }
+    const shake = flash ? Math.round(Math.sin(now * 0.09) * 2.5 * s) : 0;
+    const windSway = Math.round(Math.sin(now * 0.0026 + node.x * 0.4 + node.z * 0.3) * 1.4 * s) + shake;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(base.px - 5 * s, base.py - 2 * s, 10 * s, 3 * s);
+    if (node.kind === 'tree_bamboo') {
+      fillPixelRect(ctx, base.px - 2.5 * s + shake, base.py - 14 * s, 1.5 * s, 14 * s, flash ? '#ffffff' : '#65a30d', outline);
+      fillPixelRect(ctx, base.px + 0.5 * s + shake, base.py - 16 * s, 1.5 * s, 16 * s, flash ? '#ffffff' : '#4d7c0f', outline);
+      fillPixelRect(ctx, base.px - 6 * s + windSway, base.py - 17 * s, 12 * s, 4 * s, '#3f6212', outline);
+    } else if (node.kind === 'tree_coconut') {
+      fillPixelRect(ctx, base.px - s + shake, base.py - 15 * s, 2 * s, 15 * s, flash ? '#ffffff' : '#5c3a21', outline);
+      fillPixelRect(ctx, base.px - 8 * s + windSway, base.py - 18 * s, 16 * s, 3 * s, '#15803d', outline);
+      fillPixelRect(ctx, base.px - 3 * s + windSway, base.py - 21 * s, 6 * s, 5 * s, '#16a34a', outline);
+    } else {
+      fillPixelRect(ctx, base.px - 1.5 * s + shake, base.py - 11 * s, 3 * s, 11 * s, flash ? '#ffffff' : '#5c3a21', outline);
+      fillPixelRect(ctx, base.px - 8 * s + windSway, base.py - 15 * s, 16 * s, 5 * s, flash ? '#bbf7d0' : '#1e3a1e', outline);
+      fillPixelRect(ctx, base.px - 6 * s + windSway, base.py - 19 * s, 12 * s, 5 * s, '#274e27', outline);
+      fillPixelRect(ctx, base.px - 3 * s + windSway, base.py - 22 * s, 6 * s, 3 * s, '#346632', outline);
+    }
+  }
+
+  // Show mini harvest HP bar when damaged
+  if (!node.depleted && node.health < node.maxHealth) {
+    const barW = 12;
+    fillPixelRect(ctx, base.px - 6, base.py - Math.round(14 * s), barW, 2, '#090c0a', '#090c0a');
+    fillPixelRect(
+      ctx,
+      base.px - 6,
+      base.py - Math.round(14 * s),
+      Math.max(1, Math.round((node.health / Math.max(1, node.maxHealth)) * barW)),
+      2,
+      '#4ade80'
+    );
+  }
+}
+
 /**
  * Main 2D Isometric Pixel Art Frame Renderer.
- * Renders the complete Project Zombied: Indonesia Survival world in pure 2D Isometric Pixel Art.
+ * Renders the complete AFTERFALL survival world in pure 2D Isometric Pixel Art.
  */
 export function renderPixel2DWorld(
   ctx: CanvasRenderingContext2D,
@@ -1285,83 +2181,149 @@ export function renderPixel2DWorld(
   pointerWorldX: number,
   pointerWorldZ: number,
   particles: PixelParticle2D[],
-  floatingTexts: FloatingCombatText2D[]
+  floatingTexts: FloatingCombatText2D[],
+  swingEffects: AttackSwingEffect[] = [],
+  projectiles: Projectile2D[] = [],
+  explosions: ThrownExplosionEffect[] = []
 ): void {
   ctx.imageSmoothingEnabled = false;
-  const zoom = clamp(sim.cameraZoom || 1.0, 0.55, 2.2);
+  const zoom = clamp(sim.cameraZoom || 1.18, 0.58, 2.85);
 
   // 1. Clear background with Project Zomboid base survival turf tone
   ctx.fillStyle = '#2f4222';
   ctx.fillRect(0, 0, bufferW, bufferH);
 
-  // 2. Render Visible 2D Isometric Ground Tiles (Grass Dither, Sidewalk, Asphalt Road, Crosswalk)
-  const tileRadius = Math.ceil(22 / zoom);
-  const centerTX = Math.round(camX);
-  const centerTZ = Math.round(camZ);
-  const halfTileW = Math.ceil((ISO_TILE_W * zoom) / 2);
-  const halfTileH = Math.ceil((ISO_TILE_H * zoom) / 2);
+  // 2. Render Visible 2D Isometric Ground Tiles (Frustum-Culled + Cached Tile Info + Color-Batched Paths!)
+  const halfWExact = (ISO_TILE_W * zoom) * 0.5;
+  const halfHExact = (ISO_TILE_H * zoom) * 0.5;
+  const halfTileW = Math.ceil(halfWExact);
+  const halfTileH = Math.ceil(halfHExact);
+  const c00 = isoPixelToWorld(0, 0, camX, camZ, bufferW, bufferH, zoom);
+  const c10 = isoPixelToWorld(bufferW, 0, camX, camZ, bufferW, bufferH, zoom);
+  const c01 = isoPixelToWorld(0, bufferH, camX, camZ, bufferW, bufferH, zoom);
+  const c11 = isoPixelToWorld(bufferW, bufferH, camX, camZ, bufferW, bufferH, zoom);
+  const minTX = Math.floor(Math.min(c00.wx, c10.wx, c01.wx, c11.wx)) - 2;
+  const maxTX = Math.ceil(Math.max(c00.wx, c10.wx, c01.wx, c11.wx)) + 2;
+  const minTZ = Math.floor(Math.min(c00.wz, c10.wz, c01.wz, c11.wz)) - 2;
+  const maxTZ = Math.ceil(Math.max(c00.wz, c10.wz, c01.wz, c11.wz)) + 2;
+  const tileRadius = Math.max(Math.abs(maxTX - minTX), Math.abs(maxTZ - minTZ)) * 0.5;
 
-  for (let tx = centerTX - tileRadius; tx <= centerTX + tileRadius; tx++) {
-    for (let tz = centerTZ - tileRadius; tz <= centerTZ + tileRadius; tz++) {
-      const pt = worldToIsoPixel(tx, 0, tz, camX, camZ, bufferW, bufferH, zoom);
-      if (
-        pt.px < -halfTileW * 2 ||
-        pt.px > bufferW + halfTileW * 2 ||
-        pt.py < -halfTileH * 2 ||
-        pt.py > bufferH + halfTileH * 2
-      ) {
+  for (const arr of diamondFillBuckets.values()) arr.length = 0;
+  for (const arr of diamondStrokeBuckets.values()) arr.length = 0;
+  for (const arr of groundRectBuckets.values()) arr.length = 0;
+
+  const halfBufW = bufferW * 0.5;
+  const halfBufH = bufferH * 0.5;
+  const waterTime = now * 0.004;
+  const sparkleTime = Math.floor(now * 0.005);
+  const swayTime = now * 0.0028;
+  const padX = halfTileW * 2;
+  const padY = halfTileH * 2;
+
+  for (let tx = minTX; tx <= maxTX; tx++) {
+    const dx = tx - camX;
+    for (let tz = minTZ; tz <= maxTZ; tz++) {
+      const dz = tz - camZ;
+      const px = Math.round(halfBufW + (dx - dz) * halfWExact);
+      const py = Math.round(halfBufH + (dx + dz) * halfHExact);
+      if (px < -padX || px > bufferW + padX || py < -padY || py > bufferH + padY) {
         continue;
       }
 
-      const h = tileHash(tx, tz);
-      const isRoadX = Math.abs(tx) <= 3;
-      const isRoadZ = Math.abs(tz) <= 3;
-      const isSidewalkX = Math.abs(tx) === 4;
-      const isSidewalkZ = Math.abs(tz) === 4;
-
-      if (isRoadX || isRoadZ) {
-        const roadTone = (h & 1) === 0 ? '#2b2f33' : '#262a2e';
-        drawIsoDiamond(ctx, pt.px, pt.py, halfTileW + 1, halfTileH + 1, roadTone);
-
-        if ((Math.abs(tx) === 4 && Math.abs(tz) <= 2) || (Math.abs(tz) === 4 && Math.abs(tx) <= 2)) {
-          drawIsoDiamond(
-            ctx,
-            pt.px,
-            pt.py,
-            Math.floor(halfTileW * 0.65),
-            Math.floor(halfTileH * 0.65),
-            '#d6d3d1'
-          );
-        } else if (tx === 0 && !isRoadZ && Math.abs(tz) % 2 === 0) {
-          ctx.fillStyle = '#eab308';
-          ctx.fillRect(pt.px - 1, pt.py - 1, 2, 2);
-        } else if (tz === 0 && !isRoadX && Math.abs(tx) % 2 === 0) {
-          ctx.fillStyle = '#eab308';
-          ctx.fillRect(pt.px - 1, pt.py - 1, 2, 2);
+      const info = getCachedGroundTileInfo(tx, tz);
+      if (info.kind === 'bridge') {
+        pushBucket2(diamondFillBuckets, info.fill, px, py);
+        if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, py);
+        if (info.bridgeAccent) pushRect4(groundRectBuckets, '#9a6b43', px - 2, py - 1, 4, 1);
+      } else if (info.kind === 'water') {
+        const waveTick = Math.floor(waterTime + tx * 0.6 + tz * 0.4) & 3;
+        const waterTone = waveTick === 0 ? '#155e75' : waveTick === 2 ? '#164e63' : '#0e495e';
+        pushBucket2(diamondFillBuckets, waterTone, px, py);
+        if (((info.hash + sparkleTime) & 7) === 0) {
+          pushRect4(groundRectBuckets, '#67e8f9', px - 2, py, 3, 1);
         }
-      } else if (isSidewalkX || isSidewalkZ) {
-        const curbColor = (tx + tz) % 2 === 0 ? '#646a73' : '#525861';
-        drawIsoDiamond(ctx, pt.px, pt.py, halfTileW + 1, halfTileH + 1, curbColor, '#383d45');
+      } else if (info.kind === 'road') {
+        pushBucket2(diamondFillBuckets, info.fill, px, py);
+        if (info.roadCrosswalk) {
+          pushRect4(groundRectBuckets, '#d6d3d1', px - Math.floor(halfTileW * 0.45), py - Math.floor(halfTileH * 0.45), Math.max(2, Math.floor(halfTileW * 0.9)), Math.max(2, Math.floor(halfTileH * 0.9)));
+        } else if (info.roadDash) {
+          pushRect4(groundRectBuckets, '#eab308', px - 1, py - 1, 2, 2);
+        }
+      } else if (info.kind === 'sidewalk') {
+        pushBucket2(diamondFillBuckets, info.fill, px, py);
+        if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, py);
+      } else if (info.kind === 'dirt') {
+        pushBucket2(diamondFillBuckets, info.fill, px, py);
+        if ((info.hash & 7) === 0) pushRect4(groundRectBuckets, '#786048', px - 1, py, 2, 1);
+      } else if (info.kind === 'farm') {
+        pushBucket2(diamondFillBuckets, info.fill, px, py);
+        if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, py);
+        const cropSway = Math.round(Math.sin(swayTime + tx * 0.5 + tz * 0.3) * 1.1);
+        pushRect4(groundRectBuckets, info.farmCrop === 'corn' ? '#eab308' : '#86efac', px - 1 + cropSway, py - 2, 2, 2);
+      } else if (info.kind === 'hill') {
+        const hy = py - (info.hillLv || 1);
+        pushBucket2(diamondFillBuckets, info.fill, px, hy);
+        if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, hy);
       } else {
-        // Fast 2D Pixel Art Grass Turf Dithering & Tuft Detailing (zero polygon path overhead)
-        const variant = h & 3;
-        if (variant === 1) {
-          ctx.fillStyle = '#354a27';
-          ctx.fillRect(pt.px - 4, pt.py - 2, 8, 4);
-        } else if (variant === 2) {
-          ctx.fillStyle = '#27381b';
-          ctx.fillRect(pt.px - 4, pt.py - 2, 8, 4);
+        if (info.fill) {
+          pushRect4(groundRectBuckets, info.fill, px - halfTileW, py - halfTileH, halfTileW * 2, halfTileH * 2);
         }
-        if ((h & 7) === 0) {
-          ctx.fillStyle = '#4d6b37';
-          ctx.fillRect(pt.px - 1, pt.py - 1, 1, 2);
-          ctx.fillRect(pt.px + 1, pt.py - 2, 1, 2);
-        } else if ((h & 15) === 1) {
-          ctx.fillStyle = '#4a3b2c';
-          ctx.fillRect(pt.px - 1, pt.py, 2, 1);
+        if (info.turfPatchColor) {
+          pushRect4(groundRectBuckets, info.turfPatchColor, px - 4, py - 2, 8, 4);
+        }
+        if (info.grassBladeColor) {
+          const bladeSway = Math.round(Math.sin(swayTime + tx * 0.6 + tz * 0.4) * 1.0);
+          pushRect4(groundRectBuckets, info.grassBladeColor, px - 1 + bladeSway, py - 1, 1, 2);
+          pushRect4(groundRectBuckets, info.grassBladeColor, px + 1 + bladeSway, py - 2, 1, 2);
+        } else if ((info.hash & 15) === 1) {
+          pushRect4(groundRectBuckets, '#4a3b2c', px - 1, py, 2, 1);
         }
       }
     }
+  }
+
+  // Flush batched isometric ground diamonds: ONE beginPath + ONE fill per color!
+  const dw = halfTileW + 1;
+  const dh = halfTileH + 1;
+  for (const [color, coords] of diamondFillBuckets) {
+    if (coords.length === 0) continue;
+    ctx.beginPath();
+    for (let i = 0; i < coords.length; i += 2) {
+      const cx = coords[i];
+      const cy = coords[i + 1];
+      ctx.moveTo(cx, cy - dh);
+      ctx.lineTo(cx + dw, cy);
+      ctx.lineTo(cx, cy + dh);
+      ctx.lineTo(cx - dw, cy);
+      ctx.closePath();
+    }
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.lineWidth = 1;
+  for (const [strokeCol, coords] of diamondStrokeBuckets) {
+    if (coords.length === 0) continue;
+    ctx.beginPath();
+    for (let i = 0; i < coords.length; i += 2) {
+      const cx = coords[i];
+      const cy = coords[i + 1];
+      ctx.moveTo(cx, cy - dh);
+      ctx.lineTo(cx + dw, cy);
+      ctx.lineTo(cx, cy + dh);
+      ctx.lineTo(cx - dw, cy);
+      ctx.closePath();
+    }
+    ctx.strokeStyle = strokeCol;
+    ctx.stroke();
+  }
+  for (const [color, rects] of groundRectBuckets) {
+    if (rects.length === 0) continue;
+    ctx.beginPath();
+    for (let i = 0; i < rects.length; i += 4) {
+      ctx.rect(rects[i], rects[i + 1], rects[i + 2], rects[i + 3]);
+    }
+    ctx.fillStyle = color;
+    ctx.fill();
   }
 
   // 3. Draw 2D Isometric Pixel Tile Selector around Player Feet & Mouse Target Tile
@@ -1379,18 +2341,20 @@ export function renderPixel2DWorld(
       'rgba(134, 239, 172, 0.7)'
     );
 
-    const aimTileX = Math.round(pointerWorldX);
-    const aimTileZ = Math.round(pointerWorldZ);
-    const aimTilePt = worldToIsoPixel(aimTileX, 0.02, aimTileZ, camX, camZ, bufferW, bufferH, zoom);
-    drawIsoDiamond(
-      ctx,
-      aimTilePt.px,
-      aimTilePt.py,
-      Math.floor(halfTileW * 0.72),
-      Math.floor(halfTileH * 0.72),
-      'rgba(250, 204, 21, 0.15)',
-      'rgba(250, 204, 21, 0.78)'
-    );
+    if (!sim.isTouchDevice) {
+      const aimTileX = Math.round(pointerWorldX);
+      const aimTileZ = Math.round(pointerWorldZ);
+      const aimTilePt = worldToIsoPixel(aimTileX, 0.02, aimTileZ, camX, camZ, bufferW, bufferH, zoom);
+      drawIsoDiamond(
+        ctx,
+        aimTilePt.px,
+        aimTilePt.py,
+        Math.floor(halfTileW * 0.72),
+        Math.floor(halfTileH * 0.72),
+        'rgba(250, 204, 21, 0.15)',
+        'rgba(250, 204, 21, 0.78)'
+      );
+    }
   }
 
   // 4. Draw Farming Plots
@@ -1434,7 +2398,26 @@ export function renderPixel2DWorld(
     }
   }
 
-  // 5. Depth-Sorted Painter's Algorithm Render Queue
+  // 4b. Pooled Ground Tire Tracks Decal Layer (curved tracks fading over time by surface)
+  if (sim.tireTracks && sim.tireTracks.length > 0) {
+    drawTireTracks2D(ctx, sim.tireTracks, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
+  }
+
+  // 5. Depth-Sorted Painter's Algorithm Render Queue (Tight Screen-Space Frustum Culling!)
+  const cullRadius = tileRadius + 6;
+  const isWithinView = (wx: number, wz: number, margin = 0) => {
+    if (Math.abs(wx - camX) > cullRadius + margin || Math.abs(wz - camZ) > cullRadius + margin) {
+      return false;
+    }
+    const dx = wx - camX;
+    const dz = wz - camZ;
+    const spx = halfBufW + (dx - dz) * halfWExact;
+    const spy = halfBufH + (dx + dz) * halfHExact;
+    const padPxX = (margin + 2.5) * halfWExact + 28;
+    const padPxY = (margin + 2.5) * halfHExact + 42 * zoom;
+    return spx >= -padPxX && spx <= bufferW + padPxX && spy >= -padPxY && spy <= bufferH + padPxY;
+  };
+
   interface RenderSortable {
     depth: number;
     draw: () => void;
@@ -1444,19 +2427,21 @@ export function renderPixel2DWorld(
   for (const b of sim.buildings) {
     const halfW = b.width / 2;
     const halfD = b.depth / 2;
+    if (!isWithinView(b.x, b.z, Math.max(halfW, halfD))) continue;
     // Back layer (Floor, North/West back walls, interior partitions & furniture) draws behind characters inside the building
     renderQueue.push({
       depth: (b.x - halfW) + (b.z - halfD) - 0.5,
-      draw: () => drawPixelBuildingBackAndInterior2D(ctx, b, sim, camX, camZ, bufferW, bufferH, zoom),
+      draw: () => drawPixelBuildingBackAndInterior2D(ctx, b, sim, camX, camZ, bufferW, bufferH, zoom, now),
     });
     // Front layer (South/East exterior walls, front door, and roof) draws in front of interior floors/characters (and cuts away when player enters)
     renderQueue.push({
       depth: (b.x + halfW) + (b.z + halfD) - 0.2,
-      draw: () => drawPixelBuildingFrontAndRoof2D(ctx, b, sim, camX, camZ, bufferW, bufferH, zoom),
+      draw: () => drawPixelBuildingFrontAndRoof2D(ctx, b, sim, camX, camZ, bufferW, bufferH, zoom, now),
     });
   }
 
   for (const c of sim.containers) {
+    if (!isWithinView(c.x, c.z, 2)) continue;
     renderQueue.push({
       depth: c.x + c.z + 0.1,
       draw: () => {
@@ -1507,36 +2492,120 @@ export function renderPixel2DWorld(
   }
 
   for (const s of sim.structures) {
-    if (s.health <= 0) continue;
+    if (s.health <= 0 || !isWithinView(s.x, s.z, 2)) continue;
     renderQueue.push({
       depth: s.x + s.z,
       draw: () => {
+        const sc = Math.max(1, Math.round(zoom));
+        const hpRatio = clamp(s.health / Math.max(1, s.maxHealth), 0, 1);
+        const handledNew = drawExpandedStructure2D(
+          ctx,
+          s,
+          sim.craftingWorkbench?.tier || 1,
+          Boolean(sim.baseGenerator?.isRunning),
+          now,
+          worldToIsoPixel,
+          camX,
+          camZ,
+          bufferW,
+          bufferH,
+          zoom
+        );
+        if (handledNew) {
+          if (hpRatio < 0.99) {
+            const pt = worldToIsoPixel(s.x, 0, s.z, camX, camZ, bufferW, bufferH, zoom);
+            fillPixelRect(ctx, pt.px - 6 * sc, pt.py - 18 * sc, 12 * sc, 2, '#18181b', '#090c0a');
+            fillPixelRect(
+              ctx,
+              pt.px - 6 * sc,
+              pt.py - 18 * sc,
+              Math.max(1, Math.round(12 * sc * hpRatio)),
+              2,
+              hpRatio > 0.5 ? '#22c55e' : '#ef4444'
+            );
+          }
+          return;
+        }
         if (s.type === 'api_unggun') {
           const pt = worldToIsoPixel(s.x, 0, s.z, camX, camZ, bufferW, bufferH, zoom);
-          const sc = Math.max(1, Math.round(zoom));
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const glowR = (16 + Math.sin(now * 0.012 + s.x) * 3) * sc;
+          const grad = ctx.createRadialGradient(pt.px, pt.py - 2 * sc, 1, pt.px, pt.py - 2 * sc, glowR);
+          grad.addColorStop(0, 'rgba(251, 146, 60, 0.34)');
+          grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(pt.px, pt.py - 2 * sc, glowR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
           fillPixelRect(ctx, pt.px - 4 * sc, pt.py - 2 * sc, 8 * sc, 3 * sc, '#57534e', '#090c0a');
           fillPixelRect(ctx, pt.px - 3 * sc, pt.py - 3 * sc, 6 * sc, 2 * sc, '#451a03', '#090c0a');
-          const fH = (4 + Math.round(Math.sin(now * 0.018) * 1.5)) * sc;
-          fillPixelRect(ctx, pt.px - 2 * sc, pt.py - 2 * sc - fH, 4 * sc, fH, '#ea580c');
+          const fH = (4 + Math.round(Math.sin(now * 0.018) * 1.8)) * sc;
+          const swayF = Math.round(Math.cos(now * 0.022 + s.z) * sc * 0.6);
+          fillPixelRect(ctx, pt.px - 2 * sc + swayF, pt.py - 2 * sc - fH, 4 * sc, fH, '#ea580c');
           fillPixelRect(
             ctx,
-            pt.px - sc,
+            pt.px - sc + swayF,
             pt.py - 2 * sc - Math.floor(fH * 0.7),
             2 * sc,
             Math.floor(fH * 0.7),
             '#fef08a'
           );
+          const sparkY = ((now * 0.025 + s.x * 13) % 14) * sc;
+          const sparkX = Math.round(Math.sin(now * 0.01 + s.x) * 3 * sc);
+          fillPixelRect(ctx, pt.px + sparkX, pt.py - 5 * sc - sparkY, sc, sc, '#fde047');
+        } else if (s.type === 'water_storage') {
+          // Elevated Rainwater Collector Tank (Tandon Air Hujan)
+          drawIsoBox(ctx, s.x - 0.55, s.z - 0.55, s.x + 0.55, s.z + 0.55, 0, 0.45, camX, camZ, bufferW, bufferH, zoom, '#78350f', '#5c3a21', '#451a03');
+          drawIsoBox(ctx, s.x - 0.48, s.z - 0.48, s.x + 0.48, s.z + 0.48, 0.45, 1.48, camX, camZ, bufferW, bufferH, zoom, '#38bdf8', '#0284c7', '#0369a1');
+          const topPt = worldToIsoPixel(s.x, 1.56, s.z, camX, camZ, bufferW, bufferH, zoom);
+          const waterPct = clamp((s.waterStored ?? 65) / 100, 0, 1);
+          fillPixelRect(ctx, topPt.px - 5, topPt.py - 4, 10, 2, '#0f172a', '#090c0a');
+          fillPixelRect(ctx, topPt.px - 5, topPt.py - 4, Math.max(1, Math.round(10 * waterPct)), 2, '#38bdf8');
+        } else if (s.type === 'reinforced_gate' || s.type === 'reinforced_door' || s.type === 'pintu_kayu') {
+          const isOpen = Boolean(s.isOpen);
+          const isSteel = s.type !== 'pintu_kayu';
+          const topC = isOpen ? '#22c55e' : isSteel ? '#94a3b8' : '#b45309';
+          const leftC = isSteel ? '#475569' : '#78350f';
+          if (isOpen) {
+            // Swung-open side gateposts allowing player passage
+            drawIsoBox(ctx, s.x - 0.85, s.z - 0.25, s.x - 0.55, s.z + 0.25, 0, 1.35, camX, camZ, bufferW, bufferH, zoom, topC, leftC, '#1e293b');
+            drawIsoBox(ctx, s.x + 0.55, s.z - 0.25, s.x + 0.85, s.z + 0.25, 0, 1.35, camX, camZ, bufferW, bufferH, zoom, topC, leftC, '#1e293b');
+          } else {
+            drawIsoBox(ctx, s.x - 0.85, s.z - 0.22, s.x + 0.85, s.z + 0.22, 0, 1.38, camX, camZ, bufferW, bufferH, zoom, topC, leftC, '#1e293b');
+          }
+        } else if (s.type === 'watchtower') {
+          drawIsoBox(ctx, s.x - 0.72, s.z - 0.72, s.x + 0.72, s.z + 0.72, 0, 2.15, camX, camZ, bufferW, bufferH, zoom, '#a8a29e', '#78502f', '#5c3a21');
+          drawIsoBox(ctx, s.x - 0.82, s.z - 0.82, s.x + 0.82, s.z + 0.82, 2.15, 2.55, camX, camZ, bufferW, bufferH, zoom, '#d97706', '#92400e', '#451a03');
+        } else if (s.type === 'spike_trap') {
+          drawIsoBox(ctx, s.x - 0.7, s.z - 0.45, s.x + 0.7, s.z + 0.45, 0, 0.35, camX, camZ, bufferW, bufferH, zoom, '#92400e', '#78350f', '#451a03');
+          const pt = worldToIsoPixel(s.x, 0.42, s.z, camX, camZ, bufferW, bufferH, zoom);
+          for (const ox of [-4, 0, 4]) {
+            fillPixelRect(ctx, pt.px + ox * sc * 0.6, pt.py - 3 * sc, sc, 3 * sc, '#e2e8f0', '#090c0a');
+          }
+        } else if (s.type === 'defensive_lighting' || s.type === 'alarm') {
+          drawIsoBox(ctx, s.x - 0.25, s.z - 0.25, s.x + 0.25, s.z + 0.25, 0, 1.85, camX, camZ, bufferW, bufferH, zoom, '#94a3b8', '#475569', '#1e293b');
+          const topPt = worldToIsoPixel(s.x, 1.95, s.z, camX, camZ, bufferW, bufferH, zoom);
+          const blink = Math.floor(now / 320) % 2 === 0;
+          fillPixelRect(ctx, topPt.px - 2, topPt.py - 2, 4, 4, s.type === 'alarm' ? (blink ? '#ef4444' : '#7f1d1d') : '#fef08a', '#090c0a');
+        } else if (s.type === 'tempat_tidur') {
+          drawIsoBox(ctx, s.x - 0.72, s.z - 0.45, s.x + 0.72, s.z + 0.45, 0, 0.48, camX, camZ, bufferW, bufferH, zoom, '#22c55e', '#15803d', '#14532d');
+          drawIsoBox(ctx, s.x - 0.66, s.z - 0.38, s.x - 0.2, s.z + 0.38, 0.48, 0.62, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#e2e8f0', '#cbd5e1');
         } else {
-          const topC = s.type === 'dinding_bata' ? '#78716c' : '#854d0e';
-          const leftC = s.type === 'dinding_bata' ? '#57534e' : '#713f12';
+          const isIron = s.type === 'iron_wall';
+          const isStone = s.type === 'dinding_bata' || s.type === 'stone_wall';
+          const topC = isIron ? '#94a3b8' : isStone ? '#a8a29e' : '#b45309';
+          const leftC = isIron ? '#475569' : isStone ? '#78716c' : '#854d0e';
+          const rightC = isIron ? '#1e293b' : isStone ? '#57534e' : '#422006';
           drawIsoBox(
             ctx,
             s.x - 0.75,
-            s.z - 0.2,
+            s.z - 0.22,
             s.x + 0.75,
-            s.z + 0.2,
+            s.z + 0.22,
             0,
-            1.15,
+            hpRatio < 0.35 ? 0.72 : 1.15,
             camX,
             camZ,
             bufferW,
@@ -1544,31 +2613,196 @@ export function renderPixel2DWorld(
             zoom,
             topC,
             leftC,
-            '#422006'
+            rightC
+          );
+        }
+
+        // Progressive damage bar on damaged structures
+        if (hpRatio < 0.99) {
+          const hpPt = worldToIsoPixel(s.x, 1.45, s.z, camX, camZ, bufferW, bufferH, zoom);
+          fillPixelRect(ctx, hpPt.px - 7, hpPt.py, 14, 2, '#090c0a', '#090c0a');
+          fillPixelRect(ctx, hpPt.px - 7, hpPt.py, Math.max(1, Math.round(14 * hpRatio)), 2, hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444');
+        }
+      },
+    });
+  }
+
+  // Render Wooden Fishing Piers along Rivers & Lakes
+  for (const pier of WORLD_FISHING_PIERS) {
+    if (!isWithinView(pier.x, pier.z, 4)) continue;
+    renderQueue.push({
+      depth: pier.x + pier.z - 0.8,
+      draw: () => {
+        const dx = pier.waterDirX * 1.4;
+        const dz = pier.waterDirZ * 1.4;
+        drawIsoBox(
+          ctx,
+          Math.min(pier.x - 0.7, pier.x + dx - 0.7),
+          Math.min(pier.z - 0.95, pier.z + dz - 0.95),
+          Math.max(pier.x + 0.7, pier.x + dx + 0.7),
+          Math.max(pier.z + 0.95, pier.z + dz + 0.95),
+          0,
+          0.26,
+          camX,
+          camZ,
+          bufferW,
+          bufferH,
+          zoom,
+          '#9a6b43',
+          '#78502f',
+          '#451a03'
+        );
+        // Mooring bollard posts
+        drawIsoBox(ctx, pier.x + dx - 0.16, pier.z - 0.88, pier.x + dx + 0.16, pier.z - 0.56, 0, 0.78, camX, camZ, bufferW, bufferH, zoom, '#c27838', '#78350f', '#451a03');
+        drawIsoBox(ctx, pier.x + dx - 0.16, pier.z + 0.56, pier.x + dx + 0.16, pier.z + 0.88, 0, 0.78, camX, camZ, bufferW, bufferH, zoom, '#c27838', '#78350f', '#451a03');
+      },
+    });
+  }
+
+  // Render Seeded Procedural Chunk Environment Props (Wildflowers, Grass Tufts, Puddles, Hay Bales, Scarecrows, Barrels, Ruins)
+  for (const prop of sim.chunkProps || []) {
+    if (!isWithinView(prop.x, prop.z, 2)) continue;
+    renderQueue.push({
+      depth: prop.x + prop.z + (prop.solid ? 0 : -0.45),
+      draw: () => {
+        const base = worldToIsoPixel(prop.x, 0, prop.z, camX, camZ, bufferW, bufferH, zoom);
+        const s = Math.max(0.6, zoom) * prop.scale;
+        // Interactive vegetation rustling: bend grass/wildflowers away when player steps through them!
+        let rustlePush = 0;
+        if (prop.kind === 'grass_tuft' || prop.kind === 'wildflower') {
+          const pdx = prop.x - sim.playerX;
+          const pdz = prop.z - sim.playerZ;
+          const pDistSq = pdx * pdx + pdz * pdz;
+          if (pDistSq < 1.96) {
+            const pushDir = pdx - pdz >= 0 ? 1 : -1;
+            rustlePush = Math.round(pushDir * (1.4 - Math.sqrt(pDistSq)) * 3.4 * s);
+          }
+        }
+        const sway = Math.round(Math.sin(now * 0.0034 + prop.x * 0.7 + prop.z * 0.5) * 1.3 * s) + rustlePush;
+        if (prop.kind === 'puddle') {
+          drawIsoDiamond(ctx, base.px, base.py, Math.round(6 * s), Math.round(3 * s), 'rgba(56, 189, 248, 0.38)', 'rgba(186, 230, 253, 0.45)');
+          if (Math.floor(now * 0.004 + prop.x) % 2 === 0) {
+            fillPixelRect(ctx, base.px - 2 * s, base.py - s * 0.3, 3 * s, 1, '#bae6fd');
+          }
+        } else if (prop.kind === 'wildflower') {
+          fillPixelRect(ctx, base.px + sway * 0.4, base.py - 3 * s, 1.5 * s, 3 * s, '#22c55e');
+          fillPixelRect(ctx, base.px - 1 * s + sway, base.py - 4.5 * s, 3 * s, 2 * s, prop.color, '#090c0a');
+        } else if (prop.kind === 'grass_tuft') {
+          fillPixelRect(ctx, base.px - 2 * s + sway, base.py - 3 * s, 1.2 * s, 3 * s, prop.color);
+          fillPixelRect(ctx, base.px + sway, base.py - 4 * s, 1.2 * s, 4 * s, '#65a30d');
+          fillPixelRect(ctx, base.px + 2 * s + sway, base.py - 2.5 * s, 1.2 * s, 2.5 * s, prop.color);
+        } else if (prop.kind === 'hay_bale') {
+          drawIsoBox(ctx, prop.x - 0.48, prop.z - 0.38, prop.x + 0.48, prop.z + 0.38, 0, 0.62, camX, camZ, bufferW, bufferH, zoom, '#eab308', '#ca8a04', '#854d0e');
+        } else if (prop.kind === 'scarecrow') {
+          fillPixelRect(ctx, base.px - s, base.py - 12 * s, 2 * s, 12 * s, '#78350f', '#090c0a');
+          fillPixelRect(ctx, base.px - 5 * s, base.py - 9 * s, 10 * s, 2 * s, '#92400e', '#090c0a');
+          fillPixelRect(ctx, base.px - 2 * s, base.py - 14 * s, 4 * s, 3.5 * s, '#eab308', '#090c0a');
+        } else if (prop.kind === 'barrel') {
+          drawIsoBox(ctx, prop.x - 0.32, prop.z - 0.32, prop.x + 0.32, prop.z + 0.32, 0, 0.85, camX, camZ, bufferW, bufferH, zoom, prop.color, prop.color, '#0f172a');
+        } else if (prop.kind === 'road_cone') {
+          fillPixelRect(ctx, base.px - 2.5 * s, base.py - 1.5 * s, 5 * s, 2 * s, '#ea580c', '#090c0a');
+          fillPixelRect(ctx, base.px - 1.5 * s, base.py - 4.5 * s, 3 * s, 3 * s, '#f97316', '#090c0a');
+          fillPixelRect(ctx, base.px - 1 * s, base.py - 3 * s, 2 * s, 1 * s, '#f8fafc');
+        } else if (prop.kind === 'ruin_wall') {
+          drawIsoBox(ctx, prop.x - 0.65, prop.z - 0.22, prop.x + 0.65, prop.z + 0.22, 0, 0.78, camX, camZ, bufferW, bufferH, zoom, '#a8a29e', '#78716c', '#44403c');
+        } else if (prop.kind === 'cracked_crate') {
+          drawIsoBox(ctx, prop.x - 0.38, prop.z - 0.38, prop.x + 0.38, prop.z + 0.38, 0, 0.62, camX, camZ, bufferW, bufferH, zoom, '#b45309', '#92400e', '#451a03');
+        } else if (prop.kind === 'signpost') {
+          fillPixelRect(ctx, base.px - s, base.py - 10 * s, 2 * s, 10 * s, '#78350f', '#090c0a');
+          fillPixelRect(ctx, base.px - 4 * s, base.py - 11 * s, 8 * s, 4 * s, '#d97706', '#090c0a');
+        }
+      },
+    });
+  }
+
+  // Render Live Falling Tree Topple Animations (0° -> 88° tipping around stump!)
+  for (const ft of sim.fallingTrees || []) {
+    if (!isWithinView(ft.x, ft.z, 3)) continue;
+    renderQueue.push({
+      depth: ft.x + ft.z + 0.15,
+      draw: () => {
+        const base = worldToIsoPixel(ft.x, 0, ft.z, camX, camZ, bufferW, bufferH, zoom);
+        const s = Math.max(0.6, zoom) * ft.sizeScale;
+        const t = clamp(ft.elapsed / Math.max(0.1, ft.duration), 0, 1);
+        const ease = t * t; // accelerating gravity fall!
+        const angle = ease * (Math.PI * 0.47) * ft.fallDir;
+        const alpha = t > 0.78 ? clamp((1 - t) / 0.22, 0, 1) : 1;
+        // Stump stays grounded
+        fillPixelRect(ctx, base.px - 2 * s, base.py - 3 * s, 4 * s, 3 * s, '#6b4423', '#090c0a');
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(base.px, base.py - 2 * s);
+        ctx.rotate(angle);
+        fillPixelRect(ctx, -1.5 * s, -12 * s, 3 * s, 12 * s, ft.kind === 'tree_bamboo' ? '#65a30d' : '#5c3a21', '#090c0a');
+        fillPixelRect(ctx, -8 * s, -16 * s, 16 * s, 6 * s, '#1e3a1e', '#090c0a');
+        fillPixelRect(ctx, -5 * s, -20 * s, 10 * s, 5 * s, '#274e27', '#090c0a');
+        ctx.restore();
+      },
+    });
+  }
+
+  for (const v of sim.vehicles) {
+    if (!isWithinView(v.x, v.z, 3)) continue;
+    renderQueue.push({
+      depth: v.x + v.z,
+      draw: () => {
+        drawOverhauledVehicle2D(
+          ctx,
+          v,
+          sim.nearbyVehicleId === v.id,
+          sim.drivingVehicleId === v.id,
+          now,
+          worldToIsoPixel,
+          camX,
+          camZ,
+          bufferW,
+          bufferH,
+          zoom
+        );
+        const vMaxHp = v.maxHealth ?? 150;
+        const vHp = v.health ?? vMaxHp;
+        if (vHp < vMaxHp || sim.nearbyVehicleId === v.id) {
+          const topPt = worldToIsoPixel(v.x, 1.35, v.z, camX, camZ, bufferW, bufferH, zoom);
+          const barW = 16;
+          fillPixelRect(ctx, topPt.px - 8, topPt.py - 4, barW, 2, '#090c0a', '#090c0a');
+          fillPixelRect(
+            ctx,
+            topPt.px - 8,
+            topPt.py - 4,
+            Math.max(1, Math.round((vHp / Math.max(1, vMaxHp)) * barW)),
+            2,
+            vHp / vMaxHp > 0.45 ? '#38bdf8' : '#ef4444'
           );
         }
       },
     });
   }
 
-  for (const v of sim.vehicles) {
+  // Death Drop Bags (Recoverable loot after player death)
+  for (const bag of sim.deathDropMarkers || []) {
+    if (!isWithinView(bag.x, bag.z, 2)) continue;
     renderQueue.push({
-      depth: v.x + v.z,
-      draw: () =>
-        drawPixelVehicle2D(
+      depth: bag.x + bag.z + 0.12,
+      draw: () => {
+        const pt = worldToIsoPixel(bag.x, 0.25, bag.z, camX, camZ, bufferW, bufferH, zoom);
+        const pulse = Math.sin(now * 0.008) > 0;
+        drawIsoDiamond(
           ctx,
-          v,
-          sim.nearbyVehicleId === v.id,
-          camX,
-          camZ,
-          bufferW,
-          bufferH,
-          zoom
-        ),
+          pt.px,
+          pt.py + 2,
+          Math.round(7 * zoom),
+          Math.round(3.5 * zoom),
+          'rgba(239, 68, 68, 0.24)',
+          pulse ? '#facc15' : '#ef4444'
+        );
+        fillPixelRect(ctx, pt.px - 4, pt.py - 5, 8, 6, '#991b1b', '#090c0a');
+        fillPixelRect(ctx, pt.px - 2, pt.py - 4, 4, 2, '#facc15');
+      },
     });
   }
 
   for (const prop of STATIC_PIXEL_PROPS) {
+    if (!isWithinView(prop.x, prop.z, 2)) continue;
     renderQueue.push({
       depth: prop.x + prop.z,
       draw: () =>
@@ -1587,21 +2821,42 @@ export function renderPixel2DWorld(
     });
   }
 
+  for (const resNode of sim.resourceNodes || []) {
+    if (!isWithinView(resNode.x, resNode.z, 2)) continue;
+    renderQueue.push({
+      depth: resNode.x + resNode.z + (resNode.depleted ? -0.2 : 0),
+      draw: () =>
+        drawPixelResourceNode2D(
+          ctx,
+          resNode,
+          sim.nearbyResourceNodeId === resNode.id,
+          camX,
+          camZ,
+          bufferW,
+          bufferH,
+          zoom,
+          now
+        ),
+    });
+  }
+
   for (const npc of sim.npcs || []) {
+    if (npc.status === 'dead' || !isWithinView(npc.x, npc.z, 2)) continue;
     renderQueue.push({
       depth: npc.x + npc.z,
       draw: () => {
         const pt = worldToIsoPixel(npc.x, 0, npc.z, camX, camZ, bufferW, bufferH, zoom);
         if (pt.px < -40 || pt.px > bufferW + 40 || pt.py < -40 || pt.py > bufferH + 40) return;
 
+        const isStranded = npc.status === 'stranded';
         drawIsoDiamond(
           ctx,
           pt.px,
           pt.py,
           Math.round(7 * zoom),
           Math.round(3.5 * zoom),
-          'rgba(56, 189, 248, 0.2)',
-          sim.nearbyNpcId === npc.id ? '#facc15' : '#38bdf8'
+          isStranded ? 'rgba(250, 204, 21, 0.22)' : 'rgba(56, 189, 248, 0.2)',
+          sim.nearbyNpcId === npc.id ? '#facc15' : isStranded ? '#fb923c' : '#38bdf8'
         );
 
         drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
@@ -1614,7 +2869,7 @@ export function renderPixel2DWorld(
           compassDir: getCompassDirection8(npc.rotation),
           animState: npc.state,
           walkPhase: now * 0.008 + npc.spawnX,
-          equippedWeaponCode: npc.role === 'Petugas Keamanan' ? 'pistol_rakitan' : 'parang_baja',
+          equippedWeaponCode: npc.job === 'Guard' || npc.role === 'Petugas Keamanan' ? 'pistol_g2' : 'parang_baja',
           npcRole: npc.role,
         });
 
@@ -1630,15 +2885,23 @@ export function renderPixel2DWorld(
           2,
           '#22c55e'
         );
+        if (isStranded) {
+          fillPixelRect(ctx, pt.px - 3, by - 8, 6, 6, '#d97706', '#090c0a');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(pt.px, by - 7, 1, 3);
+          ctx.fillRect(pt.px, by - 3, 1, 1);
+        }
       },
     });
   }
 
   for (const rp of Object.values(sim.remotePlayers || {})) {
+    if (!isWithinView(rp.x, rp.z, 2)) continue;
     renderQueue.push({
       depth: rp.x + rp.z,
       draw: () => {
         const pt = worldToIsoPixel(rp.x, 0, rp.z, camX, camZ, bufferW, bufferH, zoom);
+        const isDowned = rp.vitalStatus === 'downed';
         drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
           isZombie: false,
           skinColor: '#d97706',
@@ -1646,22 +2909,68 @@ export function renderPixel2DWorld(
           pantsColor: '#1e293b',
           hairColor: '#18181b',
           compassDir: getCompassDirection8(rp.rotation),
-          animState: rp.animState,
+          animState: isDowned ? 'Death' : rp.animState,
           walkPhase: now * 0.01,
           equippedWeaponCode: rp.equippedItemCode,
+          isDead: isDowned || rp.vitalStatus === 'dead',
         });
+        if (isDowned) {
+          const pulse = Math.sin(now * 0.012) > 0;
+          fillPixelRect(ctx, pt.px - 4, pt.py - 14, 8, 8, pulse ? '#dc2626' : '#991b1b', '#090c0a');
+          fillPixelRect(ctx, pt.px - 2, pt.py - 11, 4, 2, '#ffffff');
+          fillPixelRect(ctx, pt.px - 1, pt.py - 12, 2, 4, '#ffffff');
+        }
       },
     });
   }
 
   for (const z of sim.zombies) {
+    if (!isWithinView(z.x, z.z, 2)) continue;
     renderQueue.push({
       depth: z.x + z.z + (z.state === 'Dead' ? -0.35 : 0),
       draw: () => {
         const pt = worldToIsoPixel(z.x, 0, z.z, camX, camZ, bufferW, bufferH, zoom);
         if (pt.px < -40 || pt.px > bufferW + 40 || pt.py < -40 || pt.py > bufferH + 40) return;
 
-        if (z.state !== 'Dead' && z.windupTimer > 0) {
+        const isLockedTarget = sim.lockedTargetZombieId === z.id && z.state !== 'Dead';
+        const isAutoAimTarget =
+          !isLockedTarget && sim.autoAimTargetZombieId === z.id && z.state !== 'Dead';
+
+        if (isLockedTarget) {
+          const lockPulse = 1 + Math.sin(now * 0.014) * 0.14;
+          drawIsoDiamond(
+            ctx,
+            pt.px,
+            pt.py,
+            Math.round(9.5 * zoom * lockPulse),
+            Math.round(4.8 * zoom * lockPulse),
+            'rgba(239, 68, 68, 0.28)',
+            '#facc15'
+          );
+          // Subtle tactical sightline from player toward locked target
+          const pPt = worldToIsoPixel(sim.playerX, 0.7, sim.playerZ, camX, camZ, bufferW, bufferH, zoom);
+          const zAimPt = worldToIsoPixel(z.x, 0.7, z.z, camX, camZ, bufferW, bufferH, zoom);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(pPt.px, pPt.py);
+          ctx.lineTo(zAimPt.px, zAimPt.py);
+          ctx.stroke();
+          ctx.restore();
+        } else if (isAutoAimTarget) {
+          const aimPulse = 1 + Math.sin(now * 0.01) * 0.08;
+          drawIsoDiamond(
+            ctx,
+            pt.px,
+            pt.py,
+            Math.round(8.5 * zoom * aimPulse),
+            Math.round(4.2 * zoom * aimPulse),
+            'rgba(56, 189, 248, 0.16)',
+            '#38bdf8'
+          );
+        } else if (z.state !== 'Dead' && z.windupTimer > 0) {
           drawIsoDiamond(
             ctx,
             pt.px,
@@ -1673,20 +2982,28 @@ export function renderPixel2DWorld(
           );
         }
 
-        drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
-          isZombie: true,
-          skinColor: '#657359',
-          shirtColor: z.shirtColor || '#4b5563',
-          pantsColor: '#1f2937',
-          hairColor: '#18181b',
-          compassDir: getCompassDirection8(z.rotation),
-          animState: z.state,
-          walkPhase: now * (z.state === 'Chasing' ? 0.013 : 0.007) + z.spawnX,
-          zombieVariant: z.variant,
-          zombieArchetype: z.archetype,
-          hitFlash: z.hitFlashTimer > 0,
-          isDead: z.state === 'Dead',
-        });
+        if (z.archetype === 'boss') {
+          drawPixelBoss2D(ctx, z, pt.px, pt.py, zoom, now);
+        } else {
+          const zDistSq = (z.x - camX) * (z.x - camX) + (z.z - camZ) * (z.z - camZ);
+          const zHpRatio = z.health / Math.max(1, z.maxHealth);
+          drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
+            isZombie: true,
+            skinColor: '#657359',
+            shirtColor: z.shirtColor || '#4b5563',
+            pantsColor: '#1f2937',
+            hairColor: '#18181b',
+            compassDir: getCompassDirection8(z.rotation),
+            animState: z.state,
+            walkPhase: now * (z.state === 'Chasing' ? 0.013 : 0.007) + z.spawnX,
+            zombieVariant: z.variant,
+            zombieArchetype: z.archetype,
+            hitFlash: z.hitFlashTimer > 0,
+            isDead: z.state === 'Dead',
+            deathProgress: z.deathProgress,
+            ...({ hpRatio: zHpRatio, lodLow: zDistSq > 400 } as Record<string, unknown>),
+          });
+        }
 
         if (z.state !== 'Dead') {
           const headY = pt.py - Math.round((z.archetype === 'tanker' ? 24 : 21) * zoom);
@@ -1704,6 +3021,33 @@ export function renderPixel2DWorld(
             fillPixelRect(ctx, bx, headY, Math.max(1, Math.round(barW * hpRatio)), 2, barColor);
           }
 
+          if (isLockedTarget) {
+            // Crisp tactical lock-on corner brackets + crosshair pip above head
+            const bSize = Math.max(5, Math.round(6 * zoom));
+            const bTop = headY - 3;
+            const bBot = pt.py - 2;
+            const bL = pt.px - bSize;
+            const bR = pt.px + bSize;
+            ctx.fillStyle = '#facc15';
+            // Top-left & top-right corners
+            ctx.fillRect(bL, bTop, 3, 1);
+            ctx.fillRect(bL, bTop, 1, 3);
+            ctx.fillRect(bR - 2, bTop, 3, 1);
+            ctx.fillRect(bR, bTop, 1, 3);
+            // Bottom-left & bottom-right corners
+            ctx.fillRect(bL, bBot, 3, 1);
+            ctx.fillRect(bL, bBot - 2, 1, 3);
+            ctx.fillRect(bR - 2, bBot, 3, 1);
+            ctx.fillRect(bR, bBot - 2, 1, 3);
+            // Top diamond marker
+            fillPixelRect(ctx, pt.px - 1, bTop - 4, 3, 3, '#ef4444', '#facc15');
+          } else if (isAutoAimTarget) {
+            // Subtle auto-aim indicator chevron above zombie head
+            fillPixelRect(ctx, pt.px - 2, headY - 6, 5, 1, '#38bdf8');
+            fillPixelRect(ctx, pt.px - 1, headY - 5, 3, 1, '#bae6fd');
+            fillPixelRect(ctx, pt.px, headY - 4, 1, 1, '#ffffff');
+          }
+
           if (z.windupTimer > 0) {
             fillPixelRect(ctx, pt.px - 3, headY - 9, 6, 7, '#dc2626', '#090c0a');
             ctx.fillStyle = '#fef08a';
@@ -1716,7 +3060,19 @@ export function renderPixel2DWorld(
   }
 
   if (!sim.drivingVehicleId) {
-    const equipped = sim.inventory.find((i) => i.isEquipped) || sim.inventory[0];
+    const equippedWep =
+      sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats) ||
+      sim.inventory.find((i) => i.isEquipped) ||
+      sim.inventory[0];
+    const hasArmor = sim.inventory.some(
+      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
+    );
+    const hasHelmet = sim.inventory.some(
+      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
+    );
+    const hasBackpack = sim.inventory.some(
+      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
+    );
     renderQueue.push({
       depth: sim.playerX + sim.playerZ,
       draw: () => {
@@ -1724,16 +3080,82 @@ export function renderPixel2DWorld(
         drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
           isZombie: false,
           isPlayer: true,
-          skinColor: sim.appearance.skinColor || '#d97706',
-          shirtColor: sim.appearance.shirtColor || '#991b1b',
-          pantsColor: sim.appearance.pantsColor || '#1e293b',
-          hairColor: sim.appearance.hairColor || '#18181b',
+          appearance: sim.appearance,
+          gender: sim.appearance.gender,
+          skinColor: sim.appearance.skinColor || '#c68642',
+          shirtColor: sim.appearance.shirtColor || '#8c2d23',
+          pantsColor: sim.appearance.pantsColor || '#252d36',
+          shoesColor: sim.appearance.shoesColor || '#1c1917',
+          hairColor: sim.appearance.hairColor || '#1c1917',
+          hairStyle: sim.appearance.hairStyle,
+          faceStyle: sim.appearance.faceStyle,
+          topStyle: sim.appearance.topStyle,
+          jacketStyle: sim.appearance.jacketStyle,
+          jacketColor: sim.appearance.jacketColor,
+          pantsStyle: sim.appearance.pantsStyle,
+          shoesStyle: sim.appearance.shoesStyle,
+          backpackStyle: sim.appearance.backpackStyle,
+          backpackColor: sim.appearance.backpackColor,
+          accessory: sim.appearance.accessory,
+          armorStyle: sim.appearance.armorStyle,
+          hasArmor,
+          hasHelmet,
+          hasBackpack,
           compassDir: sim.compassDir || 'S',
           animState: sim.animState,
           walkPhase: walkCycleDistance * 2.8,
+          animProgress: sim.animProgress ?? 0.5,
+          hitFlash: sim.animState === 'Taking damage' && (sim.animProgress ?? 0) < 0.45,
+          isDead: sim.vitalLifecycle?.status === 'downed' || sim.vitalLifecycle?.status === 'dead',
           isCrouching: sim.isCrouching,
-          equippedWeaponCode: equipped?.itemCode || 'parang_baja',
+          isDodging: sim.isDodging,
+          equippedWeaponCode: equippedWep?.itemCode || 'parang_baja',
         });
+
+        // Animated Fishing Line, Red-White Bobber & Water Ripples when Fishing!
+        if (sim.animState === 'Fishing') {
+          const rodTipX = pt.px + Math.sin(sim.playerRotation) * 14 * zoom;
+          const rodTipY = pt.py - 16 * zoom;
+          const castWx = sim.playerX + Math.sin(sim.playerRotation) * 3.1;
+          const castWz = sim.playerZ + Math.cos(sim.playerRotation) * 3.1;
+          const bobPt = worldToIsoPixel(castWx, 0.05, castWz, camX, camZ, bufferW, bufferH, zoom);
+          const bobDip = Math.round(Math.sin(now * 0.012) * 1.6);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(rodTipX, rodTipY);
+          ctx.quadraticCurveTo((rodTipX + bobPt.px) * 0.5, Math.min(rodTipY, bobPt.py) - 4, bobPt.px, bobPt.py + bobDip);
+          ctx.stroke();
+          // Expanding concentric water ripple around bobber
+          const rip = ((now * 0.0014) % 1);
+          ctx.strokeStyle = `rgba(186, 230, 253, ${(1 - rip) * 0.75})`;
+          ctx.beginPath();
+          ctx.ellipse(bobPt.px, bobPt.py + 1, Math.max(2, (2 + rip * 8) * zoom), Math.max(1, (1 + rip * 4) * zoom), 0, 0, Math.PI * 2);
+          ctx.stroke();
+          // Red & White Fishing Bobber
+          fillPixelRect(ctx, bobPt.px - 1, bobPt.py - 2 + bobDip, 3, 2, '#ef4444', '#090c0a');
+          fillPixelRect(ctx, bobPt.px - 1, bobPt.py + bobDip, 3, 2, '#f8fafc', '#090c0a');
+          ctx.restore();
+        }
+
+        // Timed Activity Progress Bar above Player Head (Construction, Repair, Fishing, Mining)
+        if (sim.activeTimedActivity) {
+          const act = sim.activeTimedActivity;
+          const pct = clamp(act.elapsed / Math.max(0.1, act.duration), 0, 1);
+          const barW = Math.round(30 * zoom);
+          const bx = pt.px - Math.floor(barW / 2);
+          const by = pt.py - Math.round(28 * zoom);
+          fillPixelRect(ctx, bx, by, barW, 4, '#090c0a', '#facc15');
+          ctx.fillStyle = act.kind === 'fishing' ? '#38bdf8' : act.kind === 'repairing' ? '#4ade80' : '#f59e0b';
+          ctx.fillRect(bx + 1, by + 1, Math.max(1, Math.round((barW - 2) * pct)), 2);
+          ctx.font = `bold ${Math.max(4, Math.round(4.5 * zoom))}px "JetBrains Mono", monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#090c0a';
+          ctx.fillText(act.label, pt.px + 1, by - 3);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(act.label, pt.px, by - 4);
+        }
       },
     });
   }
@@ -1797,29 +3219,412 @@ export function renderPixel2DWorld(
     }
   }
 
-  // 6. 2D Pixel Blood & Spark Particles
-  for (const p of particles) {
-    if (p.life <= 0) continue;
-    const pt = worldToIsoPixel(p.x, p.y, p.z, camX, camZ, bufferW, bufferH, zoom);
-    ctx.fillStyle = p.color;
-    const sz = Math.max(1, Math.round(p.size * zoom));
-    ctx.fillRect(pt.px, pt.py, sz, sz);
+  // 5c. Active Random World Event Beacons
+  for (const ev of sim.dynamicEvents || []) {
+    if (!ev.active || ev.resolved || ev.failed) continue;
+    if (!isWithinView(ev.x, ev.z, 4)) continue;
+    const ePt = worldToIsoPixel(ev.x, 0.1, ev.z, camX, camZ, bufferW, bufferH, zoom);
+    const eColor = ev.isHarmful ? '#ef4444' : '#38bdf8';
+    drawIsoDiamond(
+      ctx,
+      ePt.px,
+      ePt.py,
+      Math.round(10 * zoom),
+      Math.round(5 * zoom),
+      ev.isHarmful ? 'rgba(239, 68, 68, 0.2)' : 'rgba(56, 189, 248, 0.2)',
+      eColor
+    );
+    fillPixelRect(ctx, ePt.px - 2, ePt.py - 10, 4, 4, eColor, '#090c0a');
   }
 
-  // 7. Floating 2D Pixel Combat Damage Numbers
+  // 5c2. Interactive Base Farming Plots, Generator & Evacuation Radio Tower
+  for (const plot of sim.farmingPlots || []) {
+    if (!isWithinView(plot.x, plot.z, 3)) continue;
+    const fp = worldToIsoPixel(plot.x, 0.04, plot.z, camX, camZ, bufferW, bufferH, zoom);
+    const hw = Math.max(4, Math.round(7.2 * zoom));
+    const hh = Math.max(2, Math.round(3.6 * zoom));
+    const soilColor = plot.waterLevel >= 40 ? '#3f2a1d' : '#573c28';
+    drawIsoDiamond(ctx, fp.px, fp.py, hw, hh, soilColor, '#1f140d');
+    if (plot.stage >= 1) {
+      const cropH = Math.max(2, Math.round((plot.stage * 2.1) * zoom));
+      const cropColor =
+        plot.stage >= 4 ? '#facc15' : plot.stage === 3 ? '#22c55e' : '#86efac';
+      fillPixelRect(ctx, fp.px - 2, fp.py - cropH, 4, cropH, cropColor, '#090c0a');
+      if (plot.stage >= 4) {
+        const bob = Math.round(Math.sin(now * 0.008) * 1.5);
+        fillPixelRect(ctx, fp.px - 1, fp.py - cropH - 5 + bob, 3, 3, '#fde047', '#090c0a');
+      }
+    }
+  }
+
+  if (sim.baseGenerator && isWithinView(sim.baseGenerator.x, sim.baseGenerator.z, 3)) {
+    const g = sim.baseGenerator;
+    drawIsoBox(
+      ctx,
+      g.x - 0.55,
+      g.z - 0.45,
+      g.x + 0.55,
+      g.z + 0.45,
+      0,
+      0.85,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      '#d97706',
+      '#92400e',
+      '#78350f',
+      '#090c0a'
+    );
+    const gLed = worldToIsoPixel(g.x, 0.92, g.z, camX, camZ, bufferW, bufferH, zoom);
+    fillPixelRect(
+      ctx,
+      gLed.px - 1,
+      gLed.py - 1,
+      3,
+      3,
+      g.isRunning ? '#4ade80' : '#ef4444',
+      '#090c0a'
+    );
+  }
+
+  if (sim.evacuation && isWithinView(sim.evacuation.towerX, sim.evacuation.towerZ, 5)) {
+    const evc = sim.evacuation;
+    drawIsoBox(
+      ctx,
+      evc.towerX - 0.7,
+      evc.towerZ - 0.7,
+      evc.towerX + 0.7,
+      evc.towerZ + 0.7,
+      0,
+      2.9,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      '#cbd5e1',
+      '#64748b',
+      '#475569',
+      '#090c0a'
+    );
+    const topPt = worldToIsoPixel(evc.towerX, 3.1, evc.towerZ, camX, camZ, bufferW, bufferH, zoom);
+    const blink = Math.floor(now / 300) % 2 === 0;
+    const beaconCol =
+      evc.status === 'evacuated' ? '#4ade80' : evc.status === 'holding' ? '#ef4444' : '#38bdf8';
+    fillPixelRect(ctx, topPt.px - 2, topPt.py - 2, 4, 4, blink ? beaconCol : '#ffffff', '#090c0a');
+    if (evc.status === 'holding') {
+      const groundPt = worldToIsoPixel(evc.towerX, 0.08, evc.towerZ, camX, camZ, bufferW, bufferH, zoom);
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.01);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+      ctx.lineWidth = Math.max(1.5, 2 * zoom);
+      ctx.beginPath();
+      ctx.ellipse(
+        groundPt.px,
+        groundPt.py,
+        Math.round((18 + pulse * 8) * zoom),
+        Math.round((9 + pulse * 4) * zoom),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 5c3. Multi-Phase Boss AoE Telegraph Danger Circles (Slam, Toxic Nova, Sonic Scream, Acid Pool, Ambush Lunge)
+  for (const tg of sim.bossTelegraphs || []) {
+    const tPt = worldToIsoPixel(tg.x, 0.06, tg.z, camX, camZ, bufferW, bufferH, zoom);
+    const ratio = clamp(tg.elapsed / Math.max(0.05, tg.duration), 0, 1);
+    const outerRx = Math.round(tg.radius * ISO_TILE_W * 0.5 * zoom);
+    const outerRy = Math.round(tg.radius * ISO_TILE_H * 0.5 * zoom);
+    const isToxic = tg.kind === 'toxic_nova' || tg.kind === 'acid_pool';
+    const isSonic = tg.kind === 'sonic_scream';
+    const isLunge = tg.kind === 'ambush_lunge';
+    ctx.save();
+    ctx.fillStyle = isToxic
+      ? 'rgba(34, 197, 94, 0.18)'
+      : isSonic
+      ? 'rgba(192, 132, 252, 0.22)'
+      : isLunge
+      ? 'rgba(56, 189, 248, 0.2)'
+      : 'rgba(220, 38, 38, 0.18)';
+    ctx.strokeStyle = isToxic ? '#4ade80' : isSonic ? '#c084fc' : isLunge ? '#38bdf8' : '#ef4444';
+    ctx.lineWidth = Math.max(1.5, 1.8 * zoom);
+    ctx.beginPath();
+    ctx.ellipse(tPt.px, tPt.py, outerRx, outerRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Expanding inner countdown fill ring
+    ctx.fillStyle = isToxic ? 'rgba(74, 222, 128, 0.34)' : 'rgba(239, 68, 68, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(
+      tPt.px,
+      tPt.py,
+      Math.max(2, Math.round(outerRx * ratio)),
+      Math.max(1, Math.round(outerRy * ratio)),
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 5c4. Co-op Tactical Quick-Ping Beacons
+  const wallNow = Date.now();
+  // In-World Main Base Floating Signboard + Golden Upgrade Shockwave Animation
+  const mainBaseWorld = sim.buildings.find((b) => b.isMainBase);
+  if (mainBaseWorld && sim.gameState === 'playing') {
+    const distBase = Math.hypot(mainBaseWorld.x - sim.playerX, mainBaseWorld.z - sim.playerZ);
+    if (distBase <= 16 && isWithinView(mainBaseWorld.x, mainBaseWorld.z, 5)) {
+      const signPt = worldToIsoPixel(
+        mainBaseWorld.x,
+        2.55,
+        mainBaseWorld.z,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom
+      );
+      const bob = Math.round(Math.sin(now * 0.004) * 1.5);
+      const label = `MARKAS LV.${mainBaseWorld.level || 1} (${(mainBaseWorld.materialTier || 'Kayu').toUpperCase()}) · [B] UPGRADE`;
+      ctx.save();
+      ctx.font = 'bold 6px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(label).width;
+      const boxW = Math.round(tw + 10);
+      const boxH = 11;
+      const bx = Math.round(signPt.px - boxW / 2);
+      const by = Math.round(signPt.py - 10 + bob);
+      ctx.fillStyle = 'rgba(12, 16, 13, 0.86)';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(label, signPt.px, by + 8);
+      ctx.restore();
+    }
+
+    if ((sim.baseUpgradeEffectTimer || 0) > 0) {
+      const ratio = 1 - clamp((sim.baseUpgradeEffectTimer || 0) / 2.2, 0, 1);
+      const ringPt = worldToIsoPixel(
+        mainBaseWorld.x,
+        0.18,
+        mainBaseWorld.z,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom
+      );
+      ctx.save();
+      // Double expanding golden shockwave rings during live house transformation!
+      for (let rIdx = 0; rIdx < 2; rIdx++) {
+        const rr = clamp(ratio * 1.25 - rIdx * 0.22, 0, 1);
+        if (rr <= 0) continue;
+        ctx.strokeStyle =
+          rIdx === 0
+            ? `rgba(253, 224, 71, ${(1 - rr * 0.85).toFixed(2)})`
+            : `rgba(251, 146, 60, ${(1 - rr * 0.85).toFixed(2)})`;
+        ctx.lineWidth = Math.max(2, (2.6 - rIdx * 0.7) * zoom);
+        ctx.beginPath();
+        ctx.ellipse(
+          ringPt.px,
+          ringPt.py,
+          Math.max(4, Math.round((16 + rr * 76) * zoom)),
+          Math.max(2, Math.round((8 + rr * 38) * zoom)),
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  for (const ping of sim.worldPings || []) {
+    const pingAge = Math.max(0, wallNow - ping.createdAt);
+    if (pingAge > ping.durationMs) continue;
+    if (!isWithinView(ping.x, ping.z, 6)) continue;
+    const pPt = worldToIsoPixel(ping.x, 0.15, ping.z, camX, camZ, bufferW, bufferH, zoom);
+    const pingColor =
+      ping.kind === 'boss'
+        ? '#ef4444'
+        : ping.kind === 'help'
+        ? '#f59e0b'
+        : ping.kind === 'loot'
+        ? '#4ade80'
+        : '#38bdf8';
+    const pulse = (pingAge % 900) / 900;
+    ctx.save();
+    ctx.strokeStyle = pingColor;
+    ctx.globalAlpha = Math.max(0.15, 1 - pulse * 0.7);
+    ctx.lineWidth = Math.max(1.2, 1.6 * zoom);
+    ctx.beginPath();
+    ctx.ellipse(
+      pPt.px,
+      pPt.py,
+      Math.max(2, Math.round((8 + pulse * 14) * zoom)),
+      Math.max(1, Math.round((4 + pulse * 7) * zoom)),
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 6px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#090c0a';
+    ctx.fillText(ping.label.toUpperCase(), pPt.px + 1, pPt.py - Math.round(10 * zoom) + 1);
+    ctx.fillStyle = pingColor;
+    ctx.fillText(ping.label.toUpperCase(), pPt.px, pPt.py - Math.round(10 * zoom));
+    ctx.restore();
+  }
+
+  // 5d. Weapon Attack Swing Arcs & Muzzle Flashes
+  for (const sw of swingEffects) {
+    if (sw.life <= 0) continue;
+    const progress = 1 - sw.life / Math.max(0.01, sw.maxLife);
+    const alpha = Math.max(0, 1 - progress);
+    const originPt = worldToIsoPixel(sw.x, 0.85, sw.z, camX, camZ, bufferW, bufferH, zoom);
+
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.9;
+    if (sw.style === 'ranged') {
+      const tipX = sw.x + Math.sin(sw.angle) * 1.1;
+      const tipZ = sw.z + Math.cos(sw.angle) * 1.1;
+      const tipPt = worldToIsoPixel(tipX, 0.85, tipZ, camX, camZ, bufferW, bufferH, zoom);
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = Math.max(2, Math.round(3 * zoom));
+      ctx.beginPath();
+      ctx.moveTo(originPt.px, originPt.py);
+      ctx.lineTo(tipPt.px, tipPt.py);
+      ctx.stroke();
+      fillPixelRect(ctx, originPt.px - 2, originPt.py - 2, 4, 4, '#ffffff', '#f97316');
+    } else if (sw.style === 'thrust' || sw.style === 'stab') {
+      const reach = sw.range * (0.55 + progress * 0.55);
+      const tipX = sw.x + Math.sin(sw.angle) * reach;
+      const tipZ = sw.z + Math.cos(sw.angle) * reach;
+      const tipPt = worldToIsoPixel(tipX, 0.8, tipZ, camX, camZ, bufferW, bufferH, zoom);
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(originPt.px, originPt.py);
+      ctx.lineTo(tipPt.px, tipPt.py);
+      ctx.stroke();
+    } else {
+      // Curved Melee Slash / Heavy Cleave Sweeping Polygon
+      const steps = 8;
+      const sweepStart = sw.angle - sw.arcHalfAngle * 0.9;
+      const sweepEnd = sw.angle + sw.arcHalfAngle * (0.9 * Math.min(1, progress * 1.65));
+      ctx.beginPath();
+      ctx.moveTo(originPt.px, originPt.py);
+      for (let i = 0; i <= steps; i++) {
+        const a = sweepStart + ((sweepEnd - sweepStart) * i) / steps;
+        const wx = sw.x + Math.sin(a) * sw.range;
+        const wz = sw.z + Math.cos(a) * sw.range;
+        const p = worldToIsoPixel(wx, 0.72, wz, camX, camZ, bufferW, bufferH, zoom);
+        ctx.lineTo(p.px, p.py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = sw.style === 'heavy' ? 'rgba(251, 146, 60, 0.28)' : 'rgba(254, 240, 138, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = Math.max(1.5, (sw.style === 'heavy' ? 2.6 : 1.8) * zoom);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5e. Active Ranged Projectiles (Bullet Tracers)
+  for (const proj of projectiles) {
+    const pHead = worldToIsoPixel(proj.x, 0.82, proj.z, camX, camZ, bufferW, bufferH, zoom);
+    const pTail = worldToIsoPixel(proj.prevX, 0.82, proj.prevZ, camX, camZ, bufferW, bufferH, zoom);
+    ctx.strokeStyle = proj.color;
+    ctx.lineWidth = Math.max(1, Math.round(1.5 * zoom));
+    ctx.beginPath();
+    ctx.moveTo(pTail.px, pTail.py);
+    ctx.lineTo(pHead.px, pHead.py);
+    ctx.stroke();
+    fillPixelRect(ctx, pHead.px - 1, pHead.py - 1, 2, 2, '#ffffff');
+  }
+
+  // 5f. Thrown Explosions & Fire Blasts (Granat / Molotov)
+  for (const exp of explosions) {
+    if (exp.life <= 0) continue;
+    const progress = 1 - exp.life / Math.max(0.01, exp.maxLife);
+    const alpha = Math.max(0, 1 - progress * 0.9);
+    const pt = worldToIsoPixel(exp.x, 0.25, exp.z, camX, camZ, bufferW, bufferH, zoom);
+    const rScale = 0.25 + progress * 0.9;
+    const rx = Math.round(exp.radius * ISO_TILE_W * 0.5 * zoom * rScale);
+    const ry = Math.round(exp.radius * ISO_TILE_H * 0.5 * zoom * rScale);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawIsoDiamond(
+      ctx,
+      pt.px,
+      pt.py,
+      rx,
+      ry,
+      exp.kind === 'molotov' ? 'rgba(234, 88, 12, 0.35)' : 'rgba(250, 204, 21, 0.32)',
+      exp.kind === 'molotov' ? '#f97316' : '#fef08a'
+    );
+    const coreR = Math.max(2, Math.round((1 - progress) * 10 * zoom));
+    fillPixelRect(ctx, pt.px - coreR, pt.py - coreR, coreR * 2, coreR * 2, '#fef08a', '#ea580c');
+    ctx.restore();
+  }
+
+  // 6. Color-Batched & Frustum-Culled 2D Pixel VFX Particles (Blood, Sparks, Dust, Smoke, Leaves)
+  for (const arr of particleColorBuckets.values()) arr.length = 0;
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    if (p.life <= 0) continue;
+    const dx = p.x - camX;
+    const dz = p.z - camZ;
+    const px = Math.round(halfBufW + (dx - dz) * halfWExact);
+    const py = Math.round(halfBufH + (dx + dz) * halfHExact - p.y * ISO_HEIGHT_SCALE * zoom);
+    if (px < -8 || px > bufferW + 8 || py < -8 || py > bufferH + 8) continue;
+    const sz = Math.max(1, Math.round(p.size * zoom));
+    pushRect4(particleColorBuckets, p.color, px, py, sz, sz);
+  }
+  for (const [color, rects] of particleColorBuckets) {
+    if (rects.length === 0) continue;
+    ctx.beginPath();
+    for (let i = 0; i < rects.length; i += 4) {
+      ctx.rect(rects[i], rects[i + 1], rects[i + 2], rects[i + 3]);
+    }
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // 7. Floating 2D Pixel Combat Damage Numbers & Level-Up Popups
   for (const ft of floatingTexts) {
     if (ft.life <= 0) continue;
     const pt = worldToIsoPixel(ft.x, ft.y, ft.z, camX, camZ, bufferW, bufferH, zoom);
-    ctx.font = 'bold 8px "JetBrains Mono", monospace';
+    const isBig =
+      ft.text.includes('HEADSHOT') ||
+      ft.text.includes('CRIT') ||
+      ft.text.includes('LEVEL UP') ||
+      ft.text.includes('STAGE');
+    ctx.font = isBig
+      ? '900 10px "JetBrains Mono", monospace'
+      : 'bold 8px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#090c0a';
     ctx.fillText(ft.text, pt.px + 1, pt.py + 1);
+    ctx.fillText(ft.text, pt.px - 1, pt.py);
     ctx.fillStyle = ft.color;
     ctx.fillText(ft.text, pt.px, pt.py);
   }
 
-  // 8. 2D Pixel Aim Crosshair Reticle
-  if (sim.gameState === 'playing') {
+  // 8. 2D Pixel Aim Crosshair Reticle (Desktop Mouse Only — Hidden on Mobile Touch)
+  if (sim.gameState === 'playing' && !sim.isTouchDevice) {
     const aimPt = worldToIsoPixel(pointerWorldX, 0.8, pointerWorldZ, camX, camZ, bufferW, bufferH, zoom);
     ctx.fillStyle = '#facc15';
     ctx.fillRect(aimPt.px - 4, aimPt.py, 3, 1);
@@ -1828,23 +3633,91 @@ export function renderPixel2DWorld(
     ctx.fillRect(aimPt.px, aimPt.py + 2, 1, 3);
   }
 
-  // 9. Project Zomboid 2D Day/Night Ambient Lighting & Flashlight Vision Cone
+  // 8b. Interactive Tutorial Pulsing Ground Beacon Ring (Guides player to world targets)
+  if (sim.gameState === 'playing' && sim.tutorialSpotlightWorld) {
+    const tb = sim.tutorialSpotlightWorld;
+    const tbPt = worldToIsoPixel(tb.x, 0.08, tb.z, camX, camZ, bufferW, bufferH, zoom);
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+    const rx = Math.round((13 + pulse * 4) * zoom);
+    const ry = Math.round((6.5 + pulse * 2) * zoom);
+    ctx.save();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.65 + pulse * 0.35).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1, Math.round(1.5 * zoom));
+    ctx.beginPath();
+    ctx.ellipse(tbPt.px, tbPt.py, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Floating directional chevron above world beacon
+    const chevY = tbPt.py - Math.round((18 + pulse * 4) * zoom);
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(tbPt.px, chevY + 4);
+    ctx.lineTo(tbPt.px - 4, chevY - 2);
+    ctx.lineTo(tbPt.px + 4, chevY - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 9. Project Zomboid 2D Day/Night Ambient Lighting, Base Floodlights & Flashlight Vision Cone
   const isNight = sim.timeOfDay < 5.5 || sim.timeOfDay > 18.5;
   const isDuskOrDawn =
     (sim.timeOfDay >= 5.5 && sim.timeOfDay < 7.0) ||
     (sim.timeOfDay >= 17.0 && sim.timeOfDay <= 18.5);
 
   if (isNight || isDuskOrDawn) {
-    ctx.fillStyle = isNight ? 'rgba(6, 10, 18, 0.52)' : 'rgba(120, 53, 15, 0.22)';
+    ctx.fillStyle = isNight ? 'rgba(5, 9, 18, 0.56)' : 'rgba(120, 53, 15, 0.22)';
     ctx.fillRect(0, 0, bufferW, bufferH);
+
+    // Warm Powered Base Floodlights when Base Generator is running
+    if (sim.baseGenerator?.isRunning) {
+      const gPt = worldToIsoPixel(
+        sim.baseGenerator.x,
+        0.5,
+        sim.baseGenerator.z,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom
+      );
+      const glowR = Math.round(135 * zoom);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const grad = ctx.createRadialGradient(gPt.px, gPt.py, 8, gPt.px, gPt.py, glowR);
+      grad.addColorStop(0, 'rgba(254, 240, 138, 0.26)');
+      grad.addColorStop(0.55, 'rgba(251, 191, 36, 0.12)');
+      grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gPt.px, gPt.py, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Vehicle Headlights & Powered Base Searchlights at Dusk/Night
+    drawNightLightsOverlay2D(
+      ctx,
+      sim.vehicles,
+      sim.structures,
+      Boolean(sim.baseGenerator?.isRunning),
+      true,
+      now,
+      worldToIsoPixel,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom
+    );
   }
 
-  if (sim.flashlightOn && sim.gameState === 'playing') {
+  if (sim.flashlightOn && sim.gameState === 'playing' && (sim.flashlightBattery ?? 100) > 0) {
     const playerPt = worldToIsoPixel(sim.playerX, 0.9, sim.playerZ, camX, camZ, bufferW, bufferH, zoom);
+    const rangeMult = sim.perkModifiers?.flashlightRangeMult || 1.0;
     const beamTargetPt = worldToIsoPixel(
-      sim.playerX + Math.sin(sim.playerRotation) * 9,
+      sim.playerX + Math.sin(sim.playerRotation) * 10 * rangeMult,
       0.5,
-      sim.playerZ + Math.cos(sim.playerRotation) * 9,
+      sim.playerZ + Math.cos(sim.playerRotation) * 10 * rangeMult,
       camX,
       camZ,
       bufferW,
@@ -1852,42 +3725,85 @@ export function renderPixel2DWorld(
       zoom
     );
     const beamAngle = Math.atan2(beamTargetPt.py - playerPt.py, beamTargetPt.px - playerPt.px);
-    const beamLen = 85 * zoom;
+    const beamLen = 96 * zoom * rangeMult;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    const coneGrad = ctx.createRadialGradient(
+      playerPt.px,
+      playerPt.py,
+      4,
+      playerPt.px,
+      playerPt.py,
+      beamLen
+    );
+    coneGrad.addColorStop(0, isNight ? 'rgba(254, 249, 195, 0.42)' : 'rgba(254, 249, 195, 0.22)');
+    coneGrad.addColorStop(0.55, isNight ? 'rgba(254, 240, 138, 0.22)' : 'rgba(254, 240, 138, 0.10)');
+    coneGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
     ctx.beginPath();
     ctx.moveTo(playerPt.px, playerPt.py);
-    ctx.arc(playerPt.px, playerPt.py, beamLen, beamAngle - 0.38, beamAngle + 0.38);
+    ctx.arc(playerPt.px, playerPt.py, beamLen, beamAngle - 0.4, beamAngle + 0.4);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(254, 249, 195, 0.18)';
+    ctx.fillStyle = coneGrad;
     ctx.fill();
+
+    // Subtle personal lantern rim around survivor at night
+    if (isNight) {
+      const auraR = Math.round(34 * zoom);
+      const auraGrad = ctx.createRadialGradient(playerPt.px, playerPt.py, 2, playerPt.px, playerPt.py, auraR);
+      auraGrad.addColorStop(0, 'rgba(254, 249, 195, 0.22)');
+      auraGrad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(playerPt.px, playerPt.py, auraR, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  // 10. 2D Pixel Tropical Rain, Storm & Fog
+  // 10. 2D Pixel Tropical Rain, Storm & Fog (Batched into 1 draw call!)
   if (sim.weather === 'Hujan' || sim.weather === 'Badai') {
     const dropCount = sim.weather === 'Badai' ? 75 : 42;
     ctx.fillStyle =
       sim.weather === 'Badai' ? 'rgba(186, 230, 253, 0.78)' : 'rgba(125, 211, 252, 0.58)';
     const tickStep = Math.floor(now * 0.2);
+    ctx.beginPath();
     for (let r = 0; r < dropCount; r++) {
       const rx = (r * 73 + tickStep * 2) % bufferW;
       const ry = (r * 47 + tickStep * 5) % bufferH;
-      ctx.fillRect(rx, ry, 1, 4);
-      ctx.fillRect(rx - 1, ry + 4, 1, 3);
+      ctx.rect(rx, ry, 1, 4);
+      ctx.rect(rx - 1, ry + 4, 1, 3);
     }
+    ctx.fill();
   } else if (sim.weather === 'Kabut') {
     ctx.fillStyle = 'rgba(203, 213, 225, 0.16)';
     ctx.fillRect(0, 0, bufferW, bufferH);
   }
 
-  // 11. Authentic 2D Retro Pixel Scanline Pass
+  // 10b. Ambient Living Atmosphere: Drifting Golden Fireflies at Dusk/Night & Sunlit Dust Motes by Day
+  if (sim.weather !== 'Badai') {
+    const moteCount = isNight ? 18 : 10;
+    const tSec = now * 0.001;
+    ctx.save();
+    for (let m = 0; m < moteCount; m++) {
+      const mx = ((m * 97 + Math.sin(tSec * 0.7 + m * 1.3) * 28 + tSec * (isNight ? 4 : 9)) % bufferW + bufferW) % bufferW;
+      const my = ((m * 61 + Math.cos(tSec * 0.9 + m * 1.7) * 18) % bufferH + bufferH) % bufferH;
+      const blink = 0.35 + 0.65 * Math.abs(Math.sin(tSec * (isNight ? 2.6 : 1.1) + m));
+      ctx.globalAlpha = isNight ? blink * 0.85 : blink * 0.28;
+      ctx.fillStyle = isNight ? (m % 2 === 0 ? '#fde047' : '#86efac') : '#fef9c3';
+      ctx.fillRect(Math.round(mx), Math.round(my), isNight ? 2 : 1, isNight ? 2 : 1);
+    }
+    ctx.restore();
+  }
+
+  // 11. Authentic 2D Retro Pixel Scanline Pass (Batched into 1 draw call!)
   const pixelMeta = getPixelResolutionMeta(sim.pixelResolutionMode || 'PIXEL_2D_STD');
   if (pixelMeta.scanlines) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+    ctx.beginPath();
     for (let sy = 0; sy < bufferH; sy += 2) {
-      ctx.fillRect(0, sy, bufferW, 1);
+      ctx.rect(0, sy, bufferW, 1);
     }
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+    ctx.fill();
   }
 }

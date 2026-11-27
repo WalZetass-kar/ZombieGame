@@ -1,0 +1,43 @@
+rules_version = '2';
+
+// AFTERFALL — Cloud Firestore Security Rules (Hardened Anti-Tamper)
+// Paste into Firebase Console -> Firestore Database -> Rules -> Publish
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each authenticated survivor can read & write ONLY their own profile and cloud save slots
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /saves/{saveId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // Authenticated survivors in Co-op can read & sync shared room storage lockers
+    match /coopRooms/{roomCode} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Global Survivor Leaderboard: anyone can read rankings, signed-in owners can update ONLY
+    // their own record with anti-cheat bounds validation
+    match /leaderboards/{userId} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.survivorLevel is number
+        && request.resource.data.survivorLevel >= 1
+        && request.resource.data.survivorLevel <= 50
+        && request.resource.data.zombieKills is number
+        && request.resource.data.zombieKills >= 0
+        && request.resource.data.zombieKills <= 250000
+        && request.resource.data.stageClearedLevel is number
+        && request.resource.data.stageClearedLevel >= 0
+        && request.resource.data.stageClearedLevel <= 50;
+    }
+
+    // Deny all other paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -671,10 +671,415 @@ export function createInitialQuests(): QuestDefinition[] {
         xpSkill: 'Cooking',
         xpAmount: 0.55,
         reputationDelta: 18,
+        currency: 45,
         items: [{ itemCode: 'beras_5kg', quantity: 1 }],
       },
     },
+    {
+      id: 'side_forest_timber',
+      code: 'SIDE_FOREST_TIMBER',
+      title: 'Ekspedisi Kayu & Air Hutan Rimba',
+      type: 'side',
+      scope: 'personal',
+      difficulty: 'Mudah',
+      district: 'DISTRIK_5_HUTAN',
+      locationLabel: 'Forest — Hutan Tropis & Sungai (-68m, -18m)',
+      targetX: -68,
+      targetZ: -18,
+      description:
+        'Jelajahi kawasan Forest di sisi barat sungai dan tebang pohon atau kumpulkan sumber daya alam (3 kali).',
+      loreNote: 'Jembatan kayu barat membuka jalur menuju Hutan Rimba yang kaya kayu dan air bersih.',
+      status: 'active',
+      objectives: [
+        {
+          id: 'sf_obj1',
+          description: 'Kunjungi lokasi Forest (Hutan Tropis)',
+          triggerType: 'visit_location',
+          targetCode: 'forest',
+          requiredCount: 1,
+          currentCount: 0,
+          completed: false,
+        },
+        {
+          id: 'sf_obj2',
+          description: 'Kumpulkan resource alam (tebang pohon / tambang batu / berburu)',
+          triggerType: 'gather_resource',
+          targetCode: 'any',
+          requiredCount: 3,
+          currentCount: 0,
+          completed: false,
+        },
+      ],
+      reward: {
+        xpSkill: 'Carpentry',
+        xpAmount: 0.65,
+        reputationDelta: 14,
+        currency: 55,
+        items: [
+          { itemCode: 'kapak_kayu', quantity: 1 },
+          { itemCode: 'air_mineral', quantity: 2 },
+        ],
+      },
+    },
+    {
+      id: 'side_industrial_iron',
+      code: 'SIDE_INDUSTRIAL_IRON',
+      title: 'Suplai Baja Kawasan Industri',
+      type: 'side',
+      scope: 'personal',
+      difficulty: 'Sedang',
+      district: 'DISTRIK_3_INDUSTRI',
+      locationLabel: 'Industrial Area — Pabrik & Bengkel (46m, -42m)',
+      targetX: 46,
+      targetZ: -42,
+      description:
+        'Masuki Industrial Area di timur laut, tambang bijih besi / batu quarry, dan amankan bahan crafting berat.',
+      loreNote: 'Gudang logistik pabrik menyimpan inti baja dan perkakas bengkel langka.',
+      status: 'active',
+      objectives: [
+        {
+          id: 'si_obj1',
+          description: 'Kunjungi lokasi Industrial Area',
+          triggerType: 'visit_location',
+          targetCode: 'industrial',
+          requiredCount: 1,
+          currentCount: 0,
+          completed: false,
+        },
+        {
+          id: 'si_obj2',
+          description: 'Kumpulkan bijih besi atau batu di dunia (2 kali)',
+          triggerType: 'gather_resource',
+          targetCode: 'any',
+          requiredCount: 2,
+          currentCount: 0,
+          completed: false,
+        },
+      ],
+      reward: {
+        xpSkill: 'Mechanics',
+        xpAmount: 0.7,
+        reputationDelta: 16,
+        currency: 75,
+        items: [
+          { itemCode: 'besi_logam', quantity: 5 },
+          { itemCode: 'inti_baja', quantity: 1 },
+        ],
+      },
+    },
+    {
+      id: 'side_hospital_medkit',
+      code: 'SIDE_HOSPITAL_MEDKIT',
+      title: 'Pasokan Medis Rumah Sakit Selatan',
+      type: 'side',
+      scope: 'personal',
+      difficulty: 'Sulit',
+      district: 'DISTRIK_2_PUSAT_KOTA',
+      locationLabel: 'Hospital — RSUD & Klinik Bedah (38m, 34m)',
+      targetX: 38,
+      targetZ: 34,
+      description:
+        'Kunjungi zona Hospital dan temukan perlengkapan medis dari lemari obat RSUD atau Klinik Bedah.',
+      loreNote: 'Medkit taktis di ruang bedah mampu menyelamatkan nyawa saat terjadi infeksi parah.',
+      status: 'available',
+      objectives: [
+        {
+          id: 'sh_obj1',
+          description: 'Kunjungi lokasi Hospital',
+          triggerType: 'visit_location',
+          targetCode: 'hospital',
+          requiredCount: 1,
+          currentCount: 0,
+          completed: false,
+        },
+        {
+          id: 'sh_obj2',
+          description: 'Temukan & ambil 2 item medis',
+          triggerType: 'loot_item',
+          targetCode: 'medical',
+          requiredCount: 2,
+          currentCount: 0,
+          completed: false,
+        },
+      ],
+      reward: {
+        xpSkill: 'FirstAid',
+        xpAmount: 0.85,
+        reputationDelta: 20,
+        currency: 90,
+        items: [{ itemCode: 'medkit_taktis', quantity: 2 }],
+      },
+    },
+    {
+      id: 'side_military_assault',
+      code: 'SIDE_MILITARY_ASSAULT',
+      title: 'Operasi Pengamanan Pangkalan Militer',
+      type: 'side',
+      scope: 'group',
+      difficulty: 'Ekstrem',
+      district: 'DISTRIK_5_HUTAN',
+      locationLabel: 'Military Base — Benteng Garuda (-58m, 64m)',
+      targetX: -58,
+      targetZ: 64,
+      description:
+        'Terobos Pangkalan Militer di barat daya, kalahkan zombie lapis baja, dan amankan sektor Benteng Garuda.',
+      loreNote: 'Gudang senjata militer menyimpan senapan taktis, rompi baja, dan granat fragmentasi.',
+      status: 'available',
+      objectives: [
+        {
+          id: 'sm_obj1',
+          description: 'Kunjungi lokasi Military Base',
+          triggerType: 'visit_location',
+          targetCode: 'military_base',
+          requiredCount: 1,
+          currentCount: 0,
+          completed: false,
+        },
+        {
+          id: 'sm_obj2',
+          description: 'Kalahkan 5 Zombie di lapangan',
+          triggerType: 'kill_zombie',
+          targetCode: 'any',
+          requiredCount: 5,
+          currentCount: 0,
+          completed: false,
+        },
+        {
+          id: 'sm_obj3',
+          description: 'Amankan area sektor berbahaya (Secure Area)',
+          triggerType: 'secure_area',
+          targetCode: 'any',
+          requiredCount: 1,
+          currentCount: 0,
+          completed: false,
+        },
+      ],
+      reward: {
+        xpSkill: 'Firearms',
+        xpAmount: 1.0,
+        reputationDelta: 30,
+        currency: 150,
+        items: [
+          { itemCode: 'granat_tangan', quantity: 3 },
+          { itemCode: 'amunisi_9mm', quantity: 36 },
+        ],
+      },
+    },
+    {
+      id: 'side_repair_outpost',
+      code: 'SIDE_REPAIR_OUTPOST',
+      title: 'Perbaikan & Penguatan Markas',
+      type: 'side',
+      scope: 'personal',
+      difficulty: 'Mudah',
+      district: 'DISTRIK_1_PERMUKIMAN',
+      locationLabel: 'Main Base Markas (-14m, -12m)',
+      targetX: -14,
+      targetZ: -12,
+      description:
+        'Perbaiki atau tingkatkan bagian bangunan markas / bangun struktur pertahanan agar tahan serangan gelombang zombie.',
+      loreNote: 'Dinding batu dan pintu baja menggandakan daya tahan markas dari serbuan malam.',
+      status: 'active',
+      objectives: [
+        {
+          id: 'sr_obj1',
+          description: 'Perbaiki, bangun, atau upgrade bangunan / struktur markas',
+          triggerType: 'repair_building',
+          targetCode: 'any',
+          requiredCount: 1,
+          currentCount: 0,
+          completed: false,
+        },
+      ],
+      reward: {
+        xpSkill: 'Carpentry',
+        xpAmount: 0.6,
+        reputationDelta: 12,
+        currency: 60,
+        items: [
+          { itemCode: 'batu_bata', quantity: 6 },
+          { itemCode: 'kayu_papan', quantity: 6 },
+        ],
+      },
+    },
+    {
+      id: 'side_rescue_specialists',
+      code: 'SIDE_RESCUE_CREW',
+      title: 'Selamatkan Penyintas Terjebak',
+      type: 'side',
+      scope: 'group',
+      difficulty: 'Sedang',
+      district: 'DISTRIK_2_PUSAT_KOTA',
+      locationLabel: 'Sekitar Wanasurya & City',
+      targetX: 18,
+      targetZ: 8,
+      description:
+        'Temukan dan selamatkan penyintas yang terjebak agar bergabung membantu pekerjaan di markas.',
+      loreNote: 'Semakin banyak kru penyintas, semakin kuat produksi sumber daya dan pertahanan markas.',
+      status: 'active',
+      objectives: [
+        {
+          id: 'sn_obj1',
+          description: 'Selamatkan 1 Penyintas terjebak (Rescue Survivor)',
+          triggerType: 'rescue_npc',
+          targetCode: 'any',
+          requiredCount: 1,
+          currentCount: 0,
+          completed: false,
+        },
+      ],
+      reward: {
+        xpSkill: 'Survival',
+        xpAmount: 0.7,
+        reputationDelta: 22,
+        currency: 80,
+        items: [{ itemCode: 'molotov_rakitan', quantity: 2 }],
+      },
+    },
+    ...generateDailyChallenges(1),
   ];
+}
+
+export function generateDailyChallenges(dayCount: number): QuestDefinition[] {
+  const d = Math.max(1, Math.floor(dayCount));
+  return [
+    {
+      id: `daily_${d}_combat`,
+      code: `DAILY-${d}A`,
+      dailyDay: d,
+      title: 'Daily: Perimeter Sweep',
+      type: 'daily',
+      scope: 'personal',
+      difficulty: 'Mudah',
+      district: 'DISTRIK_1_PERMUKIMAN',
+      locationLabel: 'Wanasurya Sector',
+      targetX: -14,
+      targetZ: -12,
+      description: 'Defeat 4 zombies around Wanasurya.',
+      loreNote: 'Keep the perimeter clear before nightfall.',
+      status: 'active',
+      objectives: [
+        {
+          id: `obj_d${d}_kill`,
+          description: 'Defeat 4 Zombies',
+          triggerType: 'kill_zombie',
+          targetCode: 'any',
+          requiredCount: 4,
+          currentCount: 0,
+          completed: false,
+        },
+      ],
+      reward: {
+        xpSkill: 'Melee',
+        xpAmount: 0.6,
+        reputationDelta: 8,
+        currency: 35,
+        items: [{ itemCode: 'perban_steril', quantity: 2 }],
+      },
+    },
+    {
+      id: `daily_${d}_scavenge`,
+      code: `DAILY-${d}B`,
+      dailyDay: d,
+      title: d % 2 === 1 ? 'Daily: Natural Harvest' : 'Daily: Supply Run',
+      type: 'daily',
+      scope: 'personal',
+      difficulty: 'Mudah',
+      district: d % 2 === 1 ? 'DISTRIK_5_HUTAN' : 'DISTRIK_2_PUSAT_KOTA',
+      locationLabel: d % 2 === 1 ? 'Forest / Outskirts' : 'Nearby Containers',
+      targetX: d % 2 === 1 ? -64 : 16,
+      targetZ: d % 2 === 1 ? -16 : -12,
+      description:
+        d % 2 === 1
+          ? 'Gather 2 natural resources (trees, rocks, berries) or loot supplies.'
+          : 'Loot 3 supply items.',
+      loreNote: 'Fresh supplies keep the base crew going.',
+      status: 'active',
+      objectives: [
+        d % 2 === 1
+          ? {
+              id: `obj_d${d}_gather`,
+              description: 'Gather 2 natural resources',
+              triggerType: 'gather_resource',
+              targetCode: 'any',
+              requiredCount: 2,
+              currentCount: 0,
+              completed: false,
+            }
+          : {
+              id: `obj_d${d}_loot`,
+              description: 'Loot 3 items',
+              triggerType: 'loot_item',
+              targetCode: 'any',
+              requiredCount: 3,
+              currentCount: 0,
+              completed: false,
+            },
+      ],
+      reward: {
+        xpSkill: 'Survival',
+        xpAmount: 0.6,
+        reputationDelta: 8,
+        currency: 40,
+        items: [{ itemCode: 'kayu_papan', quantity: 4 }],
+      },
+    },
+    {
+      id: `daily_${d}_base`,
+      code: `DAILY-${d}C`,
+      dailyDay: d,
+      title: d % 2 === 1 ? 'Daily: Fortify Base' : 'Daily: Workshop Duty',
+      type: 'daily',
+      scope: 'personal',
+      difficulty: 'Sedang',
+      district: 'DISTRIK_1_PERMUKIMAN',
+      locationLabel: 'Main Base',
+      targetX: -14,
+      targetZ: -12,
+      description:
+        d % 2 === 1
+          ? 'Build a structure or upgrade Base.'
+          : 'Craft 1 item at a workstation.',
+      loreNote: 'Preparation beats panic.',
+      status: 'active',
+      objectives: [
+        d % 2 === 1
+          ? {
+              id: `obj_d${d}_build`,
+              description: 'Build or upgrade Base',
+              triggerType: 'build_structure',
+              targetCode: 'any',
+              requiredCount: 1,
+              currentCount: 0,
+              completed: false,
+            }
+          : {
+              id: `obj_d${d}_craft`,
+              description: 'Craft 1 item',
+              triggerType: 'craft_item',
+              targetCode: 'any',
+              requiredCount: 1,
+              currentCount: 0,
+              completed: false,
+            },
+      ],
+      reward: {
+        xpSkill: 'Carpentry',
+        xpAmount: 0.8,
+        reputationDelta: 10,
+        currency: 50,
+        items: [{ itemCode: 'besi_logam', quantity: 2 }],
+      },
+    },
+  ];
+}
+
+export function rotateDailyChallenges(
+  quests: QuestDefinition[],
+  newDay: number
+): QuestDefinition[] {
+  const nonDaily = quests.filter((q) => q.type !== 'daily');
+  return [...nonDaily, ...generateDailyChallenges(newDay)];
 }
 
 export function createInitialDynamicEvents(): DynamicWorldEvent[] {
@@ -1155,8 +1560,14 @@ export function evaluateQuestAction(
       const triggerMatches =
         obj.triggerType === triggerType ||
         (obj.triggerType === 'consume_item' && triggerType === 'use_item') ||
-        (obj.triggerType === 'reach_zone' && triggerType === 'discover_chunk') ||
-        (obj.triggerType === 'repair_vehicle' && triggerType === 'drive_vehicle');
+        (obj.triggerType === 'reach_zone' && (triggerType === 'discover_chunk' || triggerType === 'visit_location')) ||
+        (obj.triggerType === 'repair_vehicle' && triggerType === 'drive_vehicle') ||
+        (obj.triggerType === 'build_structure' && triggerType === 'upgrade_base') ||
+        (obj.triggerType === 'repair_building' &&
+          (triggerType === 'repair_structure' ||
+            triggerType === 'upgrade_base' ||
+            triggerType === 'build_structure')) ||
+        (obj.triggerType === 'kill_zombie' && triggerType === 'kill_boss');
       if (!triggerMatches) continue;
 
       const targetMatches =
@@ -1165,7 +1576,7 @@ export function evaluateQuestAction(
         targetCode === 'any' ||
         obj.targetCode.toLowerCase() === targetCode.toLowerCase() ||
         (obj.targetCode === 'medical' &&
-          ['perban_steril', 'antiseptik', 'obat_antibiotik', 'medical'].includes(targetCode));
+          ['perban_steril', 'antiseptik', 'obat_antibiotik', 'medkit_taktis', 'medical'].includes(targetCode));
 
       if (targetMatches) {
         obj.currentCount = Math.min(obj.requiredCount, obj.currentCount + amount);

@@ -1,455 +1,477 @@
-import React, { useState } from 'react';
-import { X, Package, ArrowRightLeft, Trash2, Utensils, Shield, Wrench, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { InventoryItemInstance, WorldContainer, EquipmentSlotType } from '../game/types';
+import React, { useEffect, useState } from 'react';
+import {
+  Package,
+  Trash2,
+  Shield,
+  Archive,
+  Users,
+  Coins,
+  ArrowRightLeft,
+  Check,
+} from 'lucide-react';
+import {
+  EquipmentSlotType,
+  InventoryItemInstance,
+  QuickSlotBinding,
+  StorageContainerState,
+  WorldContainer,
+} from '../game/types';
 import { INDONESIAN_ITEMS } from '../game/itemsData';
-import { calculateInventoryWeight, calculateEquipmentBonuses } from '../game/rules';
+import { calculateEquipmentBonuses, calculateInventoryWeight } from '../game/rules';
+import { soundEngine } from '../game/sound';
+import { calculateItemListWeight } from '../game/tradingStorage';
+import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
+
+export type InventoryRightTab = 'loot' | 'personal' | 'shared';
 
 interface InventoryModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialRightTab?: InventoryRightTab;
+  currency: number;
   inventory: InventoryItemInstance[];
   maxWeight: number;
   nearbyContainers: WorldContainer[];
   activeContainerId: string | null;
+  personalStorage: StorageContainerState;
+  sharedStorage: StorageContainerState;
   onSelectContainer: (id: string | null) => void;
   onUseItem: (item: InventoryItemInstance) => void;
   onEquipItem: (item: InventoryItemInstance) => void;
   onDropItem: (item: InventoryItemInstance) => void;
   onLootContainerItem: (containerId: string, itemInstanceId: string) => void;
   onStoreToContainer: (containerId: string, itemInstanceId: string) => void;
+  onDepositStorage: (scope: 'personal' | 'shared', itemInstanceId: string) => void;
+  onWithdrawStorage: (scope: 'personal' | 'shared', storageItemId: string) => void;
+  quickSlots?: QuickSlotBinding[];
+  onAssignQuickSlot?: (slotIndex: number, itemCode: string | null) => void;
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
   isOpen,
   onClose,
+  initialRightTab = 'loot',
+  currency,
   inventory,
   maxWeight,
   nearbyContainers,
   activeContainerId,
+  personalStorage,
+  sharedStorage,
   onSelectContainer,
   onUseItem,
   onEquipItem,
   onDropItem,
   onLootContainerItem,
   onStoreToContainer,
+  onDepositStorage,
+  onWithdrawStorage,
+  quickSlots = [],
+  onAssignQuickSlot,
 }) => {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
+  const [rightTab, setRightTab] = useState<InventoryRightTab>(initialRightTab);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRightTab(initialRightTab);
+    }
+  }, [isOpen, initialRightTab]);
 
   if (!isOpen) return null;
 
   const totalWeight = calculateInventoryWeight(inventory);
-  const weightPercent = Math.min(100, Math.round((totalWeight / maxWeight) * 100));
-  const activeContainer = nearbyContainers.find((c) => c.id === activeContainerId) || nearbyContainers[0] || null;
+  const equipBonuses = calculateEquipmentBonuses(inventory);
+  const activeContainer =
+    nearbyContainers.find((c) => c.id === activeContainerId) || nearbyContainers[0] || null;
   const selectedItem = inventory.find((i) => i.id === selectedItemId) || null;
-  const selectedCatalog = selectedItem ? INDONESIAN_ITEMS[selectedItem.itemCode] : null;
+  const selectedDef = selectedItem ? INDONESIAN_ITEMS[selectedItem.itemCode] : null;
 
   const filteredInventory = inventory.filter((item) => {
     if (filterCategory === 'ALL') return true;
-    const cat = INDONESIAN_ITEMS[item.itemCode]?.category;
-    return cat === filterCategory;
+    return INDONESIAN_ITEMS[item.itemCode]?.category === filterCategory;
   });
 
-  const equipBonuses = calculateEquipmentBonuses(inventory);
+  const activeStorage = rightTab === 'shared' ? sharedStorage : personalStorage;
+  const activeStorageWeight = calculateItemListWeight(activeStorage.items);
 
-  const equipmentSlots: Array<{ slot: EquipmentSlotType; label: string; icon: string }> = [
-    { slot: 'helmet', label: 'Helmet', icon: '🪖' },
-    { slot: 'body_armor', label: 'Body Armor', icon: '🦺' },
-    { slot: 'backpack', label: 'Backpack', icon: '🎒' },
-    { slot: 'main_weapon', label: 'Main Weapon', icon: '🔪' },
-    { slot: 'secondary_weapon', label: 'Secondary', icon: '🔫' },
+  const equipmentSlots: Array<{ slot: EquipmentSlotType; label: string }> = [
+    { slot: 'helmet', label: 'Helmet' },
+    { slot: 'body_armor', label: 'Armor' },
+    { slot: 'backpack', label: 'Pack' },
+    { slot: 'main_weapon', label: 'Main' },
+    { slot: 'secondary_weapon', label: 'Sidearm' },
   ];
 
-  const categories = [
-    { id: 'ALL', label: 'Semua' },
-    { id: 'Weapons', label: 'Senjata' },
-    { id: 'Clothing', label: 'Equipment' },
-    { id: 'Ammunition', label: 'Amunisi' },
-    { id: 'Food', label: 'Makanan' },
-    { id: 'Drink', label: 'Minuman' },
-    { id: 'Medical', label: 'Medis' },
-    { id: 'Materials', label: 'Material' },
-    { id: 'Tools', label: 'Perkakas' },
-  ];
+  const categories = ['ALL', 'Weapons', 'Food', 'Drink', 'Medical', 'Materials', 'Tools', 'Clothing'];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090B0A]/85 p-4 font-sans text-[#E8E4D9]">
-      <div className="w-full max-w-5xl bg-[#111412] border border-[#2D352E] shadow-2xl flex flex-col max-h-[88vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-[#161A17] border-b border-[#2D352E]">
-          <div className="flex items-center gap-3">
-            <Package className="w-5 h-5 text-[#D96B27]" />
-            <div>
-              <h2 className="text-base font-bold tracking-wider uppercase text-[#E8E4D9]">
-                Ransel Taktis & Looting Kontainer
-              </h2>
-              <p className="text-[11px] font-mono text-[#949E95]">
-                GRID INVENTORY 6x5 • ANTI-DUPLICATION TRANSACTION LOCK ACTIVE
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
+    <GameModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Inventory & Storage"
+      icon={<Package className="w-5 h-5" />}
+      testId="inventory-modal"
+      headerRight={
+        <div className="flex items-center gap-2 text-xs font-mono">
+          <span
+            data-testid="inv-currency-badge"
+            className="flex items-center gap-1 px-2 py-1 bg-[#0d100e] border border-[#2d372f] rounded text-[#fde047] font-bold"
+          >
+            <Coins className="w-3.5 h-3.5" /> {currency} KPN
+          </span>
+          <span
+            data-testid="inv-defense-badge"
+            className="hidden sm:flex items-center gap-1 px-2 py-1 bg-[#0d100e] border border-[#2d372f] rounded text-[#7dd3fc]"
+          >
+            <Shield className="w-3.5 h-3.5" /> +{equipBonuses.defense}
+          </span>
+          <span
+            className={`px-2 py-1 bg-[#0d100e] border border-[#2d372f] rounded font-bold tabular-nums ${
+              totalWeight > maxWeight ? 'text-[#ef4444]' : 'text-[#e7e5df]'
+            }`}
+          >
+            {totalWeight.toFixed(1)}/{maxWeight.toFixed(0)}kg
+          </span>
+        </div>
+      }
+    >
+      {/* 5-Slot Equipment Strip (Single horizontal scrollable strip on mobile Portrait so it never wastes 3 rows) */}
+      <div
+        data-testid="equipment-slots-bar"
+        className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#141916] border-b border-[#242d26] flex sm:grid sm:grid-cols-5 gap-1.5 overflow-x-auto touch-pan-x shrink-0"
+      >
+        {equipmentSlots.map(({ slot, label }) => {
+          const inst = equipBonuses.equippedBySlot[slot] || null;
+          const def = inst ? INDONESIAN_ITEMS[inst.itemCode] : null;
+          return (
             <div
-              data-testid="inv-defense-badge"
-              className="flex items-center gap-1.5 bg-[#0D100E] border border-[#2D352E] px-2.5 py-1.5 text-xs font-mono"
-            >
-              <Shield className="w-3.5 h-3.5 text-[#38bdf8]" />
-              <span className="text-[#949E95]">DEF:</span>
-              <span className="font-bold text-[#7dd3fc]">+{equipBonuses.defense}</span>
-            </div>
-            <div className="flex items-center gap-2 bg-[#0D100E] border border-[#2D352E] px-3 py-1.5">
-              <span className="text-xs font-mono text-[#949E95]">BEBAN:</span>
-              <span
-                className={`text-sm font-mono font-bold ${
-                  totalWeight > maxWeight ? 'text-[#C82829]' : 'text-[#E5A93C]'
-                }`}
-              >
-                {totalWeight.toFixed(1)} / {maxWeight.toFixed(1)} KG ({weightPercent}%)
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 bg-[#1A201C] hover:bg-[#28312A] border border-[#2D352E] text-[#949E95] hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* 5-Slot Equipment Bar (Helmet, Body Armor, Backpack, Main Weapon, Secondary Weapon) */}
-        <div
-          data-testid="equipment-slots-bar"
-          className="px-5 py-2.5 bg-[#131714] border-b border-[#262E28] grid grid-cols-2 sm:grid-cols-5 gap-2"
-        >
-          {equipmentSlots.map(({ slot, label, icon }) => {
-            const equippedInst = equipBonuses.equippedBySlot[slot] || null;
-            const equippedDef = equippedInst ? INDONESIAN_ITEMS[equippedInst.itemCode] : null;
-            return (
-              <div
-                key={slot}
-                data-testid={`equip-slot-${slot}`}
-                className={`px-2.5 py-1.5 border text-xs font-mono flex items-center justify-between ${
-                  equippedDef
-                    ? 'bg-[#17231b] border-[#3B8246] text-[#E8E4D9]'
-                    : 'bg-[#0D100E] border-[#242B25] text-[#68736A]'
-                }`}
-              >
-                <div className="truncate">
-                  <div className="text-[10px] uppercase text-[#949E95]">
-                    {icon} {label}
-                  </div>
-                  <div className="font-bold text-[11px] truncate">
-                    {equippedDef ? equippedDef.name : 'Kosong'}
-                  </div>
-                </div>
-                {equippedDef?.equipmentStats?.defenseBonus && (
-                  <span className="text-[10px] px-1 bg-[#0D100E] border border-[#38bdf8]/40 text-[#7dd3fc]">
-                    +{equippedDef.equipmentStats.defenseBonus} DEF
-                  </span>
-                )}
-                {equippedDef?.equipmentStats?.capacityBonusKg && (
-                  <span className="text-[10px] px-1 bg-[#0D100E] border border-[#facc15]/40 text-[#fde047]">
-                    +{equippedDef.equipmentStats.capacityBonusKg} KG
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Category Filter Bar */}
-        <div className="flex items-center gap-1.5 px-5 py-2.5 bg-[#0D100E] border-b border-[#242B25] overflow-x-auto">
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setFilterCategory(cat.id)}
-              className={`px-3 py-1 text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer ${
-                filterCategory === cat.id
-                  ? 'bg-[#D96B27] text-[#0D0F0E] border-[#E87A35] font-bold'
-                  : 'bg-[#161A17] text-[#949E95] border-[#262E28] hover:text-white'
+              key={slot}
+              data-testid={`equip-slot-${slot}`}
+              className={`min-w-[104px] sm:min-w-0 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded border text-xs font-mono truncate shrink-0 sm:shrink ${
+                def
+                  ? 'bg-[#17231b] border-[#2f663a] text-white'
+                  : 'bg-[#0d100e] border-[#232b25] text-[#667068]'
               }`}
             >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Main Dual Grid */}
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-          {/* Left Column: Player Inventory Grid (7 cols) */}
-          <div className="lg:col-span-7 p-5 flex flex-col border-b lg:border-b-0 lg:border-r border-[#2D352E] overflow-y-auto">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-mono uppercase tracking-widest text-[#949E95]">
-                SLOT RANSEL SURVIVOR ({inventory.length}/30 SLOT)
-              </span>
-              {totalWeight > maxWeight && (
-                <span className="flex items-center gap-1 text-xs font-mono text-[#C82829]">
-                  <AlertTriangle className="w-3.5 h-3.5" /> KELEBIHAN BEBAN (GERAK LAMBAT)
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {filteredInventory.map((item) => {
-                const def = INDONESIAN_ITEMS[item.itemCode];
-                if (!def) return null;
-                const isSelected = selectedItemId === item.id;
-                const isConsumable = Boolean(def.consumableEffects);
-                const isEquippable = Boolean(def.weaponStats || def.equipmentStats);
-
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => setSelectedItemId(item.id)}
-                    className={`p-3 border cursor-pointer transition-all flex flex-col justify-between ${
-                      isSelected
-                        ? 'bg-[#212823] border-[#D96B27]'
-                        : 'bg-[#151916] border-[#262E28] hover:border-[#3D4A40]'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-1">
-                        <span className="text-xs font-bold text-[#E8E4D9] leading-tight">
-                          {def.icon} {def.name}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 bg-[#0D100E] border border-[#2D352E] text-[#E5A93C]">
-                          x{item.quantity}
-                        </span>
-                      </div>
-                      <div className="text-[10px] font-mono text-[#949E95] mt-1">
-                        {(def.weight * item.quantity).toFixed(2)} kg • {def.category.toUpperCase()}
-                        {def.rarity ? ` • ${def.rarity.toUpperCase()}` : ''}
-                      </div>
-                    </div>
-
-                    <div className="mt-2.5 pt-2 border-t border-[#222823] flex items-center justify-between">
-                      {item.isEquipped ? (
-                        <span className="text-[10px] font-mono font-bold text-[#3B8246] flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3" /> DIPAKAI
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-mono text-[#68736A]">
-                          DUR: {item.durability}%
-                        </span>
-                      )}
-
-                      <div className="flex items-center gap-1">
-                        {isConsumable && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onUseItem(item);
-                            }}
-                            className="px-2 py-0.5 bg-[#3B8246] hover:bg-[#489955] text-[10px] font-mono font-bold text-white cursor-pointer"
-                          >
-                            PAKAI
-                          </button>
-                        )}
-                        {isEquippable && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onEquipItem(item);
-                            }}
-                            className="px-2 py-0.5 bg-[#D96B27] hover:bg-[#E87A35] text-[10px] font-mono font-bold text-[#0D0F0E] cursor-pointer"
-                          >
-                            EQUIP
-                          </button>
-                        )}
-                        {activeContainer && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onStoreToContainer(activeContainer.id, item.id);
-                            }}
-                            title="Simpan ke Kontainer"
-                            className="p-1 bg-[#1D241F] hover:bg-[#2D3730] text-[#949E95] hover:text-white border border-[#2D352E] cursor-pointer"
-                          >
-                            <ArrowRightLeft className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Selected Item Detail Inspector */}
-            {selectedItem && selectedCatalog && (
-              <div className="mt-auto pt-4">
-                <div className="p-3.5 bg-[#161B18] border border-[#2D352E] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-[#E8E4D9]">
-                        {selectedCatalog.icon} {selectedCatalog.name}
-                      </span>
-                      <span className="text-xs font-mono text-[#E5A93C]">
-                        ({selectedCatalog.weight} kg / unit)
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#949E95] mt-1">{selectedCatalog.description}</p>
-                    <div className="flex flex-wrap gap-3 mt-1.5 text-[11px] font-mono text-[#A6B3A8]">
-                      {selectedCatalog.weaponStats && (
-                        <span>DAMAGE: {selectedCatalog.weaponStats.damage}</span>
-                      )}
-                      {selectedCatalog.consumableEffects?.hunger && (
-                        <span>LAPAR: +{selectedCatalog.consumableEffects.hunger}</span>
-                      )}
-                      {selectedCatalog.consumableEffects?.thirst && (
-                        <span>HAUS: +{selectedCatalog.consumableEffects.thirst}</span>
-                      )}
-                      {selectedCatalog.consumableEffects?.health && (
-                        <span>DARAH: +{selectedCatalog.consumableEffects.health}</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {selectedCatalog.consumableEffects && (
-                      <button
-                        type="button"
-                        onClick={() => onUseItem(selectedItem)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-[#3B8246] hover:bg-[#479953] text-xs font-mono font-bold text-white cursor-pointer"
-                      >
-                        <Utensils className="w-3.5 h-3.5" /> KONSUMSI / OBATI
-                      </button>
-                    )}
-                    {selectedCatalog.weaponStats && (
-                      <button
-                        type="button"
-                        onClick={() => onEquipItem(selectedItem)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D96B27] hover:bg-[#E87A35] text-xs font-mono font-bold text-[#0D0F0E] cursor-pointer"
-                      >
-                        <Shield className="w-3.5 h-3.5" /> PASANG SENJATA
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDropItem(selectedItem);
-                        setSelectedItemId(null);
-                      }}
-                      className="flex items-center gap-1 px-2.5 py-1.5 bg-[#261616] hover:bg-[#3B1E1E] border border-[#5A2727] text-xs font-mono text-[#E06C6D] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> BUANG
-                    </button>
-                  </div>
-                </div>
+              <div className="text-[9px] sm:text-[10px] uppercase text-[#949e95]">{label}</div>
+              <div className="font-bold text-[11px] sm:text-xs truncate">
+                {def ? `${def.icon} ${def.name}` : 'Empty'}
               </div>
-            )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Main Split Grid: Single smooth scroll on Portrait (<640px), independent side-by-side 2-pane on Landscape/Tablet/Desktop (>=640px) */}
+      <div className="flex-1 flex flex-col sm:grid sm:grid-cols-12 overflow-y-auto sm:overflow-hidden min-h-0">
+        {/* Left: Backpack Grid */}
+        <div className="sm:col-span-7 p-3 sm:p-4 flex flex-col border-b sm:border-b-0 sm:border-r border-[#263028] sm:overflow-y-auto gap-2.5 sm:gap-3 shrink-0 sm:shrink sm:min-h-0">
+          {/* Category Filters */}
+          <div className="flex items-center gap-1 overflow-x-auto touch-pan-x pb-1 shrink-0">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  soundEngine.playButtonClick();
+                  setFilterCategory(cat);
+                }}
+                className={`px-2.5 py-1 text-[11px] font-mono uppercase rounded border cursor-pointer shrink-0 ${
+                  filterCategory === cat
+                    ? 'bg-[#eab308] text-[#090c0a] border-[#fef08a] font-bold'
+                    : 'bg-[#151a17] text-[#949e95] border-[#252f27] hover:text-white'
+                }`}
+              >
+                {cat === 'ALL' ? 'All' : cat}
+              </button>
+            ))}
           </div>
 
-          {/* Right Column: Nearby Containers & Looting (5 cols) */}
-          <div className="lg:col-span-5 p-5 bg-[#0E110F] flex flex-col overflow-y-auto">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-mono uppercase tracking-widest text-[#D96B27]">
-                KONTAINER SEKITAR ({nearbyContainers.length})
-              </span>
-              <span className="text-[11px] font-mono text-[#949E95]">RADIUS LOOT: 4.5M</span>
-            </div>
-
-            {/* Container Selector Tabs */}
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              {nearbyContainers.map((cont) => (
+          {/* Item Cards */}
+          <div data-testid="inventory-item-grid" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {filteredInventory.map((item) => {
+              const def = INDONESIAN_ITEMS[item.itemCode];
+              if (!def) return null;
+              const isSelected = selectedItemId === item.id;
+              return (
                 <button
-                  key={cont.id}
+                  key={item.id}
                   type="button"
-                  onClick={() => onSelectContainer(cont.id)}
-                  className={`px-2.5 py-1.5 text-xs font-mono border transition-colors cursor-pointer ${
-                    activeContainer?.id === cont.id
-                      ? 'bg-[#212823] border-[#D96B27] text-[#E8E4D9] font-bold'
-                      : 'bg-[#151916] border-[#262E28] text-[#949E95] hover:text-white'
+                  onClick={() => {
+                    soundEngine.playInventoryClick();
+                    setSelectedItemId(isSelected ? null : item.id);
+                  }}
+                  className={`p-2.5 rounded border text-left transition-colors cursor-pointer flex flex-col justify-between gap-1.5 ${
+                    isSelected
+                      ? 'bg-[#1e2721] border-[#eab308]'
+                      : 'bg-[#151a17] border-[#252f27] hover:border-[#3c4b40]'
                   }`}
                 >
-                  {cont.name} ({cont.items.length})
-                </button>
-              ))}
-            </div>
-
-            {activeContainer ? (
-              <div className="flex-1 flex flex-col">
-                <div className="p-3 bg-[#151916] border border-[#262E28] mb-3 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-bold text-[#E8E4D9]">{activeContainer.name}</div>
-                    <div className="text-[10px] font-mono text-[#949E95] uppercase">
-                      TIPE: {activeContainer.type} • ZONA: {activeContainer.zone}
-                    </div>
+                  <div className="flex items-start justify-between gap-1">
+                    <span className="text-xs font-bold text-[#f5f5f4] leading-snug line-clamp-2">
+                      {def.icon} {def.name}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-[#0d100e] border border-[#28322a] rounded text-[#fde047] shrink-0">
+                      x{item.quantity}
+                    </span>
                   </div>
-                  {activeContainer.items.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        activeContainer.items.forEach((it) =>
-                          onLootContainerItem(activeContainer.id, it.id)
-                        );
-                      }}
-                      className="px-2.5 py-1 bg-[#D96B27] hover:bg-[#E87A35] text-[#0D0F0E] text-xs font-mono font-bold cursor-pointer"
-                    >
-                      AMBIL SEMUA
-                    </button>
-                  )}
+                  <div className="flex items-center justify-between text-[10px] font-mono text-[#949e95]">
+                    <span>{(def.weight * item.quantity).toFixed(1)}kg</span>
+                    {item.isEquipped && (
+                      <span className="text-[#4ade80] font-bold flex items-center gap-0.5">
+                        <Check className="w-3 h-3" /> Equipped
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Contextual Item Inspector (Appears ONLY when an item is selected) */}
+          {selectedItem && selectedDef && (
+            <div
+              data-testid="inventory-item-inspector"
+              className="mt-auto p-3 bg-[#161c18] border border-[#eab308]/60 rounded space-y-2.5"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white truncate">
+                    {selectedDef.icon} {selectedDef.name}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#a8a29e] mt-0.5">
+                    {selectedDef.weight}kg · {selectedDef.category}
+                    {selectedDef.weaponStats ? ` · DMG ${selectedDef.weaponStats.damage}` : ''}
+                    {selectedDef.consumableEffects?.health ? ` · +${selectedDef.consumableEffects.health} HP` : ''}
+                    {selectedDef.consumableEffects?.hunger ? ` · +${selectedDef.consumableEffects.hunger} Food` : ''}
+                    {selectedDef.consumableEffects?.thirst ? ` · +${selectedDef.consumableEffects.thirst} Water` : ''}
+                  </div>
                 </div>
 
-                {activeContainer.items.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-[#262E28] p-8 text-center">
-                    <Wrench className="w-7 h-7 text-[#48524A] mb-2" />
-                    <p className="text-xs font-mono text-[#949E95]">
-                      Kontainer ini sudah kosong. Cari bangunan atau warung lain di sekitar zona.
-                    </p>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {selectedDef.consumableEffects && (
+                    <GameButton size="sm" variant="success" onClick={() => onUseItem(selectedItem)}>
+                      Use
+                    </GameButton>
+                  )}
+                  {(selectedDef.weaponStats || selectedDef.equipmentStats) && (
+                    <GameButton size="sm" variant="amber" onClick={() => onEquipItem(selectedItem)}>
+                      Equip
+                    </GameButton>
+                  )}
+                  {rightTab === 'loot' && activeContainer && (
+                    <GameButton
+                      size="sm"
+                      variant="secondary"
+                      icon={<ArrowRightLeft className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        onStoreToContainer(activeContainer.id, selectedItem.id);
+                        setSelectedItemId(null);
+                      }}
+                    >
+                      Store
+                    </GameButton>
+                  )}
+                  {(rightTab === 'personal' || rightTab === 'shared') && (
+                    <GameButton
+                      size="sm"
+                      variant="secondary"
+                      icon={<Archive className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        onDepositStorage(rightTab, selectedItem.id);
+                        setSelectedItemId(null);
+                      }}
+                    >
+                      Deposit
+                    </GameButton>
+                  )}
+                  <GameButton
+                    size="sm"
+                    variant="danger"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    onClick={() => {
+                      onDropItem(selectedItem);
+                      setSelectedItemId(null);
+                    }}
+                  >
+                    Drop
+                  </GameButton>
+                </div>
+              </div>
+
+              {/* Custom Item Shortcut Binding Row (Slots 1-6, Zero Duplication) */}
+              {onAssignQuickSlot && (
+                <div className="pt-2 border-t border-[#263028] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="text-[#949e95]">Quick Shortcut (Keys 1-6):</span>
+                  <div className="flex items-center gap-1">
+                    {[0, 1, 2, 3, 4, 5].map((slotIdx) => {
+                      const bound = quickSlots.find((s) => s.slotIndex === slotIdx);
+                      const isThisItem = bound?.itemCode === selectedItem.itemCode;
+                      const boundIcon = bound?.itemCode ? INDONESIAN_ITEMS[bound.itemCode]?.icon : null;
+                      return (
+                        <button
+                          key={slotIdx}
+                          type="button"
+                          data-testid={`assign-quickslot-${slotIdx + 1}`}
+                          onClick={() => {
+                            soundEngine.playInventoryClick();
+                            onAssignQuickSlot(slotIdx, isThisItem ? null : selectedItem.itemCode);
+                          }}
+                          title={
+                            isThisItem
+                              ? `Remove from Slot ${slotIdx + 1}`
+                              : `Bind ${selectedDef.name} to Slot ${slotIdx + 1}`
+                          }
+                          className={`h-7 px-2 rounded border text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                            isThisItem
+                              ? 'bg-[#eab308] border-[#fef08a] text-[#090c0a]'
+                              : 'bg-[#101411] hover:bg-[#1e2620] border-[#2e3a31] text-[#d6d3cd]'
+                          }`}
+                        >
+                          <span>{slotIdx + 1}</span>
+                          {boundIcon && <span className="text-[11px]">{boundIcon}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Loot / Personal Storage / Shared Storage */}
+        <div className="sm:col-span-5 bg-[#0e120f] flex flex-col sm:overflow-hidden shrink-0 sm:shrink sm:min-h-0">
+          <GameTabs<InventoryRightTab>
+            active={rightTab}
+            onChange={setRightTab}
+            tabs={[
+              { id: 'loot', label: 'Loot', badge: nearbyContainers.length },
+              { id: 'personal', label: 'Personal', icon: <Archive className="w-3.5 h-3.5" />, badge: personalStorage.items.length },
+              { id: 'shared', label: 'Shared', icon: <Users className="w-3.5 h-3.5" />, badge: sharedStorage.items.length },
+            ]}
+          />
+
+          <div className="flex-1 p-3 sm:p-4 sm:overflow-y-auto space-y-2.5 sm:space-y-3">
+            {rightTab === 'loot' ? (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {nearbyContainers.map((cont) => (
+                    <button
+                      key={cont.id}
+                      type="button"
+                      onClick={() => onSelectContainer(cont.id)}
+                      className={`px-2.5 py-1 text-xs font-mono rounded border cursor-pointer ${
+                        activeContainer?.id === cont.id
+                          ? 'bg-[#1e2721] border-[#eab308] text-white font-bold'
+                          : 'bg-[#151a17] border-[#252f27] text-[#949e95] hover:text-white'
+                      }`}
+                    >
+                      {cont.name} ({cont.items.length})
+                    </button>
+                  ))}
+                </div>
+
+                {activeContainer ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-mono font-bold text-[#fde047] truncate">
+                        {activeContainer.name}
+                      </span>
+                      {activeContainer.items.length > 0 && (
+                        <GameButton
+                          size="sm"
+                          variant="amber"
+                          onClick={() =>
+                            activeContainer.items.forEach((it) =>
+                              onLootContainerItem(activeContainer.id, it.id)
+                            )
+                          }
+                        >
+                          Take All
+                        </GameButton>
+                      )}
+                    </div>
+
+                    {activeContainer.items.length === 0 ? (
+                      <div className="py-8 text-center text-xs font-mono text-[#6e7870] border border-dashed border-[#263028] rounded">
+                        Empty
+                      </div>
+                    ) : (
+                      activeContainer.items.map((cItem) => {
+                        const def = INDONESIAN_ITEMS[cItem.itemCode];
+                        if (!def) return null;
+                        return (
+                          <div
+                            key={cItem.id}
+                            className="px-3 py-2 bg-[#151a17] border border-[#252f27] rounded flex items-center justify-between gap-2 text-xs font-mono"
+                          >
+                            <span className="truncate text-[#e7e5df]">
+                              {def.icon} {def.name} x{cItem.quantity}
+                            </span>
+                            <GameButton
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => onLootContainerItem(activeContainer.id, cItem.id)}
+                            >
+                              Take
+                            </GameButton>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    {activeContainer.items.map((cItem) => {
-                      const def = INDONESIAN_ITEMS[cItem.itemCode];
+                  <div className="py-10 text-center text-xs font-mono text-[#6e7870]">
+                    No containers nearby.
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="space-y-3">
+                <StatBar
+                  label={rightTab === 'shared' ? 'Shared Co-op Storage' : 'Personal Base Storage'}
+                  value={activeStorageWeight}
+                  max={activeStorage.maxWeightKg}
+                  valueLabel={`${activeStorageWeight.toFixed(1)}/${activeStorage.maxWeightKg}kg`}
+                  colorClass="bg-[#38bdf8]"
+                />
+                {activeStorage.items.length === 0 ? (
+                  <div className="py-8 text-center text-xs font-mono text-[#6e7870] border border-dashed border-[#263028] rounded">
+                    Empty — Select an item on the left to Deposit.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {activeStorage.items.map((sItem) => {
+                      const def = INDONESIAN_ITEMS[sItem.itemCode];
                       if (!def) return null;
                       return (
                         <div
-                          key={cItem.id}
-                          className="p-2.5 bg-[#151916] border border-[#262E28] hover:border-[#3D4A40] flex items-center justify-between"
+                          key={sItem.id}
+                          className="px-3 py-2 bg-[#151a17] border border-[#252f27] rounded flex items-center justify-between gap-2 text-xs font-mono"
                         >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-[#E8E4D9]">
-                                {def.icon} {def.name}
-                              </span>
-                              <span className="text-[11px] font-mono px-1.5 py-0.5 bg-[#0D100E] border border-[#2D352E] text-[#E5A93C]">
-                                x{cItem.quantity}
-                              </span>
-                            </div>
-                            <div className="text-[10px] font-mono text-[#949E95] mt-0.5">
-                              {(def.weight * cItem.quantity).toFixed(2)} kg • {def.description}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onLootContainerItem(activeContainer.id, cItem.id)}
-                            className="px-3 py-1.5 bg-[#212823] hover:bg-[#D96B27] text-[#E8E4D9] hover:text-[#0D0F0E] border border-[#38433B] text-xs font-mono font-bold transition-colors cursor-pointer"
+                          <span className="truncate text-[#e7e5df]">
+                            {def.icon} {def.name} x{sItem.quantity}
+                          </span>
+                          <GameButton
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => onWithdrawStorage(rightTab, sItem.id)}
                           >
-                            AMBIL
-                          </button>
+                            Take
+                          </GameButton>
                         </div>
                       );
                     })}
                   </div>
                 )}
               </div>
-            ) : (
-              <div className="flex-1 flex items-center justify-center border border-dashed border-[#262E28] p-8 text-center">
-                <p className="text-xs font-mono text-[#949E95]">
-                  Dekati bangunan, warung, Puskesmas, atau kendaraan untuk memeriksa kontainer logistik.
-                </p>
-              </div>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </GameModal>
   );
 };

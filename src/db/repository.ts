@@ -1,12 +1,14 @@
 import { desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  achievements,
   auditLogs,
   buildings,
   characters,
   characterStats,
   craftingRecipes,
   farmingPlots,
+  gameSettings,
   inventories,
   inventoryItems,
   items,
@@ -40,40 +42,6 @@ export async function ensureInitialWorldSeeded() {
           status: 'online',
         })
         .returning();
-
-      // Seed default multiplayer servers
-      await db.insert(multiplayerServers).values([
-        {
-          name: 'ID-OFFICIAL #01 — Banyuasin Co-op Survival',
-          description: 'Server publik resmi Indonesia. Co-op Base Building, Pasar & Puskesmas aktif.',
-          worldId: createdWorld.id,
-          maxPlayers: 16,
-          currentPlayers: 1,
-          isPrivate: false,
-          difficulty: 'Survival Nusantara',
-          zombiePopulation: 'Tinggi',
-          dayLengthMinutes: 24,
-          lootAbundance: 'Normal',
-          pvpEnabled: false,
-          saveIntervalSec: 60,
-          status: 'online',
-        },
-        {
-          name: 'ID-HARDCORE #02 — Zona Merah RSUD (PvP)',
-          description: 'Populasi zombie ekstrem, logistik langka, cuaca hujan badai tropis.',
-          worldId: createdWorld.id,
-          maxPlayers: 24,
-          currentPlayers: 3,
-          isPrivate: false,
-          difficulty: 'Hardcore Zona Merah',
-          zombiePopulation: 'Ekstrem',
-          dayLengthMinutes: 18,
-          lootAbundance: 'Langka',
-          pvpEnabled: true,
-          saveIntervalSec: 45,
-          status: 'online',
-        },
-      ]);
 
       // Seed initial vehicles in database
       const initVehicles = generateInitialVehicles();
@@ -215,6 +183,10 @@ export async function saveCharacterProgress(params: {
     durability: number;
     isEquipped: boolean;
   }[];
+  extendedSave?: {
+    unlockedAchievements?: { id: string; title: string }[];
+    [key: string]: unknown;
+  };
 }) {
   try {
     const { user, profile } = await getOrCreateUserAndProfile(params.uid, params.email, params.characterName);
@@ -339,6 +311,38 @@ export async function saveCharacterProgress(params: {
           isEquipped: Boolean(item.isEquipped),
         }))
       );
+    }
+
+    if (params.extendedSave) {
+      await db
+        .insert(gameSettings)
+        .values({
+          userId: user.id,
+          graphicsPreset: 'AUTO',
+          keybindsJson: JSON.stringify(params.extendedSave),
+        })
+        .onConflictDoUpdate({
+          target: gameSettings.userId,
+          set: { keybindsJson: JSON.stringify(params.extendedSave) },
+        });
+
+      const unlocked = params.extendedSave.unlockedAchievements || [];
+      if (unlocked.length > 0) {
+        const existingAch = await db
+          .select()
+          .from(achievements)
+          .where(eq(achievements.userId, user.id));
+        const existingCodes = new Set(existingAch.map((a) => a.code));
+        for (const ach of unlocked) {
+          if (!existingCodes.has(ach.id)) {
+            await db.insert(achievements).values({
+              userId: user.id,
+              code: ach.id,
+              title: ach.title,
+            });
+          }
+        }
+      }
     }
 
     return { characterId: charId, savedAt: new Date().toISOString() };

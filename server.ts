@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import * as dotenv from 'dotenv';
 import { optionalAuth, AuthRequest } from './src/middleware/auth.ts';
+import { getAdminFirestore } from './src/lib/firebase-admin.ts';
 import {
   createMultiplayerServerRecord,
   createOrUpdateWorldAdmin,
@@ -29,7 +30,77 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', req.path.startsWith('/__/auth') ? 'SAMEORIGIN' : 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
+  // Reverse proxy Firebase Auth helper paths (/__/auth/* & /__/firebase/init.json) so custom domain
+  // (e.g. https://afterfall.my.id) handles Google Sign-In natively without exposing firebaseapp.com
+  const FIREBASE_AUTH_UPSTREAM =
+    process.env.FIREBASE_AUTH_UPSTREAM || 'https://afterfall-id.firebaseapp.com';
+  app.use(['/__/auth', '/__/firebase/init.json'], async (req, res) => {
+    try {
+      const upstreamUrl = `${FIREBASE_AUTH_UPSTREAM}${req.originalUrl}`;
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: req.method,
+        headers: {
+          'user-agent': String(req.headers['user-agent'] || 'AFTERFALL-AuthProxy'),
+          accept: String(req.headers['accept'] || '*/*'),
+        },
+        redirect: 'manual',
+      });
+      res.status(upstreamRes.status);
+      upstreamRes.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        if (lower === 'transfer-encoding' || lower === 'content-encoding' || lower === 'content-length') return;
+        res.setHeader(key, value);
+      });
+      const buf = Buffer.from(await upstreamRes.arrayBuffer());
+      res.send(buf);
+    } catch {
+      res.status(502).send('Auth proxy temporarily unavailable.');
+    }
+  });
+
+  // Lightweight in-memory IP rate limiter to protect auth, leaderboard & room APIs against abuse
+  const createRateLimiter = (windowMs: number, maxRequests: number) => {
+    const hits = new Map<string, { count: number; resetAt: number }>();
+    return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local').split(',')[0].trim();
+      const now = Date.now();
+      const rec = hits.get(ip);
+      if (!rec || now >= rec.resetAt) {
+        hits.set(ip, { count: 1, resetAt: now + windowMs });
+        next();
+        return;
+      }
+      if (rec.count >= maxRequests) {
+        res.status(429).json({ ok: false, error: 'Terlalu banyak permintaan. Coba lagi sebentar lagi.' });
+        return;
+      }
+      rec.count += 1;
+      next();
+    };
+  };
+  const authRateLimit = createRateLimiter(60_000, 35);
+  const apiWriteRateLimit = createRateLimiter(60_000, 90);
+  app.use('/api/auth', authRateLimit);
+  app.use('/api/leaderboard', apiWriteRateLimit);
+
+  app.use(express.json({ limit: '1mb' }));
 
   const httpServer = http.createServer(app);
 
@@ -51,7 +122,19 @@ async function startServer() {
     health: number;
     equippedItemCode: string;
     shirtColor: string;
+    vitalStatus: 'alive' | 'downed' | 'dead';
+    bleedoutSeconds: number;
+    reviveProgress: number;
     lastMoveAt: number;
+  }
+
+  interface SharedStorageItem {
+    id: string;
+    itemCode: string;
+    quantity: number;
+    slotIndex: number;
+    durability: number;
+    isEquipped: boolean;
   }
 
   interface SurvivalRoomState {
@@ -68,89 +151,21 @@ async function startServer() {
     createdAt: number;
     // Authoritative room world state deltas
     zombieStates: Record<string, { health: number; state: string; x: number; z: number }>;
-    buildingStates: Record<string, unknown>;
+    buildingStates: Record<string, Record<string, unknown>>;
     structures: unknown[];
+    sharedStorage: {
+      maxWeightKg: number;
+      items: SharedStorageItem[];
+    };
     recentActivities: Array<{ id: string; actor: string; text: string; time: string }>;
   }
 
   const clients = new Map<string, ConnectedClient>();
   const lootedContainerItems = new Set<string>(); // Server-authoritative anti-duplication registry
-  let globalAnnouncement = 'SIAGA DARURAT BNPB: Sektor Kabupaten Banyuasin berada dalam status Karantina Merah. Bangun barikade sebelum malam tiba.';
+  let globalAnnouncement = '';
 
-  const survivalRooms = new Map<string, SurvivalRoomState>([
-    [
-      'room_public_1',
-      {
-        id: 'room_public_1',
-        code: 'WNS1',
-        name: 'Wanasurya Official #1 — Co-op Survival',
-        hostName: 'Posko BNPB',
-        isPrivate: false,
-        region: 'Indonesia (Jakarta)',
-        mode: 'Co-op Survival',
-        difficulty: 'Normal (Siklus 10m)',
-        maxPlayers: 16,
-        createdAt: Date.now() - 3600000,
-        zombieStates: {},
-        buildingStates: {},
-        structures: [],
-        recentActivities: [
-          {
-            id: 'act_init_1',
-            actor: 'Posko BNPB',
-            text: 'Dunia survival Wanasurya #1 terbuka untuk penyintas publik.',
-            time: '08:00',
-          },
-        ],
-      },
-    ],
-    [
-      'room_public_2',
-      {
-        id: 'room_public_2',
-        code: 'BNY2',
-        name: 'Banyuasin Timur #2 — Eksplorasi & Base Defense',
-        hostName: 'Kapten Hendra',
-        isPrivate: false,
-        region: 'Indonesia (Palembang)',
-        mode: 'Co-op Survival',
-        difficulty: 'Hardcore (Siklus 10m)',
-        maxPlayers: 8,
-        createdAt: Date.now() - 1800000,
-        zombieStates: {},
-        buildingStates: {},
-        structures: [],
-        recentActivities: [
-          {
-            id: 'act_init_2',
-            actor: 'Kapten Hendra',
-            text: 'Membuka markas pertahanan bersama di sektor Banyuasin Timur.',
-            time: '08:15',
-          },
-        ],
-      },
-    ],
-    [
-      'room_private_1',
-      {
-        id: 'room_private_1',
-        code: 'SQD9',
-        name: 'Skuad Garuda Privat',
-        hostName: 'dr. Citra',
-        isPrivate: true,
-        password: '',
-        region: 'Indonesia (Jakarta)',
-        mode: 'Private Squad',
-        difficulty: 'Normal (Siklus 15m)',
-        maxPlayers: 4,
-        createdAt: Date.now() - 900000,
-        zombieStates: {},
-        buildingStates: {},
-        structures: [],
-        recentActivities: [],
-      },
-    ],
-  ]);
+  // Real player-created rooms only — starts empty with zero dummy/fake rooms
+  const survivalRooms = new Map<string, SurvivalRoomState>();
 
   function generateUnique4CharRoomCode(requestedCode?: string): string {
     const used = new Set(Array.from(survivalRooms.values()).map((r) => r.code.toUpperCase()));
@@ -202,14 +217,27 @@ async function startServer() {
       mode: room.mode,
       difficulty: room.difficulty,
       status: 'online',
-      currentPlayers: Math.max(room.isPrivate ? 0 : 1, livePlayers.length),
+      currentPlayers: livePlayers.length,
       maxPlayers: room.maxPlayers,
       players: livePlayers,
       recentActivities: room.recentActivities.slice(-15),
     };
   }
 
+  function broadcastRoomsList() {
+    const payload = JSON.stringify({
+      type: 'rooms:updated',
+      rooms: Array.from(survivalRooms.values()).map(serializeRoom),
+    });
+    for (const c of clients.values()) {
+      if (c.ws.readyState === WebSocket.OPEN) {
+        c.ws.send(payload);
+      }
+    }
+  }
+
   function broadcastToRoom(roomId: string, payload: unknown, excludePlayerId?: string) {
+    if (!roomId) return;
     const raw = JSON.stringify(payload);
     for (const [id, client] of clients.entries()) {
       if (client.roomId === roomId && id !== excludePlayerId && client.ws.readyState === WebSocket.OPEN) {
@@ -223,9 +251,9 @@ async function startServer() {
     const clientState: ConnectedClient = {
       ws,
       playerId,
-      username: `Penyintas_${playerId.slice(-4)}`,
-      serverId: 1,
-      roomId: 'room_public_1',
+      username: `Survivor_${playerId.slice(-4)}`,
+      serverId: 0,
+      roomId: '',
       x: 0,
       z: 0,
       rotation: 0,
@@ -233,25 +261,55 @@ async function startServer() {
       health: 100,
       equippedItemCode: 'parang_baja',
       shirtColor: '#1e3a8a',
+      vitalStatus: 'alive',
+      bleedoutSeconds: 0,
+      reviveProgress: 0,
       lastMoveAt: Date.now(),
     };
     clients.set(playerId, clientState);
 
-    const activePlayers = Array.from(clients.values())
-      .filter((c) => c.roomId === clientState.roomId && c.playerId !== playerId)
-      .map((c) => ({
-        id: c.playerId,
-        username: c.username,
-        x: c.x,
-        z: c.z,
-        rotation: c.rotation,
-        animState: c.animState,
-        health: c.health,
-        equippedItemCode: c.equippedItemCode,
-        shirtColor: c.shirtColor,
-      }));
+    const serializePeer = (c: ConnectedClient) => ({
+      id: c.playerId,
+      username: c.username,
+      x: c.x,
+      z: c.z,
+      rotation: c.rotation,
+      animState: c.animState,
+      health: c.health,
+      equippedItemCode: c.equippedItemCode,
+      shirtColor: c.shirtColor,
+      vitalStatus: c.vitalStatus,
+      bleedoutSeconds: c.bleedoutSeconds,
+      reviveProgress: c.reviveProgress,
+    });
 
-    const currentRoom = survivalRooms.get(clientState.roomId);
+    const resolveRoomByIdOrCode = (idOrCode: string): SurvivalRoomState | undefined => {
+      if (survivalRooms.has(idOrCode)) return survivalRooms.get(idOrCode);
+      const upper = idOrCode.trim().toUpperCase();
+      for (const r of survivalRooms.values()) {
+        if (r.code.toUpperCase() === upper) return r;
+      }
+      return undefined;
+    };
+
+    const checkAndBroadcastSquadWipe = (roomId: string) => {
+      const roomClients = Array.from(clients.values()).filter((c) => c.roomId === roomId);
+      if (roomClients.length >= 2 && roomClients.every((c) => c.vitalStatus !== 'alive')) {
+        broadcastToRoom(roomId, {
+          type: 'squad:wiped',
+          roomId,
+          players: roomClients.map((c) => c.username),
+        });
+      }
+    };
+
+    const activePlayers = clientState.roomId
+      ? Array.from(clients.values())
+          .filter((c) => c.roomId === clientState.roomId && c.playerId !== playerId)
+          .map(serializePeer)
+      : [];
+
+    const currentRoom = clientState.roomId ? survivalRooms.get(clientState.roomId) : undefined;
 
     ws.send(
       JSON.stringify({
@@ -259,12 +317,14 @@ async function startServer() {
         selfId: playerId,
         serverId: clientState.serverId,
         roomId: clientState.roomId,
-        roomCode: currentRoom?.code || 'WNSR01',
-        roomName: currentRoom?.name || 'Wanasurya Official #1',
+        roomCode: currentRoom?.code || '',
+        roomName: currentRoom?.name || '',
+        rooms: Array.from(survivalRooms.values()).map(serializeRoom),
         players: activePlayers,
         zombieStates: currentRoom?.zombieStates || {},
         buildingStates: currentRoom?.buildingStates || {},
         structures: currentRoom?.structures || [],
+        sharedStorage: currentRoom?.sharedStorage || { maxWeightKg: 200, items: [] },
         announcement: globalAnnouncement,
       })
     );
@@ -278,65 +338,57 @@ async function startServer() {
           case 'player:join': {
             const prevRoom = clientState.roomId;
             clientState.username = String(msg.username || clientState.username).slice(0, 28);
-            clientState.serverId = Number(msg.serverId) || 1;
-            const requestedRoomId = String(msg.roomId || clientState.roomId);
-            if (survivalRooms.has(requestedRoomId)) {
-              clientState.roomId = requestedRoomId;
+            clientState.serverId = Number(msg.serverId) || 0;
+            const requestedRoomKey = String(msg.roomId || msg.roomCode || '').trim();
+            const matchedRoom = requestedRoomKey ? resolveRoomByIdOrCode(requestedRoomKey) : undefined;
+            if (matchedRoom) {
+              clientState.roomId = matchedRoom.id;
+            } else if (!requestedRoomKey) {
+              clientState.roomId = '';
             }
             clientState.shirtColor = String(msg.shirtColor || '#1e3a8a');
+            clientState.vitalStatus = 'alive';
+            clientState.bleedoutSeconds = 0;
+            clientState.reviveProgress = 0;
 
-            if (prevRoom !== clientState.roomId) {
+            if (prevRoom && prevRoom !== clientState.roomId) {
               broadcastToRoom(prevRoom, { type: 'player:left', id: playerId }, playerId);
             }
 
-            const peers = Array.from(clients.values())
-              .filter((c) => c.roomId === clientState.roomId && c.playerId !== playerId)
-              .map((c) => ({
-                id: c.playerId,
-                username: c.username,
-                x: c.x,
-                z: c.z,
-                rotation: c.rotation,
-                animState: c.animState,
-                health: c.health,
-                equippedItemCode: c.equippedItemCode,
-                shirtColor: c.shirtColor,
-              }));
+            const peers = clientState.roomId
+              ? Array.from(clients.values())
+                  .filter((c) => c.roomId === clientState.roomId && c.playerId !== playerId)
+                  .map(serializePeer)
+              : [];
 
-            const targetRoom = survivalRooms.get(clientState.roomId);
+            const targetRoom = clientState.roomId ? survivalRooms.get(clientState.roomId) : undefined;
 
             ws.send(
               JSON.stringify({
                 type: 'server:joined',
                 serverId: clientState.serverId,
                 roomId: clientState.roomId,
-                roomCode: targetRoom?.code || 'WNS1',
-                roomName: targetRoom?.name || 'Wanasurya Official #1',
+                roomCode: targetRoom?.code || '',
+                roomName: targetRoom?.name || '',
                 players: peers,
                 zombieStates: targetRoom?.zombieStates || {},
                 buildingStates: targetRoom?.buildingStates || {},
                 structures: targetRoom?.structures || [],
+                sharedStorage: targetRoom?.sharedStorage || { maxWeightKg: 200, items: [] },
               })
             );
 
-            broadcastToRoom(
-              clientState.roomId,
-              {
-                type: 'player:joined',
-                player: {
-                  id: playerId,
-                  username: clientState.username,
-                  x: clientState.x,
-                  z: clientState.z,
-                  rotation: clientState.rotation,
-                  animState: clientState.animState,
-                  health: clientState.health,
-                  equippedItemCode: clientState.equippedItemCode,
-                  shirtColor: clientState.shirtColor,
+            if (clientState.roomId) {
+              broadcastToRoom(
+                clientState.roomId,
+                {
+                  type: 'player:joined',
+                  player: serializePeer(clientState),
                 },
-              },
-              playerId
-            );
+                playerId
+              );
+            }
+            broadcastRoomsList();
             break;
           }
 
@@ -348,7 +400,7 @@ async function startServer() {
             const isPrivate = Boolean(msg.isPrivate);
             const password = String(msg.password || '').trim();
             const maxPlayers = Math.min(32, Math.max(2, Number(msg.maxPlayers) || 8));
-            const difficulty = String(msg.difficulty || 'Normal (Siklus 10m)');
+            const difficulty = String(msg.difficulty || 'Normal');
             const role = String(msg.role || 'Fighter');
             const id = `room_${now}_${roomCode.toLowerCase()}`;
 
@@ -367,11 +419,15 @@ async function startServer() {
               zombieStates: {},
               buildingStates: {},
               structures: [],
+              sharedStorage: {
+                maxWeightKg: 200,
+                items: [],
+              },
               recentActivities: [
                 {
                   id: `act_${now}`,
                   actor: hostName,
-                  text: `Membuka Room "${roomName}" [${roomCode}] sebagai ${role}.`,
+                  text: `Opened room "${roomName}" [${roomCode}] (${role})`,
                   time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
                 },
               ],
@@ -381,7 +437,7 @@ async function startServer() {
             clientState.roomId = id;
             clientState.username = hostName;
 
-            if (prevRoom !== id) {
+            if (prevRoom && prevRoom !== id) {
               broadcastToRoom(prevRoom, { type: 'player:left', id: playerId }, playerId);
             }
 
@@ -394,19 +450,11 @@ async function startServer() {
                 roomCode: newRoom.code,
                 roomName: newRoom.name,
                 room: serializedRoom,
+                sharedStorage: newRoom.sharedStorage,
               })
             );
 
-            // Broadcast updated room list to all connected clients
-            const allRoomsPayload = JSON.stringify({
-              type: 'rooms:updated',
-              rooms: Array.from(survivalRooms.values()).map(serializeRoom),
-            });
-            for (const c of clients.values()) {
-              if (c.ws.readyState === WebSocket.OPEN) {
-                c.ws.send(allRoomsPayload);
-              }
-            }
+            broadcastRoomsList();
             break;
           }
 
@@ -425,35 +473,185 @@ async function startServer() {
             clientState.animState = String(msg.animState || 'Idle');
             clientState.health = Math.max(0, Math.min(100, Number(msg.health ?? 100)));
             clientState.equippedItemCode = String(msg.equippedItemCode || 'parang_baja');
+            if (msg.vitalStatus === 'alive' || msg.vitalStatus === 'downed' || msg.vitalStatus === 'dead') {
+              clientState.vitalStatus = msg.vitalStatus;
+            }
+            if (typeof msg.bleedoutSeconds === 'number') {
+              clientState.bleedoutSeconds = Math.max(0, msg.bleedoutSeconds);
+            }
             clientState.lastMoveAt = now;
 
             broadcastToRoom(
               clientState.roomId,
               {
                 type: 'player:moved',
-                id: playerId,
-                username: clientState.username,
-                x: clientState.x,
-                z: clientState.z,
-                rotation: clientState.rotation,
-                animState: clientState.animState,
-                health: clientState.health,
-                equippedItemCode: clientState.equippedItemCode,
-                shirtColor: clientState.shirtColor,
+                ...serializePeer(clientState),
               },
               playerId
             );
             break;
           }
 
+          case 'player:downed': {
+            clientState.vitalStatus = 'downed';
+            clientState.health = 0;
+            clientState.bleedoutSeconds = Math.max(5, Number(msg.bleedoutSeconds) || 30);
+            clientState.reviveProgress = 0;
+            broadcastToRoom(
+              clientState.roomId,
+              {
+                type: 'player:downed',
+                id: playerId,
+                username: clientState.username,
+                x: clientState.x,
+                z: clientState.z,
+                bleedoutSeconds: clientState.bleedoutSeconds,
+              },
+              playerId
+            );
+            checkAndBroadcastSquadWipe(clientState.roomId);
+            break;
+          }
+
+          case 'player:revive': {
+            const targetId = String(msg.targetPlayerId || '');
+            const target = clients.get(targetId);
+            if (target && target.roomId === clientState.roomId && target.vitalStatus === 'downed') {
+              target.vitalStatus = 'alive';
+              target.health = Math.max(35, Math.min(60, Number(msg.reviveHealth) || 45));
+              target.bleedoutSeconds = 0;
+              target.reviveProgress = 0;
+              broadcastToRoom(clientState.roomId, {
+                type: 'player:revived',
+                targetPlayerId: targetId,
+                reviverName: clientState.username,
+                health: target.health,
+              });
+            }
+            break;
+          }
+
+          case 'player:died': {
+            clientState.vitalStatus = 'dead';
+            clientState.health = 0;
+            clientState.bleedoutSeconds = 0;
+            broadcastToRoom(
+              clientState.roomId,
+              {
+                type: 'player:died',
+                id: playerId,
+                username: clientState.username,
+                x: clientState.x,
+                z: clientState.z,
+              },
+              playerId
+            );
+            checkAndBroadcastSquadWipe(clientState.roomId);
+            break;
+          }
+
+          case 'squad:respawn': {
+            for (const c of clients.values()) {
+              if (c.roomId === clientState.roomId) {
+                c.vitalStatus = 'alive';
+                c.health = 70;
+                c.bleedoutSeconds = 0;
+                c.x = -14;
+                c.z = -6.8;
+              }
+            }
+            broadcastToRoom(clientState.roomId, {
+              type: 'squad:respawned',
+              roomId: clientState.roomId,
+              spawnX: -14,
+              spawnZ: -6.8,
+            });
+            break;
+          }
+
+          case 'storage:deposit': {
+            const room = survivalRooms.get(clientState.roomId);
+            const itemCode = String(msg.itemCode || '');
+            const qty = Math.max(1, Math.min(999, Math.floor(Number(msg.quantity) || 1)));
+            if (room && itemCode) {
+              const existing = room.sharedStorage.items.find((i) => i.itemCode === itemCode);
+              if (existing) {
+                existing.quantity += qty;
+              } else {
+                room.sharedStorage.items.push({
+                  id: `sh_${now}_${Math.random().toString(36).slice(2, 6)}`,
+                  itemCode,
+                  quantity: qty,
+                  slotIndex: room.sharedStorage.items.length,
+                  durability: Math.max(1, Math.min(200, Number(msg.durability) || 100)),
+                  isEquipped: false,
+                });
+              }
+              broadcastToRoom(clientState.roomId, {
+                type: 'storage:updated',
+                sharedStorage: room.sharedStorage,
+                actor: clientState.username,
+                action: 'deposit',
+                itemCode,
+                quantity: qty,
+              });
+            }
+            break;
+          }
+
+          case 'storage:withdraw': {
+            const room = survivalRooms.get(clientState.roomId);
+            const itemId = String(msg.itemId || msg.storageItemId || '');
+            const qty = Math.max(1, Math.floor(Number(msg.quantity) || 1));
+            if (room && itemId) {
+              const idx = room.sharedStorage.items.findIndex((i) => i.id === itemId);
+              if (idx < 0 || room.sharedStorage.items[idx].quantity < qty) {
+                ws.send(
+                  JSON.stringify({
+                    type: 'storage:rejected',
+                    reason: 'Item already taken by another survivor.',
+                    sharedStorage: room.sharedStorage,
+                  })
+                );
+                return;
+              }
+              const taken = room.sharedStorage.items[idx];
+              const takenCode = taken.itemCode;
+              const takenDur = taken.durability;
+              taken.quantity -= qty;
+              if (taken.quantity <= 0) {
+                room.sharedStorage.items.splice(idx, 1);
+              }
+              ws.send(
+                JSON.stringify({
+                  type: 'storage:withdrawn',
+                  itemCode: takenCode,
+                  quantity: qty,
+                  durability: takenDur,
+                })
+              );
+              broadcastToRoom(clientState.roomId, {
+                type: 'storage:updated',
+                sharedStorage: room.sharedStorage,
+                actor: clientState.username,
+                action: 'withdraw',
+                itemCode: takenCode,
+                quantity: qty,
+              });
+            }
+            break;
+          }
+
           case 'container:loot': {
-            const key = `${clientState.roomId}:${msg.containerId}:${msg.itemId}`;
+            const targetItemId = String(msg.itemInstanceId || msg.itemId || '');
+            const key = `${clientState.roomId}:${msg.containerId}:${targetItemId}`;
             if (lootedContainerItems.has(key)) {
               ws.send(
                 JSON.stringify({
                   type: 'loot:rejected',
-                  itemId: msg.itemId,
-                  reason: 'Item sudah diambil oleh penyintas lain.',
+                  itemId: targetItemId,
+                  itemInstanceId: targetItemId,
+                  reason: 'Item already taken by another survivor.',
                 })
               );
               return;
@@ -462,7 +660,8 @@ async function startServer() {
             broadcastToRoom(clientState.roomId, {
               type: 'container:item_removed',
               containerId: msg.containerId,
-              itemId: msg.itemId,
+              itemId: targetItemId,
+              itemInstanceId: targetItemId,
               itemCode: msg.itemCode,
               quantity: msg.quantity,
               lootedBy: clientState.username,
@@ -498,12 +697,20 @@ async function startServer() {
           case 'building:upgrade': {
             const room = survivalRooms.get(clientState.roomId);
             const bId = String(msg.buildingId || 'b_warung');
-            if (room && msg.buildingState) {
-              room.buildingStates[bId] = msg.buildingState;
+            const normalizedState: Record<string, unknown> = msg.buildingState || {
+              level: msg.level,
+              materialTier: msg.materialTier,
+              health: msg.health,
+              maxHealth: msg.maxHealth,
+              rooms: msg.rooms,
+              parts: msg.parts,
+            };
+            if (room) {
+              room.buildingStates[bId] = normalizedState;
               room.recentActivities.push({
                 id: `act_${now}`,
                 actor: clientState.username,
-                text: String(msg.summary || 'Memperkuat komponen Markas'),
+                text: String(msg.summary || 'Upgraded Base structure'),
                 time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
               });
             }
@@ -512,7 +719,8 @@ async function startServer() {
               {
                 type: 'building:updated',
                 buildingId: bId,
-                buildingState: msg.buildingState,
+                buildingState: normalizedState,
+                ...normalizedState,
                 actor: clientState.username,
                 summary: msg.summary,
               },
@@ -555,6 +763,7 @@ async function startServer() {
               {
                 type: 'activity:broadcast',
                 entry,
+                text,
               },
               playerId
             );
@@ -578,6 +787,62 @@ async function startServer() {
             break;
           }
 
+          case 'world:sync': {
+            if (!clientState.roomId) break;
+            const safeZombies = Array.isArray(msg.zombies)
+              ? msg.zombies.slice(0, 28).map((z: Record<string, unknown>) => ({
+                  id: String(z.id || ''),
+                  archetype: String(z.archetype || 'shambler'),
+                  x: Number(z.x) || 0,
+                  z: Number(z.z) || 0,
+                  health: Number(z.health) || 0,
+                  maxHealth: Number(z.maxHealth) || 60,
+                  state: String(z.state || 'Idle'),
+                  bossName: z.bossName ? String(z.bossName) : undefined,
+                  bossPhase: z.bossPhase === 2 ? 2 : 1,
+                }))
+              : undefined;
+            broadcastToRoom(
+              clientState.roomId,
+              {
+                type: 'world:synced',
+                fromId: playerId,
+                fromName: clientState.username,
+                timeOfDay: typeof msg.timeOfDay === 'number' ? msg.timeOfDay : undefined,
+                dayCount: typeof msg.dayCount === 'number' ? msg.dayCount : undefined,
+                weather: typeof msg.weather === 'string' ? msg.weather : undefined,
+                stageLevel: typeof msg.stageLevel === 'number' ? msg.stageLevel : undefined,
+                zombies: safeZombies,
+              },
+              playerId
+            );
+            break;
+          }
+
+          case 'player:ping': {
+            if (!clientState.roomId) break;
+            const allowedKinds = new Set(['help', 'boss', 'rally', 'loot']);
+            const kind = allowedKinds.has(String(msg.kind)) ? String(msg.kind) : 'rally';
+            const label = String(msg.label || 'Tactical Ping')
+              .replace(/[<>]/g, '')
+              .trim()
+              .slice(0, 60);
+            const pingPayload = {
+              type: 'world:ping',
+              id: `ping_${now}_${Math.random().toString(36).slice(2, 5)}`,
+              senderId: playerId,
+              senderName: clientState.username,
+              kind,
+              label,
+              x: Number(msg.x) || clientState.x,
+              z: Number(msg.z) || clientState.z,
+              createdAt: now,
+              durationMs: 12000,
+            };
+            broadcastToRoom(clientState.roomId, pingPayload);
+            break;
+          }
+
           case 'ping:check': {
             ws.send(JSON.stringify({ type: 'pong:reply', clientTime: msg.clientTime }));
             break;
@@ -591,7 +856,10 @@ async function startServer() {
     ws.on('close', () => {
       const roomId = clientState.roomId;
       clients.delete(playerId);
-      broadcastToRoom(roomId, { type: 'player:left', id: playerId });
+      if (roomId) {
+        broadcastToRoom(roomId, { type: 'player:left', id: playerId });
+      }
+      broadcastRoomsList();
     });
   });
 
@@ -609,22 +877,117 @@ async function startServer() {
   }
   const authAccountsByEmail = new Map<string, LocalAuthAccount>();
   const savedMarkasByUid = new Map<string, unknown>();
+  const savedExtendedByUid = new Map<string, unknown>();
+  interface ServerLeaderboardEntry {
+    uid: string;
+    displayName: string;
+    profession: string;
+    survivorLevel: number;
+    zombieKills: number;
+    bossesDefeated: number;
+    survivalDays: number;
+    stageClearedLevel: number;
+    evacuated: boolean;
+    updatedAt: number;
+  }
+  const leaderboardByUid = new Map<string, ServerLeaderboardEntry>();
+
+  app.get('/api/leaderboard', (req, res) => {
+    const sortKey = String(req.query.sort || 'survivorLevel') as
+      | 'survivorLevel'
+      | 'zombieKills'
+      | 'survivalDays'
+      | 'stageClearedLevel';
+    const validSortKeys = new Set([
+      'survivorLevel',
+      'zombieKills',
+      'survivalDays',
+      'stageClearedLevel',
+    ]);
+    const key = validSortKeys.has(sortKey) ? sortKey : 'survivorLevel';
+    const entries = Array.from(leaderboardByUid.values())
+      .sort((a, b) => (b[key] || 0) - (a[key] || 0) || b.zombieKills - a.zombieKills)
+      .slice(0, 30);
+    res.json({ entries });
+  });
+
+  app.post('/api/leaderboard', optionalAuth, (req: AuthRequest, res) => {
+    const body = req.body || {};
+    const uid = String(req.user?.uid || body.uid || '').trim().slice(0, 80);
+    const displayName = String(body.displayName || '').replace(/[<>]/g, '').trim().slice(0, 40);
+    if (!uid || !displayName) {
+      res.status(400).json({ ok: false, error: 'uid dan displayName wajib diisi.' });
+      return;
+    }
+    const prev = leaderboardByUid.get(uid);
+    const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
+      const n = Math.floor(Number(v));
+      if (!Number.isFinite(n)) return fallback;
+      return Math.max(min, Math.min(max, n));
+    };
+    // Anti-tamper bounds: prevent unrealistic single-submission score inflation
+    const rawLevel = clampInt(body.survivorLevel, 1, 50, prev?.survivorLevel || 1);
+    const rawKills = clampInt(body.zombieKills, 0, 250_000, prev?.zombieKills || 0);
+    const rawBosses = clampInt(body.bossesDefeated, 0, 5_000, prev?.bossesDefeated || 0);
+    const rawDays = clampInt(body.survivalDays, 1, 10_000, prev?.survivalDays || 1);
+    const rawStage = clampInt(body.stageClearedLevel, 0, 50, prev?.stageClearedLevel || 0);
+    const maxAllowedKillJump = (prev?.zombieKills || 0) + 5_000;
+    const nextEntry: ServerLeaderboardEntry = {
+      uid,
+      displayName,
+      profession: String(body.profession || prev?.profession || 'Survivor').replace(/[<>]/g, '').slice(0, 40),
+      survivorLevel: Math.max(prev?.survivorLevel || 1, rawLevel),
+      zombieKills: Math.max(prev?.zombieKills || 0, Math.min(rawKills, maxAllowedKillJump)),
+      bossesDefeated: Math.max(prev?.bossesDefeated || 0, rawBosses),
+      survivalDays: Math.max(prev?.survivalDays || 1, rawDays),
+      stageClearedLevel: Math.max(prev?.stageClearedLevel || 0, rawStage),
+      evacuated: Boolean(prev?.evacuated || body.evacuated),
+      updatedAt: Date.now(),
+    };
+    leaderboardByUid.set(uid, nextEntry);
+    res.json({ ok: true, entry: nextEntry });
+  });
 
   app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
+    const uid = req.user?.uid || (req.query.uid as string) || 'local_commander_uid';
+    let firestoreExtended: unknown = null;
+    if (!savedExtendedByUid.has(uid) && uid !== 'local_commander_uid') {
+      const adminDb = getAdminFirestore();
+      if (adminDb) {
+        try {
+          const snap = await adminDb.doc(`users/${uid}/saves/main`).get();
+          if (snap.exists) {
+            firestoreExtended = snap.data();
+          }
+        } catch {
+          // ignore admin firestore error and continue with fallback
+        }
+      }
+    }
     try {
       const data = await getWorldBootstrapData();
-      const uid = req.user?.uid || (req.query.uid as string) || 'local_commander_uid';
       const savedChar = await loadCharacterProgress(uid);
       res.json({
         ...data,
         savedCharacter: savedChar,
         savedMarkas: savedMarkasByUid.get(uid) || null,
-        onlinePlayersCount: Math.max(1, clients.size),
+        savedExtended: savedExtendedByUid.get(uid) || firestoreExtended || null,
+        onlinePlayersCount: clients.size,
         announcement: globalAnnouncement,
       });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Bootstrap error';
-      res.status(500).json({ error: message });
+    } catch {
+      res.json({
+        world: { id: 1, name: 'Wanasurya Sector', difficulty: 'Normal' },
+        servers: Array.from(survivalRooms.values()).map(serializeRoom),
+        buildings: [],
+        farmingPlots: [],
+        savedCharacter: null,
+        savedMarkas: savedMarkasByUid.get(uid) || null,
+        savedExtended: savedExtendedByUid.get(uid) || firestoreExtended || null,
+        onlinePlayersCount: clients.size,
+        announcement: globalAnnouncement,
+        dbMode: firestoreExtended ? 'firestore_admin' : 'local_fallback',
+      });
     }
   });
 
@@ -689,34 +1052,36 @@ async function startServer() {
 
   app.post('/api/auth/login', async (req, res) => {
     try {
-      const rawEmail = String(req.body.email || '').trim().toLowerCase();
+      const rawIdentifier = String(req.body.email || req.body.identifier || req.body.username || '')
+        .trim()
+        .toLowerCase();
       const rawPassword = String(req.body.password || '');
 
-      if (!rawEmail || !rawPassword) {
-        res.status(400).json({ error: 'Email dan password wajib diisi.' });
+      if (!rawIdentifier || !rawPassword) {
+        res.status(400).json({ error: 'Email/username and password are required.' });
         return;
       }
 
       const encodedPwd = Buffer.from(rawPassword).toString('base64');
-      let account = authAccountsByEmail.get(rawEmail);
+      let account = authAccountsByEmail.get(rawIdentifier);
 
-      if (account) {
-        if (account.passwordHash !== encodedPwd) {
-          res.status(401).json({ error: 'Password yang Anda masukkan salah.' });
-          return;
+      // Also support logging in by username
+      if (!account) {
+        for (const acc of authAccountsByEmail.values()) {
+          if (acc.username.toLowerCase() === rawIdentifier) {
+            account = acc;
+            break;
+          }
         }
-      } else {
-        // Allow seamless sign-in for existing PostgreSQL / returning accounts
-        const fallbackUsername = rawEmail.split('@')[0] || 'Penyintas';
-        const uid = `usr_${Buffer.from(rawEmail).toString('hex').slice(0, 12)}`;
-        account = {
-          uid,
-          email: rawEmail,
-          username: fallbackUsername,
-          passwordHash: encodedPwd,
-          role: rawEmail.includes('admin') ? 'super_admin' : 'survivor',
-        };
-        authAccountsByEmail.set(rawEmail, account);
+      }
+
+      if (!account) {
+        res.status(401).json({ error: 'Akun tidak ditemukan. Silakan daftar (Register) terlebih dahulu.' });
+        return;
+      }
+      if (account.passwordHash !== encodedPwd) {
+        res.status(401).json({ error: 'Password tidak sesuai.' });
+        return;
       }
 
       let savedChar = null;
@@ -746,26 +1111,49 @@ async function startServer() {
   });
 
   app.post('/api/auth/sync', optionalAuth, async (req: AuthRequest, res) => {
+    const uid = req.user?.uid || req.body.uid || 'local_commander_uid';
+    const email = req.user?.email || req.body.email || 'penyintas@banyuasin.id';
+    const displayName = req.body.displayName || req.user?.name || 'Penyintas Nusantara';
     try {
-      const uid = req.user?.uid || req.body.uid || 'local_commander_uid';
-      const email = req.user?.email || req.body.email || 'penyintas@banyuasin.id';
-      const displayName = req.body.displayName || req.user?.name || 'Penyintas Nusantara';
       const result = await getOrCreateUserAndProfile(uid, email, displayName);
       const savedChar = await loadCharacterProgress(uid);
       res.json({ ...result, savedCharacter: savedChar, savedMarkas: savedMarkasByUid.get(uid) || null });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Auth sync error';
-      res.status(500).json({ error: message });
+    } catch {
+      res.json({
+        ok: true,
+        user: { uid, email, displayName, role: 'survivor' },
+        savedCharacter: null,
+        savedMarkas: savedMarkasByUid.get(uid) || null,
+        dbMode: 'local_fallback',
+      });
     }
   });
 
   app.post('/api/character/save', optionalAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user?.uid || req.body.uid || 'local_commander_uid';
-      const email = req.user?.email || req.body.email || 'penyintas@banyuasin.id';
-      if (req.body.markasState) {
-        savedMarkasByUid.set(uid, req.body.markasState);
+    const uid = req.user?.uid || req.body.uid || 'local_commander_uid';
+    const email = req.user?.email || req.body.email || 'penyintas@banyuasin.id';
+    if (req.body.markasState) {
+      savedMarkasByUid.set(uid, req.body.markasState);
+    }
+    if (req.body.extendedSave) {
+      savedExtendedByUid.set(uid, req.body.extendedSave);
+      const adminDb = getAdminFirestore();
+      if (adminDb && uid !== 'local_commander_uid') {
+        void adminDb
+          .doc(`users/${uid}/saves/main`)
+          .set(
+            {
+              ...req.body.extendedSave,
+              uid,
+              email,
+              serverMirroredAt: new Date().toISOString(),
+            },
+            { merge: true }
+          )
+          .catch(() => {});
       }
+    }
+    try {
       const result = await saveCharacterProgress({
         uid,
         email,
@@ -781,11 +1169,21 @@ async function startServer() {
         attributes: req.body.attributes,
         skills: req.body.skills || {},
         inventoryList: Array.isArray(req.body.inventoryList) ? req.body.inventoryList : [],
+        extendedSave: req.body.extendedSave,
       });
-      res.json({ ...result, savedMarkas: savedMarkasByUid.get(uid) || null });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Save error';
-      res.status(500).json({ error: message });
+      res.json({
+        ...result,
+        savedMarkas: savedMarkasByUid.get(uid) || null,
+        savedExtended: savedExtendedByUid.get(uid) || null,
+      });
+    } catch {
+      res.json({
+        characterId: 0,
+        savedAt: new Date().toISOString(),
+        savedMarkas: savedMarkasByUid.get(uid) || null,
+        savedExtended: savedExtendedByUid.get(uid) || null,
+        dbMode: 'local_fallback',
+      });
     }
   });
 
@@ -873,6 +1271,10 @@ async function startServer() {
         zombieStates: {},
         buildingStates: {},
         structures: [],
+        sharedStorage: {
+          maxWeightKg: 200,
+          items: [],
+        },
         recentActivities: [
           {
             id: `act_${Date.now()}`,
@@ -884,6 +1286,7 @@ async function startServer() {
       };
 
       survivalRooms.set(id, newRoom);
+      broadcastRoomsList();
 
       try {
         await createMultiplayerServerRecord({
@@ -962,9 +1365,14 @@ async function startServer() {
         zombieStates: {},
         buildingStates: {},
         structures: [],
+        sharedStorage: {
+          maxWeightKg: 200,
+          items: [],
+        },
         recentActivities: [],
       };
       survivalRooms.set(id, newRoom);
+      broadcastRoomsList();
 
       try {
         await createMultiplayerServerRecord({
@@ -1092,6 +1500,12 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
+    app.get('/privacy', (_req, res) => {
+      res.sendFile(path.join(distPath, 'privacy.html'));
+    });
+    app.get('/terms', (_req, res) => {
+      res.sendFile(path.join(distPath, 'terms.html'));
+    });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
@@ -1099,7 +1513,7 @@ async function startServer() {
 
   const PORT = 3000;
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Project Zombied: Indonesia Survival Server running on http://0.0.0.0:${PORT}`);
+    console.log(`AFTERFALL Server running on http://0.0.0.0:${PORT}`);
   });
 }
 

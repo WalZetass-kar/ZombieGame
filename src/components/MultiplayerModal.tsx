@@ -1,22 +1,24 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  X,
   Users,
-  Radio,
   PlusCircle,
+  KeyRound,
+  Share2,
   Send,
   Wifi,
-  ShieldCheck,
-  Server,
-  Lock,
   Globe,
-  Share2,
-  KeyRound,
+  Lock,
   Play,
-  Activity,
 } from 'lucide-react';
-import { RemotePlayerState, CoopPlayerRole } from '../game/types';
+import { CoopPlayerRole, GameDifficulty, RemotePlayerState } from '../game/types';
 import { generateUniqueRoomCode, getCoopRoleBonusMeta } from '../game/rules';
+import { getApiUrl } from '../lib/endpoints';
+import {
+  findCoopRoomInCloud,
+  listCoopRoomsFromCloud,
+  saveCoopRoomToCloud,
+} from '../lib/firebaseSync';
+import { GameButton, GameModal, GameTabs } from './ui/GameUI';
 
 export interface MultiplayerServerRecord {
   id: string;
@@ -56,6 +58,7 @@ interface MultiplayerModalProps {
   hostUsername?: string;
   onJoinServer: (server: MultiplayerServerRecord) => void;
   onEnterMultiplayerWorld?: (server: MultiplayerServerRecord) => void;
+  wsRooms?: MultiplayerServerRecord[];
   remotePlayers: RemotePlayerState[];
   chatMessages: Array<{ sender: string; text: string; time: string }>;
   onSendChat: (text: string) => void;
@@ -68,68 +71,79 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   isOpen,
   onClose,
   connectedServerId,
-  activeRoomCode = 'WNS1',
+  activeRoomCode = '',
   onUpdateActiveRoomCode,
   onRegisterRoomViaWs,
   selectedRole = 'Fighter',
   onSelectRole,
-  hostUsername = 'Penyintas',
+  hostUsername = 'Survivor',
   onJoinServer,
   onEnterMultiplayerWorld,
+  wsRooms = [],
   remotePlayers,
   chatMessages,
   onSendChat,
   wsConnected,
 }) => {
   const [rooms, setRooms] = useState<MultiplayerServerRecord[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [roomFilter, setRoomFilter] = useState<'all' | 'public' | 'private'>('all');
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<'browse' | 'create' | 'join_code' | 'invite'>('browse');
+  const [roomFilter, setRoomFilter] = useState<'all' | 'public' | 'private'>('all');
 
-  // Create Room State
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomVisibility, setNewRoomVisibility] = useState<'public' | 'private'>('public');
   const [newRoomPassword, setNewRoomPassword] = useState('');
-  const [newRoomDifficulty, setNewRoomDifficulty] = useState('Normal (Siklus 10m)');
+  const [newRoomDifficulty, setNewRoomDifficulty] = useState<GameDifficulty>('Normal');
   const [newRoomMaxPlayers, setNewRoomMaxPlayers] = useState(8);
 
-  // Join by Code State
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinPasswordInput, setJoinPasswordInput] = useState('');
-  const [roomStatusMessage, setRoomStatusMessage] = useState<string | null>(null);
-  const [roomErrorMessage, setRoomErrorMessage] = useState<string | null>(null);
-  const [inviteCopied, setInviteCopied] = useState(false);
-
-  // Radio Chat
+  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [chatInput, setChatInput] = useState('');
 
   const fetchRooms = useCallback(async () => {
-    setLoading(true);
+    const mergedByCode = new Map<string, MultiplayerServerRecord>();
+    for (const r of wsRooms) {
+      if (r.code) mergedByCode.set(r.code.toUpperCase(), r);
+    }
     try {
-      const res = await fetch('/api/rooms');
+      const res = await fetch(getApiUrl('/api/rooms'));
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.rooms)) {
-          setRooms(data.rooms);
+          for (const r of data.rooms as MultiplayerServerRecord[]) {
+            if (r.code) mergedByCode.set(r.code.toUpperCase(), r);
+          }
+        }
+      }
+    } catch {
+      // ignore if backend API unreachable (e.g. static Vercel hosting)
+    }
+    // Merge persisted cloud rooms from Firestore if authenticated
+    try {
+      const cloudRooms = await listCoopRoomsFromCloud();
+      for (const cr of cloudRooms) {
+        if (!mergedByCode.has(cr.code.toUpperCase())) {
+          mergedByCode.set(cr.code.toUpperCase(), cr);
         }
       }
     } catch {
       // ignore
-    } finally {
-      setLoading(false);
     }
-  }, []);
+    setRooms(Array.from(mergedByCode.values()));
+  }, [wsRooms]);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchRooms();
-    }
+    if (isOpen) fetchRooms();
   }, [isOpen, fetchRooms]);
 
   if (!isOpen) return null;
 
   const currentRoom =
-    rooms.find((r) => r.id === connectedServerId || r.code === activeRoomCode) || rooms[0];
+    (activeRoomCode
+      ? rooms.find((r) => r.id === connectedServerId || r.code === activeRoomCode)
+      : undefined) || undefined;
+  const inspectedRoom = rooms.find((r) => r.id === selectedRoomId) || currentRoom || rooms[0];
 
   const filteredRooms = rooms.filter((r) => {
     if (roomFilter === 'public') return !r.isPrivate;
@@ -137,20 +151,15 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     return true;
   });
 
-  const initiateCreateRoomHandshake = async (customTitle?: string) => {
-    setRoomErrorMessage(null);
-    setRoomStatusMessage(null);
-
-    // 1. Generate unique 4-character uppercase alphanumeric room code
+  const handleCreateRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
     const existingCodes = rooms.map((r) => (r.code || '').toUpperCase());
     const generatedCode = generateUniqueRoomCode(existingCodes);
-    const roomTitle = (customTitle ?? newRoomName).trim() || `Posko ${hostUsername} [${generatedCode}]`;
+    const roomTitle = newRoomName.trim() || `${hostUsername}'s Room`;
     const isPrivate = newRoomVisibility === 'private';
 
-    // 2. Update activeRoomCode state immediately
     onUpdateActiveRoomCode?.(generatedCode);
-
-    // 3. Initiate WebSocket handshake to register the new room on the backend
     onRegisterRoomViaWs?.({
       roomCode: generatedCode,
       name: roomTitle,
@@ -162,9 +171,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       role: selectedRole,
     });
 
-    // 4. Sync with REST endpoint and update local room list
     try {
-      const res = await fetch('/api/rooms', {
+      const res = await fetch(getApiUrl('/api/rooms'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -176,643 +184,490 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           password: newRoomPassword.trim(),
           difficulty: newRoomDifficulty,
           maxPlayers: newRoomMaxPlayers,
-          region: 'Indonesia (Jakarta)',
+          region: 'Indonesia',
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setRoomErrorMessage(data.error || 'Gagal membuat room.');
+        setFeedback({ text: data.error || 'Failed to create room.', isError: true });
         return;
       }
       setNewRoomName('');
       setNewRoomPassword('');
-      await fetchRooms();
       if (data.room) {
-        onUpdateActiveRoomCode?.(data.room.code || generatedCode);
+        void saveCoopRoomToCloud({
+          id: data.room.id,
+          code: data.room.code || generatedCode,
+          name: data.room.name,
+          hostName: hostUsername,
+          isPrivate,
+          password: newRoomPassword.trim() || undefined,
+          region: 'Indonesia',
+          mode: isPrivate ? 'Private Room' : 'Public Co-op',
+          difficulty: newRoomDifficulty,
+          status: 'online',
+          currentPlayers: 1,
+          maxPlayers: newRoomMaxPlayers,
+        });
         onJoinServer(data.room);
-        setRoomStatusMessage(
-          `Room "${data.room.name}" (${data.room.isPrivate ? 'Private' : 'Public'}) terdaftar di WebSocket Server! Kode Room 4-Karakter: ${data.room.code || generatedCode}`
-        );
+        setSelectedRoomId(data.room.id);
+        setFeedback({ text: `Room created [${data.room.code || generatedCode}]` });
         setActiveView('invite');
       }
+      await fetchRooms();
     } catch {
-      setRoomErrorMessage('Gagal menghubungi server multiplayer.');
+      // Cloud Firestore room creation fallback when hosted on static Vercel without separate WS server
+      const cloudRoom: MultiplayerServerRecord = {
+        id: `cloud_${generatedCode.toLowerCase()}`,
+        code: generatedCode,
+        name: roomTitle,
+        hostName: hostUsername,
+        isPrivate,
+        region: 'Indonesia',
+        mode: isPrivate ? 'Private Room' : 'Public Co-op',
+        difficulty: newRoomDifficulty,
+        status: 'online',
+        currentPlayers: 1,
+        maxPlayers: newRoomMaxPlayers,
+      };
+      const saved = await saveCoopRoomToCloud({
+        ...cloudRoom,
+        code: generatedCode,
+        hostName: hostUsername,
+        isPrivate,
+        password: newRoomPassword.trim() || undefined,
+        difficulty: newRoomDifficulty,
+      });
+      if (saved) {
+        setNewRoomName('');
+        setNewRoomPassword('');
+        setRooms((prev) => [cloudRoom, ...prev.filter((r) => r.code !== generatedCode)]);
+        onJoinServer(cloudRoom);
+        setSelectedRoomId(cloudRoom.id);
+        setFeedback({ text: `Room created in Cloud [${generatedCode}]` });
+        setActiveView('invite');
+      } else {
+        setFeedback({ text: 'Server Multiplayer tidak terjangkau. Pastikan server Co-op berjalan atau login akun AFTERFALL.', isError: true });
+      }
     }
-  };
-
-  const handleCreateRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await initiateCreateRoomHandshake();
   };
 
   const handleJoinByCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    setRoomErrorMessage(null);
-    setRoomStatusMessage(null);
+    setFeedback(null);
     const cleanCode = joinCodeInput.trim().toUpperCase();
-    if (!cleanCode) {
-      setRoomErrorMessage('Masukkan kode room terlebih dahulu.');
-      return;
-    }
+    if (!cleanCode) return;
     try {
-      const res = await fetch('/api/rooms/join', {
+      const res = await fetch(getApiUrl('/api/rooms/join'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: cleanCode,
-          password: joinPasswordInput.trim(),
-        }),
+        body: JSON.stringify({ code: cleanCode, password: joinPasswordInput.trim() }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setRoomErrorMessage(data.error || 'Room tidak ditemukan atau kode akses salah.');
-        return;
-      }
-      if (data.room) {
+      if (res.ok && data.ok && data.room) {
         onJoinServer(data.room);
-        setRoomStatusMessage(`Berhasil bergabung ke room "${data.room.name}" (Kode: ${data.room.code})!`);
+        setSelectedRoomId(data.room.id);
+        setFeedback({ text: `Joined ${data.room.name}` });
         setJoinCodeInput('');
         setJoinPasswordInput('');
+        await fetchRooms();
+        return;
       }
+      // Check Cloud Firestore room registry before reporting not found
+      const cloudLookup = await findCoopRoomInCloud(cleanCode, joinPasswordInput.trim());
+      if (cloudLookup.ok && cloudLookup.room) {
+        onJoinServer(cloudLookup.room);
+        setSelectedRoomId(cloudLookup.room.id);
+        setFeedback({ text: `Joined ${cloudLookup.room.name}` });
+        setJoinCodeInput('');
+        setJoinPasswordInput('');
+        return;
+      }
+      setFeedback({ text: data.error || cloudLookup.error || 'Room tidak ditemukan.', isError: true });
     } catch {
-      setRoomErrorMessage('Gagal bergabung ke room.');
+      const cloudLookup = await findCoopRoomInCloud(cleanCode, joinPasswordInput.trim());
+      if (cloudLookup.ok && cloudLookup.room) {
+        onJoinServer(cloudLookup.room);
+        setSelectedRoomId(cloudLookup.room.id);
+        setFeedback({ text: `Joined ${cloudLookup.room.name}` });
+        setJoinCodeInput('');
+        setJoinPasswordInput('');
+      } else {
+        setFeedback({ text: cloudLookup.error || 'Gagal bergabung ke room.', isError: true });
+      }
     }
   };
 
   const handleCopyInvite = () => {
-    const code = currentRoom?.code || activeRoomCode || 'WNSR01';
-    const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
-    try {
-      navigator.clipboard?.writeText(inviteUrl);
-    } catch {
-      // fallback
+    const code = currentRoom?.code || activeRoomCode;
+    if (!code) {
+      setFeedback({ text: 'Buat atau gabung room terlebih dahulu.', isError: true });
+      return;
     }
-    setInviteCopied(true);
-    setRoomStatusMessage(`Tautan undangan teman & Kode Room [${code}] disalin!`);
-    setTimeout(() => setInviteCopied(false), 3000);
+    const url = `${window.location.origin}${window.location.pathname}?room=${code}`;
+    try {
+      navigator.clipboard?.writeText(url);
+    } catch {
+      // ignore
+    }
+    setFeedback({ text: `Copied invite link [${code}]` });
   };
 
   return (
-    <div
-      data-testid="multiplayer-room-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#090c0a]/90 p-4 font-sans text-[#e7e5df]"
+    <GameModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Multiplayer"
+      icon={<Users className="w-5 h-5" />}
+      testId="multiplayer-room-modal"
+      headerRight={
+        <span
+          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded border ${
+            wsConnected
+              ? 'bg-[#122417] border-[#2c5735] text-[#86efac]'
+              : 'bg-[#291717] border-[#592b2b] text-[#fca5a5]'
+          }`}
+        >
+          <Wifi className="w-3.5 h-3.5" />
+          {wsConnected
+            ? currentRoom?.code || activeRoomCode
+              ? `Room ${currentRoom?.code || activeRoomCode}`
+              : 'Lobby Connected'
+            : 'Offline'}
+        </span>
+      }
     >
-      <div className="w-full max-w-5xl bg-[#111512] border border-[#2b352d] rounded-lg shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
-        {/* Top Game Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-[#151a17] border-b border-[#2b352d]">
-          <div className="flex items-center gap-3">
-            <Users className="w-5 h-5 text-[#ef4444]" />
-            <div>
-              <h2 className="text-lg font-bold tracking-wider uppercase font-['Big_Shoulders_Display'] text-white">
-                MULTIPLAYER SURVIVAL — ROOM & CO-OP LOBBY
-              </h2>
-              <p className="text-[11px] font-mono text-[#949e95]">
-                REAL-TIME SYNC: POSISI PEMAIN • INVENTORY & LOOT • ZOMBIE • BANGUNAN MARKAS • AKTIVITAS
-              </p>
-            </div>
-          </div>
+      <GameTabs
+        active={activeView}
+        onChange={setActiveView}
+        tabs={[
+          { id: 'browse', label: 'Rooms', icon: <Globe className="w-3.5 h-3.5" />, badge: rooms.length },
+          { id: 'create', label: 'Create', icon: <PlusCircle className="w-3.5 h-3.5" /> },
+          { id: 'join_code', label: 'Join Code', icon: <KeyRound className="w-3.5 h-3.5" /> },
+          { id: 'invite', label: 'Invite', icon: <Share2 className="w-3.5 h-3.5" /> },
+        ]}
+      />
 
-          <div className="flex items-center gap-2.5">
-            <span
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded border ${
-                wsConnected
-                  ? 'bg-[#132517] border-[#2c5735] text-[#86efac]'
-                  : 'bg-[#291717] border-[#592b2b] text-[#fca5a5]'
-              }`}
-            >
-              <Wifi className="w-3.5 h-3.5" />
-              {wsConnected ? `SYNC AKTIF · ROOM [${currentRoom?.code || activeRoomCode}]` : 'MENYAMBUNGKAN...'}
-            </span>
-            <button
-              type="button"
-              data-testid="mp-close-btn"
-              onClick={onClose}
-              className="p-1.5 bg-[#1a201c] hover:bg-[#28312a] border border-[#2d352e] rounded text-[#949e95] hover:text-white cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+      {feedback && (
+        <div
+          className={`px-4 py-1.5 text-xs font-mono border-b ${
+            feedback.isError
+              ? 'bg-[#2b1010] border-[#ef4444] text-[#fecaca]'
+              : 'bg-[#112416] border-[#22c55e] text-[#bbf7d0]'
+          }`}
+        >
+          {feedback.text}
         </div>
+      )}
 
-        {/* 5 Core Multiplayer Action Tabs: Public Room, Private Room, Create Room, Join Room, Invite Friends */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 bg-[#0d100e] border-b border-[#262f28] text-xs font-mono">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="mp-filter-public"
-              onClick={() => {
-                setActiveView('browse');
-                setRoomFilter('public');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border cursor-pointer transition-colors ${
-                activeView === 'browse' && roomFilter === 'public'
-                  ? 'bg-[#991b1b] border-[#f87171] text-white font-bold'
-                  : 'bg-[#161b18] border-[#2c362e] text-[#a8a29e] hover:text-white'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" /> Public Room
-            </button>
+      <div className="flex-1 flex flex-col sm:grid sm:grid-cols-12 overflow-y-auto sm:overflow-hidden min-h-0">
+        {/* Left: Rooms / Create / Join / Invite */}
+        <div className="sm:col-span-7 p-3 sm:p-4 sm:overflow-y-auto border-b sm:border-b-0 sm:border-r border-[#263028] space-y-3 font-mono text-xs shrink-0 sm:shrink sm:min-h-0">
+          {activeView === 'browse' && (
+            <>
+              <div className="flex items-center gap-1.5">
+                {(['all', 'public', 'private'] as const).map((f) => (
+                  <GameButton
+                    key={f}
+                    size="sm"
+                    variant={roomFilter === f ? 'amber' : 'secondary'}
+                    onClick={() => setRoomFilter(f)}
+                  >
+                    {f}
+                  </GameButton>
+                ))}
+              </div>
 
-            <button
-              type="button"
-              data-testid="mp-filter-private"
-              onClick={() => {
-                setActiveView('browse');
-                setRoomFilter('private');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border cursor-pointer transition-colors ${
-                activeView === 'browse' && roomFilter === 'private'
-                  ? 'bg-[#991b1b] border-[#f87171] text-white font-bold'
-                  : 'bg-[#161b18] border-[#2c362e] text-[#a8a29e] hover:text-white'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" /> Private Room
-            </button>
-
-            <button
-              type="button"
-              data-testid="mp-tab-create"
-              onClick={() => setActiveView('create')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border cursor-pointer transition-colors ${
-                activeView === 'create'
-                  ? 'bg-[#14532d] border-[#4ade80] text-white font-bold'
-                  : 'bg-[#161b18] border-[#2c362e] text-[#a8a29e] hover:text-white'
-              }`}
-            >
-              <PlusCircle className="w-3.5 h-3.5" /> Create Room
-            </button>
-
-            <button
-              type="button"
-              data-testid="mp-tab-join"
-              onClick={() => setActiveView('join_code')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border cursor-pointer transition-colors ${
-                activeView === 'join_code'
-                  ? 'bg-[#1e3a8a] border-[#60a5fa] text-white font-bold'
-                  : 'bg-[#161b18] border-[#2c362e] text-[#a8a29e] hover:text-white'
-              }`}
-            >
-              <KeyRound className="w-3.5 h-3.5" /> Join Room
-            </button>
-
-            <button
-              type="button"
-              data-testid="mp-invite-friends-btn"
-              onClick={() => {
-                setActiveView('invite');
-                handleCopyInvite();
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border cursor-pointer transition-colors ${
-                activeView === 'invite'
-                  ? 'bg-[#854d0e] border-[#facc15] text-[#fef08a] font-bold'
-                  : 'bg-[#161b18] border-[#2c362e] text-[#fde047] hover:bg-[#222923]'
-              }`}
-            >
-              <Share2 className="w-3.5 h-3.5" /> Invite Friends
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveView('browse');
-              setRoomFilter('all');
-              fetchRooms();
-            }}
-            className="text-[#949e95] hover:text-white underline cursor-pointer"
-          >
-            {loading ? 'Memuat...' : `Semua Room (${rooms.length})`}
-          </button>
-        </div>
-
-        {/* Status / Error Feedback */}
-        {(roomStatusMessage || roomErrorMessage) && (
-          <div
-            className={`px-5 py-2 text-xs font-mono border-b ${
-              roomErrorMessage
-                ? 'bg-[#7f1d1d]/40 border-[#ef4444] text-[#fecaca]'
-                : 'bg-[#14532d]/40 border-[#4ade80] text-[#bbf7d0]'
-            }`}
-          >
-            {roomErrorMessage ? `⚠️ ${roomErrorMessage}` : `✓ ${roomStatusMessage}`}
-          </div>
-        )}
-
-        {/* Main Body Grid */}
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-          {/* Left 7 Columns: Active View (Browse Public/Private Rooms, Create Room, Join by Code, Invite Friends) */}
-          <div className="lg:col-span-7 p-5 flex flex-col border-b lg:border-b-0 lg:border-r border-[#2b352d] overflow-y-auto space-y-4">
-            {/* VIEW 1: CREATE ROOM */}
-            {activeView === 'create' && (
-              <form
-                onSubmit={handleCreateRoom}
-                data-testid="mp-create-room-form"
-                className="p-4 bg-[#151a17] border border-[#2f3b32] rounded space-y-3.5 text-xs font-mono"
-              >
-                <div className="flex items-center justify-between border-b border-[#252f28] pb-2">
-                  <span className="text-sm font-bold uppercase text-[#86efac] flex items-center gap-2">
-                    <PlusCircle className="w-4 h-4" /> Buat Room Survival Baru
-                  </span>
-                  <span className="text-[10px] text-[#949e95]">Host: {hostUsername}</span>
-                </div>
-
-                <div>
-                  <label className="block text-[#a8a29e] mb-1">Nama Room Survival</label>
-                  <input
-                    type="text"
-                    required
-                    data-testid="mp-create-name-input"
-                    value={newRoomName}
-                    onChange={(e) => setNewRoomName(e.target.value)}
-                    placeholder="Contoh: Posko Pertahanan Wanasurya #7"
-                    className="w-full px-3 py-2 bg-[#0d100e] border border-[#2d352e] rounded text-white"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[#a8a29e] mb-1">Tipe Akses Room</label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="mp-create-type-public"
-                        onClick={() => setNewRoomVisibility('public')}
-                        className={`py-2 px-2 rounded border text-center cursor-pointer ${
-                          newRoomVisibility === 'public'
-                            ? 'bg-[#14532d] border-[#4ade80] text-white font-bold'
-                            : 'bg-[#0d100e] border-[#2d352e] text-[#a8a29e]'
-                        }`}
-                      >
-                        🌐 Public Room
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="mp-create-type-private"
-                        onClick={() => setNewRoomVisibility('private')}
-                        className={`py-2 px-2 rounded border text-center cursor-pointer ${
-                          newRoomVisibility === 'private'
-                            ? 'bg-[#991b1b] border-[#f87171] text-white font-bold'
-                            : 'bg-[#0d100e] border-[#2d352e] text-[#a8a29e]'
-                        }`}
-                      >
-                        🔒 Private Room
-                      </button>
+              <div className="space-y-1.5">
+                {filteredRooms.length === 0 ? (
+                  <div
+                    data-testid="mp-empty-rooms"
+                    className="p-5 bg-[#131815] border border-dashed border-[#2b372e] rounded text-center space-y-2.5"
+                  >
+                    <div className="text-[#cbd5e1] font-bold">Belum ada room aktif</div>
+                    <div className="text-[11px] text-[#8a948c]">
+                      Buat room baru untuk bermain bersama teman, atau masukkan kode undangan di tab Join Code.
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[#a8a29e] mb-1">Kapasitas Pemain</label>
-                    <select
-                      value={newRoomMaxPlayers}
-                      onChange={(e) => setNewRoomMaxPlayers(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-[#0d100e] border border-[#2d352e] rounded text-white"
+                    <GameButton
+                      size="sm"
+                      variant="success"
+                      icon={<PlusCircle className="w-3.5 h-3.5" />}
+                      onClick={() => setActiveView('create')}
                     >
-                      <option value={2}>2 Pemain (Duo)</option>
-                      <option value={4}>4 Pemain (Squad)</option>
-                      <option value={8}>8 Pemain (Komunitas)</option>
-                      <option value={16}>16 Pemain (Server Besar)</option>
-                    </select>
+                      Create Room
+                    </GameButton>
                   </div>
-                </div>
-
-                {newRoomVisibility === 'private' && (
-                  <div>
-                    <label className="block text-[#a8a29e] mb-1">Password Private Room (Opsional)</label>
-                    <input
-                      type="text"
-                      value={newRoomPassword}
-                      onChange={(e) => setNewRoomPassword(e.target.value)}
-                      placeholder="Kosongkan jika hanya menggunakan Kode Undangan"
-                      className="w-full px-3 py-2 bg-[#0d100e] border border-[#2d352e] rounded text-white"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-[#a8a29e] mb-1">Siklus Serangan Zombie & Kesulitan</label>
-                  <select
-                    value={newRoomDifficulty}
-                    onChange={(e) => setNewRoomDifficulty(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#0d100e] border border-[#2d352e] rounded text-white"
-                  >
-                    <option value="Normal (Siklus 10m)">Normal — Siklus Serangan Zombie 10 Menit</option>
-                    <option value="Persiapan Panjang (Siklus 15m)">Santai — Siklus Serangan Zombie 15 Menit</option>
-                    <option value="Hardcore Wanasurya">Hardcore — Populasi Zombie Padat</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[#a8a29e] mb-1">Peran Spesialisasi Co-op (Opsional)</label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    {COOP_ROLES.map((role) => {
-                      const meta = getCoopRoleBonusMeta(role);
-                      const active = selectedRole === role;
-                      return (
-                        <button
-                          key={role}
-                          type="button"
-                          data-testid={`mp-role-${role.toLowerCase()}`}
-                          onClick={() => onSelectRole?.(role)}
-                          className={`p-2 rounded border text-left cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-[#14532d] border-[#4ade80] text-white'
-                              : 'bg-[#0d100e] border-[#2d352e] text-[#a8a29e] hover:text-white'
-                          }`}
-                        >
-                          <div className="font-bold text-[11px]">{meta.label}</div>
-                          <div className="text-[9px] text-[#949e95] leading-tight mt-0.5">{meta.description}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('browse')}
-                    className="px-4 py-2 bg-[#1a201c] border border-[#2d352e] rounded text-[#a8a29e] cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    data-testid="mp-create-room-btn"
-                    className="px-5 py-2 bg-[#14532d] hover:bg-[#166534] border border-[#4ade80] rounded text-white font-bold uppercase cursor-pointer"
-                  >
-                    Buat & Buka Room (Kode 4-Digit)
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* VIEW 2: JOIN ROOM BY CODE */}
-            {activeView === 'join_code' && (
-              <form
-                onSubmit={handleJoinByCode}
-                data-testid="mp-join-room-form"
-                className="p-4 bg-[#151a17] border border-[#2f3b32] rounded space-y-3.5 text-xs font-mono"
-              >
-                <div className="text-sm font-bold uppercase text-[#93c5fd] flex items-center gap-2 border-b border-[#252f28] pb-2">
-                  <KeyRound className="w-4 h-4" /> Join Room Menggunakan Kode Undangan
-                </div>
-
-                <div>
-                  <label className="block text-[#a8a29e] mb-1">Kode Room (4 Karakter, mis. WNS1, BNY2, SQD9)</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={6}
-                    data-testid="mp-join-code-input"
-                    value={joinCodeInput}
-                    onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                    placeholder="Masukkan Kode Room 4-Karakter..."
-                    className="w-full px-3 py-2 bg-[#0d100e] border border-[#2d352e] rounded text-white uppercase tracking-widest font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[#a8a29e] mb-1">Password Room (Jika Private Room Berpassword)</label>
-                  <input
-                    type="password"
-                    value={joinPasswordInput}
-                    onChange={(e) => setJoinPasswordInput(e.target.value)}
-                    placeholder="Opsional"
-                    className="w-full px-3 py-2 bg-[#0d100e] border border-[#2d352e] rounded text-white"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('browse')}
-                    className="px-4 py-2 bg-[#1a201c] border border-[#2d352e] rounded text-[#a8a29e] cursor-pointer"
-                  >
-                    Lihat Daftar Room
-                  </button>
-                  <button
-                    type="submit"
-                    data-testid="mp-join-by-code-btn"
-                    className="px-5 py-2 bg-[#1e3a8a] hover:bg-[#1d4ed8] border border-[#60a5fa] rounded text-white font-bold uppercase cursor-pointer"
-                  >
-                    Gabung ke Room
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* VIEW 3: INVITE FRIENDS PANEL */}
-            {activeView === 'invite' && (
-              <div
-                data-testid="mp-invite-banner"
-                className="p-4 bg-[#151a17] border border-[#facc15]/60 rounded space-y-3 text-xs font-mono"
-              >
-                <div className="flex items-center justify-between border-b border-[#252f28] pb-2">
-                  <span className="text-sm font-bold uppercase text-[#fde047] flex items-center gap-2">
-                    <Share2 className="w-4 h-4" /> Undang Teman ke Dunia Survival Ini
-                  </span>
-                  <span className="px-2 py-0.5 bg-[#0d100e] border border-[#facc15] rounded text-[#fde047] font-bold">
-                    KODE: {currentRoom?.code || activeRoomCode}
-                  </span>
-                </div>
-
-                <p className="text-[#d6d3cd] leading-relaxed">
-                  Bagikan Kode Room <strong>{currentRoom?.code || activeRoomCode}</strong> atau tautan di bawah ini kepada temanmu. Semua pemain di room yang sama berbagi sinkronisasi posisi, penjarahan logistik, pertarungan zombie, dan upgrade markas 6 ruangan secara real-time.
-                </p>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={`${window.location.origin}${window.location.pathname}?room=${currentRoom?.code || activeRoomCode}`}
-                    className="flex-1 px-3 py-2 bg-[#0d100e] border border-[#2d352e] rounded text-[#86efac]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopyInvite}
-                    className="px-4 py-2 bg-[#854d0e] hover:bg-[#a16207] border border-[#facc15] rounded text-white font-bold cursor-pointer"
-                  >
-                    {inviteCopied ? 'Tersalin ✓' : 'Salin Link'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ROOM LIST (PUBLIC & PRIVATE ROOMS) */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-mono text-[#a8a29e]">
-                <span className="uppercase font-bold flex items-center gap-1.5 text-[#e7e5df]">
-                  <Server className="w-3.5 h-3.5 text-[#ef4444]" />
-                  {roomFilter === 'public'
-                    ? 'DAFTAR PUBLIC ROOM TERBUKA'
-                    : roomFilter === 'private'
-                    ? 'DAFTAR PRIVATE ROOM'
-                    : 'DAFTAR ROOM SURVIVAL AKTIF'}{' '}
-                  ({filteredRooms.length})
-                </span>
-                <span>Klik Gabung untuk sinkronisasi dunia</span>
-              </div>
-
-              {filteredRooms.map((srv) => {
-                const isCurrent = srv.id === connectedServerId || srv.code === activeRoomCode;
-                return (
-                  <div
-                    key={srv.id}
-                    data-testid={`mp-room-card-${srv.code || srv.id}`}
-                    className={`p-3.5 rounded border flex items-center justify-between gap-3 transition-colors ${
-                      isCurrent
-                        ? 'bg-[#19231c] border-[#4ade80]'
-                        : 'bg-[#151916] border-[#262e28] hover:border-[#3b473e]'
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-white">{srv.name}</span>
-                        <span
-                          className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                            srv.isPrivate
-                              ? 'bg-[#2a1215] border-[#ef4444]/60 text-[#fca5a5]'
-                              : 'bg-[#112618] border-[#4ade80]/50 text-[#86efac]'
-                          }`}
-                        >
-                          {srv.isPrivate ? '🔒 PRIVATE ROOM' : '🌐 PUBLIC ROOM'}
-                        </span>
-                        {srv.code && (
-                          <span className="text-[10px] font-mono px-2 py-0.5 bg-[#0d100e] border border-[#2d352e] rounded text-[#fde047]">
-                            KODE: {srv.code}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs font-mono text-[#949e95]">
-                        Host: <strong className="text-[#d6d3cd]">{srv.hostName || 'Posko'}</strong> • Pemain:{' '}
-                        <strong className="text-white">
-                          {srv.currentPlayers}/{srv.maxPlayers}
-                        </strong>{' '}
-                        • {srv.difficulty || srv.mode}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
+                ) : (
+                  filteredRooms.map((r) => {
+                    const isSel = inspectedRoom?.id === r.id;
+                    return (
                       <button
+                        key={r.id}
                         type="button"
-                        onClick={() => onJoinServer(srv)}
-                        className={`px-3.5 py-2 text-xs font-mono font-bold uppercase rounded cursor-pointer ${
-                          isCurrent
-                            ? 'bg-[#15803d] text-white'
-                            : 'bg-[#991b1b] hover:bg-[#b91c1c] text-white'
+                        onClick={() => setSelectedRoomId(r.id)}
+                        className={`w-full px-3 py-2.5 rounded border text-left flex items-center justify-between gap-2 cursor-pointer ${
+                          isSel
+                            ? 'bg-[#1c251f] border-[#eab308] text-white'
+                            : 'bg-[#151a17] border-[#252f27] text-[#d6d3cd] hover:border-[#3c4a40]'
                         }`}
                       >
-                        {isCurrent ? 'TERHUBUNG ✓' : 'JOIN ROOM'}
+                        <div className="min-w-0">
+                          <div className="font-bold truncate flex items-center gap-1.5">
+                            {r.isPrivate ? <Lock className="w-3 h-3 text-[#fca5a5]" /> : <Globe className="w-3 h-3 text-[#86efac]" />}
+                            {r.name}
+                          </div>
+                          <div className="text-[10px] text-[#949e95]">
+                            [{r.code}] · {r.difficulty || 'Normal'}
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-[#86efac] shrink-0">
+                          {r.currentPlayers}/{r.maxPlayers}
+                        </span>
                       </button>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Contextual Selected Room Details */}
+              {inspectedRoom && (
+                <div className="p-3 bg-[#151a17] border border-[#2f3c32] rounded flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-white">{inspectedRoom.name}</div>
+                    <div className="text-[11px] text-[#949e95]">
+                      Host: {inspectedRoom.hostName || 'Host'} · Code: {inspectedRoom.code} · {inspectedRoom.difficulty}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-
-            {/* Launch / Enter Multiplayer Survival World CTA */}
-            {onEnterMultiplayerWorld && currentRoom && (
-              <div className="pt-2 mt-auto">
-                <button
-                  type="button"
-                  data-testid="mp-enter-world-btn"
-                  onClick={() => onEnterMultiplayerWorld(currentRoom)}
-                  className="w-full py-3 bg-[#991b1b] hover:bg-[#b91c1c] border border-[#f87171]/60 rounded text-sm font-bold uppercase tracking-wider text-white flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-current" /> MASUK KE DUNIA MULTIPLAYER ({currentRoom.name})
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Right 5 Columns: Connected Squad, Live Sync Activity & Radio Chat */}
-          <div className="lg:col-span-5 p-5 bg-[#0e110f] flex flex-col overflow-hidden space-y-3">
-            {/* Active Players in Current Room */}
-            <div>
-              <h3 className="text-xs font-mono uppercase tracking-wider text-[#86efac] flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5" /> PENYINTAS DI ROOM [{currentRoom?.code || activeRoomCode}] ({remotePlayers.length + 1})
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopyInvite}
-                  className="text-[11px] text-[#fde047] hover:underline cursor-pointer"
-                >
-                  + Invite Friends
-                </button>
-              </h3>
-              <div className="mt-2 space-y-1.5 max-h-28 overflow-y-auto">
-                <div className="px-2.5 py-1.5 bg-[#161b18] border border-[#2d352e] rounded flex items-center justify-between text-xs font-mono">
-                  <span className="font-bold text-[#fde047]">{hostUsername} (Anda)</span>
-                  <span className="text-[10px] text-[#86efac]">ONLINE · SYNCED</span>
+                  <div className="flex gap-1.5">
+                    <GameButton size="sm" variant="secondary" onClick={() => onJoinServer(inspectedRoom)}>
+                      Select
+                    </GameButton>
+                    <GameButton
+                      size="sm"
+                      variant="primary"
+                      icon={<Play className="w-3.5 h-3.5" />}
+                      onClick={() =>
+                        onEnterMultiplayerWorld
+                          ? onEnterMultiplayerWorld(inspectedRoom)
+                          : onJoinServer(inspectedRoom)
+                      }
+                    >
+                      Play
+                    </GameButton>
+                  </div>
                 </div>
-                {remotePlayers.map((rp) => (
-                  <div
-                    key={rp.id}
-                    className="px-2.5 py-1.5 bg-[#151916] border border-[#262e28] rounded flex items-center justify-between text-xs font-mono"
-                  >
-                    <span className="font-semibold text-[#e7e5df]">{rp.username}</span>
-                    <span className="text-[10px] text-[#949e95]">
-                      ({Math.round(rp.x)}, {Math.round(rp.z)}) • HP {Math.round(rp.health)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+              )}
+            </>
+          )}
 
-            {/* Live Room Synchronization Status (Position, Inventory, Resource, Zombie, Building, Activity) */}
-            <div className="p-2.5 bg-[#131815] border border-[#263028] rounded text-[11px] font-mono space-y-1">
-              <div className="text-[#7dd3fc] font-bold flex items-center gap-1.5 uppercase">
-                <Activity className="w-3.5 h-3.5" /> Sinkronisasi Dunia Room Aktif
-              </div>
-              <div className="text-[#949e95] text-[10px]">
-                ✓ Posisi & Senjata • ✓ Anti-Duplikasi Loot & Resource • ✓ Zombie AI & Combat • ✓ Upgrade Markas 6 Ruangan
-              </div>
-            </div>
+          {activeView === 'create' && (
+            <form onSubmit={handleCreateRoom} className="space-y-3">
+              <input
+                type="text"
+                required
+                data-testid="mp-create-name-input"
+                value={newRoomName}
+                onChange={(e) => setNewRoomName(e.target.value)}
+                placeholder="Room Name"
+                className="w-full h-9 px-3 bg-[#0d100e] border border-[#2d352e] rounded text-white"
+              />
 
-            {/* Radio Chat */}
-            <div className="flex-1 flex flex-col border border-[#2d352e] rounded bg-[#121613] overflow-hidden">
-              <div className="px-3 py-2 bg-[#161a17] border-b border-[#2d352e] flex items-center gap-2 text-xs font-mono text-[#949e95]">
-                <Radio className="w-3.5 h-3.5 text-[#ef4444]" /> RADIO TIM ROOM ({currentRoom?.code || activeRoomCode})
-              </div>
-
-              <div className="flex-1 p-3 overflow-y-auto space-y-2 text-xs">
-                {chatMessages.map((msg, i) => (
-                  <div key={i} className="leading-relaxed">
-                    <span className="font-mono text-[10px] text-[#68736a]">[{msg.time}] </span>
-                    <span className="font-bold text-[#fde047]">{msg.sender}: </span>
-                    <span className="text-[#e7e5df]">{msg.text}</span>
-                  </div>
-                ))}
+              <div className="grid grid-cols-2 gap-2">
+                <GameButton
+                  size="sm"
+                  variant={newRoomVisibility === 'public' ? 'success' : 'secondary'}
+                  onClick={() => setNewRoomVisibility('public')}
+                >
+                  Public
+                </GameButton>
+                <GameButton
+                  size="sm"
+                  variant={newRoomVisibility === 'private' ? 'primary' : 'secondary'}
+                  onClick={() => setNewRoomVisibility('private')}
+                >
+                  Private
+                </GameButton>
               </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!chatInput.trim()) return;
-                  onSendChat(chatInput.trim());
-                  setChatInput('');
-                }}
-                className="flex border-t border-[#2d352e]"
-              >
+              {newRoomVisibility === 'private' && (
                 <input
                   type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Kirim pesan radio ke anggota room..."
-                  className="flex-1 bg-[#0d100e] px-3 py-2 text-xs text-[#e7e5df] focus:outline-none"
+                  value={newRoomPassword}
+                  onChange={(e) => setNewRoomPassword(e.target.value)}
+                  placeholder="Password (optional)"
+                  className="w-full h-9 px-3 bg-[#0d100e] border border-[#2d352e] rounded text-white"
                 />
-                <button
-                  type="submit"
-                  className="px-3.5 bg-[#991b1b] hover:bg-[#b91c1c] text-white flex items-center justify-center cursor-pointer"
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={newRoomDifficulty}
+                  onChange={(e) => setNewRoomDifficulty(e.target.value as GameDifficulty)}
+                  className="h-9 px-2.5 bg-[#0d100e] border border-[#2d352e] rounded text-white"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </form>
+                  <option value="Survival">Survival</option>
+                  <option value="Normal">Normal</option>
+                  <option value="Hardcore">Hardcore</option>
+                </select>
+                <select
+                  value={newRoomMaxPlayers}
+                  onChange={(e) => setNewRoomMaxPlayers(Number(e.target.value))}
+                  className="h-9 px-2.5 bg-[#0d100e] border border-[#2d352e] rounded text-white"
+                >
+                  <option value={2}>2 Players</option>
+                  <option value={4}>4 Players</option>
+                  <option value={8}>8 Players</option>
+                  <option value={16}>16 Players</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {COOP_ROLES.map((role) => (
+                  <GameButton
+                    key={role}
+                    size="sm"
+                    variant={selectedRole === role ? 'amber' : 'secondary'}
+                    title={getCoopRoleBonusMeta(role).description}
+                    onClick={() => onSelectRole?.(role)}
+                  >
+                    {role}
+                  </GameButton>
+                ))}
+              </div>
+
+              <GameButton type="submit" variant="success" fullWidth data-testid="mp-create-room-btn">
+                Create Room
+              </GameButton>
+            </form>
+          )}
+
+          {activeView === 'join_code' && (
+            <form onSubmit={handleJoinByCode} className="space-y-3">
+              <input
+                type="text"
+                maxLength={6}
+                required
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                placeholder="Masukkan Kode Room (4 huruf/angka)"
+                className="w-full h-10 px-3 bg-[#0d100e] border border-[#2d352e] rounded text-white tracking-widest uppercase"
+              />
+              <input
+                type="text"
+                value={joinPasswordInput}
+                onChange={(e) => setJoinPasswordInput(e.target.value)}
+                placeholder="Password (if private)"
+                className="w-full h-9 px-3 bg-[#0d100e] border border-[#2d352e] rounded text-white"
+              />
+              <GameButton type="submit" variant="primary" fullWidth>
+                Join
+              </GameButton>
+            </form>
+          )}
+
+          {activeView === 'invite' && (
+            <div className="p-4 bg-[#151a17] border border-[#2c362e] rounded text-center space-y-3">
+              {currentRoom?.code || activeRoomCode ? (
+                <>
+                  <div className="text-[11px] text-[#a8a29e]">ROOM CODE</div>
+                  <div
+                    data-testid="mp-invite-room-code"
+                    className="text-3xl font-black tracking-[0.3em] text-[#fde047]"
+                  >
+                    {currentRoom?.code || activeRoomCode}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <GameButton variant="amber" icon={<Share2 className="w-4 h-4" />} onClick={handleCopyInvite}>
+                      Copy Invite Link
+                    </GameButton>
+                    {currentRoom && onEnterMultiplayerWorld && (
+                      <GameButton
+                        variant="primary"
+                        icon={<Play className="w-4 h-4" />}
+                        onClick={() => onEnterMultiplayerWorld(currentRoom)}
+                      >
+                        Enter Room
+                      </GameButton>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2.5 py-2">
+                  <div className="text-[#cbd5e1] font-bold">Belum tergabung di room</div>
+                  <div className="text-[11px] text-[#8a948c]">
+                    Buat room baru atau gabung dengan kode untuk membagikan link undangan ke teman.
+                  </div>
+                  <GameButton size="sm" variant="success" onClick={() => setActiveView('create')}>
+                    Create Room
+                  </GameButton>
+                </div>
+              )}
             </div>
+          )}
+        </div>
+
+        {/* Right: Squad & Radio Chat */}
+        <div className="sm:col-span-5 p-3 sm:p-4 bg-[#0e120f] flex flex-col gap-2.5 sm:gap-3 sm:overflow-hidden font-mono text-xs shrink-0 sm:shrink sm:min-h-0">
+          <div className="flex items-center justify-between text-[#a8a29e]">
+            <span>
+              In Room: {activeRoomCode ? remotePlayers.length + 1 : 0}
+            </span>
+            <span>Role: {selectedRole}</span>
           </div>
+
+          {activeRoomCode && (
+            <div className="flex flex-wrap gap-1 text-[10px]">
+              <span className="px-1.5 py-0.5 rounded bg-[#142318] border border-[#2a5434] text-[#86efac]">
+                {hostUsername} (You)
+              </span>
+              {remotePlayers.map((rp) => (
+                <span
+                  key={rp.id}
+                  className="px-1.5 py-0.5 rounded bg-[#161c24] border border-[#2d3e52] text-[#93c5fd]"
+                >
+                  {rp.username}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex-1 min-h-[120px] sm:min-h-0 overflow-y-auto space-y-1.5 bg-[#121714] border border-[#242d26] rounded p-2.5">
+            {chatMessages.length === 0 ? (
+              <div className="text-[11px] text-[#6e7870] text-center py-6">
+                {activeRoomCode
+                  ? 'Belum ada pesan radio. Mulai obrolan dengan skuadmu.'
+                  : 'Gabung atau buat room untuk menggunakan Radio Chat.'}
+              </div>
+            ) : (
+              chatMessages.map((m, i) => (
+                <div key={i} className="leading-snug">
+                  <span className="text-[#fde047] font-bold">{m.sender}: </span>
+                  <span className="text-[#e7e5df]">{m.text}</span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!chatInput.trim()) return;
+              onSendChat(chatInput.trim());
+              setChatInput('');
+            }}
+            className="flex gap-1.5"
+          >
+            <input
+              type="text"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Message..."
+              className="flex-1 h-9 px-2.5 bg-[#151a17] border border-[#2c362e] rounded text-white"
+            />
+            <GameButton type="submit" size="md" variant="primary" icon={<Send className="w-3.5 h-3.5" />} />
+          </form>
         </div>
       </div>
-    </div>
+    </GameModal>
   );
 };

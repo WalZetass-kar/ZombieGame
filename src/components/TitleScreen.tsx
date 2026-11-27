@@ -1,6 +1,77 @@
 import React, { useState } from 'react';
+import {
+  Play,
+  LogIn,
+  UserPlus,
+  Users,
+  Settings,
+  LogOut,
+  ChevronLeft,
+  Sliders,
+  Volume2,
+  Eye,
+  EyeOff,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Compass,
+  Swords,
+  Home,
+  Globe,
+  Shield,
+  Camera,
+  User,
+  ChevronRight,
+  Cloud,
+  CloudOff,
+  Trophy,
+  Gift,
+  Flame,
+  Film,
+  ShoppingBag,
+  Crown,
+  Coins,
+} from 'lucide-react';
+import { PersistentMetaProfile } from '../game/campaignShopSystem';
+import { DIFFICULTY_CONFIGS } from '../game/deathRevival';
+import { INDONESIAN_ITEMS } from '../game/itemsData';
 import { getPixelResolutionMeta } from '../game/rules';
-import { CharacterAppearance, GraphicsPreset, PixelResolutionMode } from '../game/types';
+import { getSpriteAtlasMode, setSpriteAtlasMode, SpriteAtlasMode } from '../game/spriteAtlasLoader';
+import { soundEngine } from '../game/sound';
+import {
+  AudioSettings,
+  AutoAimMode,
+  CharacterAppearance,
+  ControlSettings,
+  GameDifficulty,
+  GameModeType,
+  GraphicsPreset,
+  PixelResolutionMode,
+  TargetPriorityMode,
+  TutorialModuleId,
+  TutorialProgressState,
+  WorldConfiguration,
+  WorldSaveSlotMeta,
+} from '../game/types';
+import { DEFAULT_WORLD_CONFIG } from '../game/worldSaveManager';
+import {
+  CharacterSetupScreen,
+  CreditsModal,
+  GameModeSelectScreen,
+  WorldConfigScreen,
+  WorldSelectionScreen,
+} from './WorldFlowModals';
+import { TUTORIAL_MODULES } from '../game/tutorialSystem';
+import { CHARACTER_PRESET_SKINS } from '../game/worldEnvironment';
+import {
+  CloudSyncState,
+  loginWithFirebaseEmail,
+  registerWithFirebaseEmail,
+} from '../lib/firebaseSync';
+import { getApiUrl } from '../lib/endpoints';
+import { PixelCharacterPreview } from './PixelCharacterPreview';
+import { GameButton } from './ui/GameUI';
 
 interface TitleScreenProps {
   characterName: string;
@@ -9,12 +80,32 @@ interface TitleScreenProps {
   setProfession: (prof: string) => void;
   appearance: CharacterAppearance;
   setAppearance: React.Dispatch<React.SetStateAction<CharacterAppearance>>;
+  difficulty: GameDifficulty;
+  setDifficulty: (diff: GameDifficulty) => void;
+  gameMode?: GameModeType;
+  setGameMode?: (mode: GameModeType) => void;
+  worldSeedInput?: string;
+  setWorldSeedInput?: (seed: string) => void;
+  worldConfig?: WorldConfiguration;
+  setWorldConfig?: (cfg: WorldConfiguration) => void;
+  savedWorlds?: WorldSaveSlotMeta[];
+  worldLoadError?: string | null;
+  onSelectSavedWorld?: (worldId: string) => void;
+  onDeleteSavedWorld?: (worldId: string) => void;
+  onStartConfiguredWorld?: (cfg: WorldConfiguration) => void;
+  onOfflineProfileLogin?: (displayName: string, rememberSession: boolean) => void;
+  initialMenuScreen?: 'landing' | 'main_menu';
   graphicsPreset: GraphicsPreset;
   setGraphicsPreset: (preset: GraphicsPreset) => void;
   pixelResolutionMode?: PixelResolutionMode;
   setPixelResolutionMode?: (mode: PixelResolutionMode) => void;
+  audioSettings: AudioSettings;
+  onUpdateAudioSettings: (next: Partial<AudioSettings>) => void;
+  controlSettings?: ControlSettings;
+  onUpdateControlSettings?: (next: Partial<ControlSettings>) => void;
   isAuthenticated: boolean;
   userEmail: string;
+  cloudSyncState?: CloudSyncState;
   totalZombieKills: number;
   totalSurvivalSeconds: number;
   lastWorldName: string;
@@ -29,34 +120,67 @@ interface TitleScreenProps {
     email: string;
     displayName: string;
     role: string;
+    provider?: string;
+    isNewRegistration?: boolean;
   }) => void;
   onLogout?: () => void;
-  onGoogleLogin: () => void;
+  onGoogleLogin: () => Promise<{ ok: boolean; error?: string }> | void;
   onContinueGame: () => void;
   onStartNewGame: () => void;
   onOpenMultiplayer: () => void;
+  onOpenCharacterPanel?: () => void;
+  equippedWeaponCode?: string;
+  hasArmor?: boolean;
+  hasHelmet?: boolean;
+  hasBackpack?: boolean;
+  tutorialProgress?: TutorialProgressState;
+  onReplayTutorialFromMenu?: (moduleId: TutorialModuleId) => void;
+  onToggleContextualHints?: () => void;
+  onResetTutorialProgress?: () => void;
+  survivorLevel?: number;
+  stageClearedLevel?: number;
+  dailyRewardClaimable?: boolean;
+  onStartStageDefenseMode?: (stageLevel?: number) => void;
+  onOpenLeaderboard?: () => void;
+  onOpenDailyReward?: () => void;
+  onPlayStoryIntro?: () => void;
+  metaProfile?: PersistentMetaProfile;
+  onOpenShop?: () => void;
+  onOpenLevelSelect?: () => void;
 }
 
 const PROFESSIONS = [
+  { name: 'Mekanik Bengkel', bonus: 'Mechanics +2 · Melee +1' },
+  { name: 'Perawat Puskesmas', bonus: 'First Aid +3 · Extra Meds' },
+  { name: 'Petani Desa', bonus: 'Farming +3 · Survival +2' },
+  { name: 'Aparat Keamanan', bonus: 'Firearms +2 · Fitness +2' },
+  { name: 'Tukang Kayu', bonus: 'Carpentry +3 · Strength +2' },
+];
+
+const FEATURE_CARDS = [
   {
-    name: 'Mekanik Bengkel',
-    bonus: 'Mechanics +2 · Melee +1 · Mulai dengan Kunci Pas & Parang',
+    icon: Compass,
+    title: 'Wide Isometric World',
+    desc: 'Wanasurya towns, markets & forests',
+    accent: 'text-[#4ade80]',
   },
   {
-    name: 'Perawat Puskesmas',
-    bonus: 'First Aid +3 · Mulai dengan ekstra Perban & Antiseptik',
+    icon: Swords,
+    title: 'Action Survival Combat',
+    desc: 'Directional melee, firearms & dodge',
+    accent: 'text-[#f87171]',
   },
   {
-    name: 'Petani Desa',
-    bonus: 'Farming +3 · Survival +2 · Pertumbuhan tanaman +25% lebih cepat',
+    icon: Home,
+    title: 'Base & Survivor Crew',
+    desc: '6 jobs, defense waves & vehicles',
+    accent: 'text-[#fde047]',
   },
   {
-    name: 'Aparat Keamanan',
-    bonus: 'Firearms +2 · Fitness +2 · Akurasi tembakan tinggi di bawah tekanan',
-  },
-  {
-    name: 'Tukang Kayu',
-    bonus: 'Carpentry +3 · Strength +2 · Barikade & bangunan +30% lebih kokoh',
+    icon: Globe,
+    title: 'Real-Time Co-op',
+    desc: 'Shared locker, revive & 4-char rooms',
+    accent: 'text-[#38bdf8]',
   },
 ];
 
@@ -67,18 +191,44 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   setProfession,
   appearance,
   setAppearance,
+  difficulty,
+  setDifficulty,
+  gameMode = 'survival',
+  setGameMode,
+  worldSeedInput = '20260717',
+  setWorldSeedInput,
+  worldConfig,
+  setWorldConfig,
+  savedWorlds = [],
+  worldLoadError = null,
+  onSelectSavedWorld,
+  onDeleteSavedWorld,
+  onStartConfiguredWorld,
+  onOfflineProfileLogin,
+  initialMenuScreen = 'landing',
   graphicsPreset,
   setGraphicsPreset,
-  pixelResolutionMode = 'PIXEL_2D_STD',
+  pixelResolutionMode = 'PIXEL_2D_HD',
   setPixelResolutionMode,
+  audioSettings,
+  onUpdateAudioSettings,
+  controlSettings = {
+    joystickSensitivity: 1.0,
+    defaultCameraZoom: 1.18,
+    cameraSensitivity: 1.0,
+    autoTargetAssist: true,
+    autoAimMode: 'high',
+    targetLockEnabled: true,
+    aimSensitivity: 1.0,
+    targetPriority: 'facing',
+  },
+  onUpdateControlSettings,
   isAuthenticated,
   userEmail,
+  cloudSyncState = 'idle',
   totalZombieKills,
-  totalSurvivalSeconds,
-  lastWorldName,
   markasLevel = 1,
   markasTier = 'Kayu',
-  unlockedRoomCount = 2,
   hasSavedProgress = true,
   siegeCycleMinutes = 10,
   onSetSiegeCycleMinutes,
@@ -88,921 +238,1535 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onContinueGame,
   onStartNewGame,
   onOpenMultiplayer,
+  onOpenCharacterPanel,
+  equippedWeaponCode = 'parang_baja',
+  hasArmor = false,
+  hasHelmet = false,
+  hasBackpack = false,
+  tutorialProgress,
+  onReplayTutorialFromMenu,
+  onToggleContextualHints,
+  onResetTutorialProgress,
+  survivorLevel = 1,
+  stageClearedLevel = 0,
+  dailyRewardClaimable = false,
+  onStartStageDefenseMode,
+  onOpenLeaderboard,
+  onOpenDailyReward,
+  onPlayStoryIntro,
+  metaProfile,
+  onOpenShop,
+  onOpenLevelSelect,
 }) => {
-  // PC Game Screen State: 'landing' | 'auth' | 'main_menu' | 'single_player'
-  const [screen, setScreen] = useState<'landing' | 'auth' | 'main_menu' | 'single_player'>(
-    'landing'
-  );
+  const [screen, setScreen] = useState<
+    'landing' | 'main_menu' | 'game_mode' | 'world_select' | 'world_config' | 'character_setup'
+  >(initialMenuScreen);
+  const [previewWorldOnly, setPreviewWorldOnly] = useState(false);
+  const [skinIndex, setSkinIndex] = useState(0);
+  const [spriteStyleMode, setSpriteStyleModeState] = useState<SpriteAtlasMode>(() => getSpriteAtlasMode());
+  const handleSelectSpriteMode = (next: SpriteAtlasMode) => {
+    setSpriteAtlasMode(next);
+    setSpriteStyleModeState(next);
+  };
+  const [rememberSession, setRememberSession] = useState(true);
+  const [creditsOpen, setCreditsOpen] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const [localWorldConfig, setLocalWorldConfig] = useState<WorldConfiguration>(() => ({
+    ...DEFAULT_WORLD_CONFIG,
+    gameMode,
+    worldSeedInput,
+    ...(worldConfig || {}),
+  }));
+  const activeWorldConfig = worldConfig || localWorldConfig;
+  const updateWorldConfig = (next: WorldConfiguration) => {
+    setLocalWorldConfig(next);
+    setWorldConfig?.(next);
+    setGameMode?.(next.gameMode);
+    setWorldSeedInput?.(next.worldSeedInput);
+  };
+
+  // Centered Auth Popup Modal State (Clean empty inputs — zero dummy credentials)
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [emailInput, setEmailInput] = useState('raka@nusantara.id');
-  const [usernameInput, setUsernameInput] = useState(characterName || 'Raka Pratama');
-  const [passwordInput, setPasswordInput] = useState('survival123');
+  const [identifierInput, setIdentifierInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [usernameInput, setUsernameInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Single Player sub-mode ('select' vs 'new_game_setup')
-  const [spSubMode, setSpSubMode] = useState<'select' | 'new_game_setup'>('select');
-
-  // Settings & Character Creator modal
   const [activeSubModal, setActiveSubModal] = useState<'none' | 'creator' | 'settings'>('none');
+
+  const openAuthModal = (mode: 'login' | 'register') => {
+    soundEngine.unlockAudio();
+    setAuthMode(mode);
+    setAuthError(null);
+    setAuthSuccess(null);
+    setAuthModalOpen(true);
+  };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    soundEngine.unlockAudio();
     setAuthError(null);
+    setAuthSuccess(null);
+
+    if (authMode === 'register') {
+      const uname = usernameInput.trim();
+      const mail = emailInput.trim();
+      if (uname.length < 2) {
+        setAuthError('Username must be at least 2 characters.');
+        return;
+      }
+      if (!mail.includes('@') || !mail.includes('.')) {
+        setAuthError('Enter a valid email address.');
+        return;
+      }
+      if (passwordInput.length < 6) {
+        setAuthError('Password must be at least 6 characters.');
+        return;
+      }
+      if (passwordInput !== confirmPasswordInput) {
+        setAuthError('Passwords do not match.');
+        return;
+      }
+    } else {
+      if (!identifierInput.trim() || !passwordInput) {
+        setAuthError('Enter email/username and password.');
+        return;
+      }
+    }
+
     setAuthLoading(true);
     try {
+      // 1. Primary path: Firebase Authentication (Email & Password + Firestore user profile)
+      if (authMode === 'register') {
+        const fbRes = await registerWithFirebaseEmail(
+          emailInput.trim(),
+          passwordInput,
+          usernameInput.trim()
+        );
+        if (fbRes.ok && fbRes.user) {
+          onEmailAuthSuccess?.({ ...fbRes.user, isNewRegistration: true });
+          setAuthSuccess('Account created on AFTERFALL Cloud!');
+          setAuthLoading(false);
+          window.setTimeout(() => {
+            setAuthModalOpen(false);
+            setAuthSuccess(null);
+            setScreen('main_menu');
+          }, 420);
+          return;
+        }
+        if (!fbRes.fallbackToLocal) {
+          setAuthError(fbRes.error || 'Registration failed.');
+          setAuthLoading(false);
+          return;
+        }
+      } else if (identifierInput.trim().includes('@')) {
+        const fbRes = await loginWithFirebaseEmail(identifierInput.trim(), passwordInput);
+        if (fbRes.ok && fbRes.user) {
+          onEmailAuthSuccess?.(fbRes.user);
+          setAuthSuccess('Signed in with AFTERFALL Cloud!');
+          setAuthLoading(false);
+          window.setTimeout(() => {
+            setAuthModalOpen(false);
+            setAuthSuccess(null);
+            setScreen('main_menu');
+          }, 420);
+          return;
+        }
+        if (!fbRes.fallbackToLocal) {
+          setAuthError(fbRes.error || 'Invalid email or password.');
+          setAuthLoading(false);
+          return;
+        }
+      }
+
+      // 2. Resilient local/server fallback (username login or before Firebase Console Email/Password is enabled)
       const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const res = await fetch(endpoint, {
+      const payload =
+        authMode === 'register'
+          ? {
+              email: emailInput.trim(),
+              username: usernameInput.trim(),
+              password: passwordInput,
+            }
+          : {
+              email: identifierInput.trim(),
+              identifier: identifierInput.trim(),
+              password: passwordInput,
+            };
+
+      const res = await fetch(getApiUrl(endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: emailInput.trim(),
-          username: usernameInput.trim() || characterName,
-          password: passwordInput,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setAuthError(data.error || 'Autentikasi gagal. Periksa kembali data akun Anda.');
+        setAuthError(data.error || 'Authentication failed.');
         setAuthLoading(false);
         return;
       }
+
       if (data.user) {
-        onEmailAuthSuccess?.(data.user);
+        onEmailAuthSuccess?.({
+          ...data.user,
+          provider: 'local',
+          isNewRegistration: authMode === 'register',
+        });
       }
+      setAuthSuccess(authMode === 'register' ? 'Account created! Entering menu...' : 'Welcome back, survivor!');
       setAuthLoading(false);
-      setScreen('main_menu');
+      window.setTimeout(() => {
+        setAuthModalOpen(false);
+        setAuthSuccess(null);
+        setScreen('main_menu');
+      }, 450);
     } catch {
-      const fallbackUser = {
-        uid: `usr_${Date.now()}`,
-        email: emailInput.trim() || 'penyintas@nusantara.id',
-        displayName: usernameInput.trim() || characterName || 'Raka Pratama',
-        role: 'survivor',
-      };
-      onEmailAuthSuccess?.(fallbackUser);
+      setAuthError('Tidak dapat terhubung ke server autentikasi. Periksa koneksi internet Anda.');
       setAuthLoading(false);
-      setScreen('main_menu');
     }
   };
 
-  const renderGameEmblem = () => (
-    <div className="mb-5">
-      <svg
-        viewBox="0 0 620 135"
-        className="w-full max-w-[540px] h-auto drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
-        role="img"
-        aria-label="PROJECT ZOMBIED: INDONESIA SURVIVAL"
-      >
-        <g transform="translate(4, 12)">
-          <polygon
-            points="42,0 84,14 84,58 42,96 0,58 0,14"
-            fill="#141815"
-            stroke="#991b1b"
-            strokeWidth="3"
-          />
-          <polygon
-            points="42,8 76,19 76,54 42,86 8,54 8,19"
-            fill="#7f1d1d"
-            fillOpacity="0.28"
-          />
-          <path
-            d="M22,68 L62,22 M60,20 L66,26 M22,22 L62,68"
-            stroke="#e7e5df"
-            strokeWidth="4"
-            strokeLinecap="round"
-          />
-          <circle cx="42" cy="45" r="9" fill="#991b1b" stroke="#fca5a5" strokeWidth="2" />
-        </g>
-        <text
-          x="104"
-          y="56"
-          fill="#f5f5f4"
-          fontFamily="'Big Shoulders Display', sans-serif"
-          fontWeight="900"
-          fontSize="56"
-          letterSpacing="3"
-        >
-          PROJECT ZOMBIED
-        </text>
-        <rect x="104" y="68" width="495" height="3" fill="#991b1b" />
-        <text
-          x="104"
-          y="95"
-          fill="#ef4444"
-          fontFamily="'Big Shoulders Display', sans-serif"
-          fontWeight="800"
-          fontSize="20"
-          letterSpacing="3.5"
-        >
-          INDONESIA SURVIVAL
-        </text>
-        <text
-          x="104"
-          y="118"
-          fill="#a8a29e"
-          fontFamily="'IBM Plex Mono', monospace"
-          fontWeight="500"
-          fontSize="11"
-          letterSpacing="1.1"
-        >
-          2D ISOMETRIC PIXEL ART · SURVIVAL · CRAFTING · BASE DEFENSE
-        </text>
-      </svg>
-    </div>
-  );
-
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between pointer-events-none select-none overflow-hidden">
-      {/* Atmospheric Dark Scrim over Live 2D Isometric Pixel Art Zombie World */}
-      <div className="absolute inset-0 bg-gradient-to-r from-[#090c0a]/95 via-[#090c0a]/75 to-transparent pointer-events-none" />
-      <div className="absolute inset-0 bg-gradient-to-t from-[#090c0a]/90 via-transparent to-[#090c0a]/35 pointer-events-none" />
-
-      {/* Top Spacer (No Breadcrumbs, No Prominent Email, No Admin Button) */}
-      <div className="relative z-10 h-6" />
-
-      {/* ===================================================================== */}
-      {/* 1. LANDING PAGE */}
-      {/* ===================================================================== */}
-      {screen === 'landing' && (
+    <div
+      onPointerDown={() => soundEngine.unlockAudio()}
+      className="fixed inset-0 h-[100dvh] z-30 flex flex-col justify-between pointer-events-none select-none overflow-hidden"
+    >
+      {/* Atmospheric Dark Vignette over Live 2D Isometric Pixel World */}
+      {!previewWorldOnly && (
         <div
-          data-testid="stage-landing"
-          className="relative z-10 max-w-xl px-10 my-auto pointer-events-auto"
-        >
-          {renderGameEmblem()}
-
-          <p className="text-sm text-[#d6d3cd] leading-relaxed mb-7 max-w-lg">
-            Bertahan hidup di tengah wabah zombie yang melumpuhkan wilayah Nusantara. Jelajahi kota yang ditinggalkan, kumpulkan sumber daya langka, bangun markas pertahanan tanpa atap, dan hadapi serangan zombie bersama penyintas lainnya.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3.5">
-            <button
-              type="button"
-              data-testid="landing-play-now-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                if (isAuthenticated) {
-                  setScreen('main_menu');
-                } else {
-                  setAuthMode('login');
-                  setScreen('auth');
-                }
-              }}
-              className="px-8 py-3.5 text-base font-bold tracking-wider uppercase bg-[#991b1b] hover:bg-[#b91c1c] text-white rounded border border-[#f87171]/40 shadow-[0_0_25px_rgba(153,27,27,0.5)] transition-all duration-150 hover:translate-x-0.5 active:scale-95 cursor-pointer"
-            >
-              PLAY NOW
-            </button>
-
-            <button
-              type="button"
-              data-testid="landing-login-btn"
-              onClick={() => {
-                setAuthMode('login');
-                setScreen('auth');
-              }}
-              className="px-6 py-3.5 text-sm font-semibold uppercase tracking-wide bg-[#141915]/90 hover:bg-[#222a24] text-[#e7e5df] border border-[#333f36] rounded transition-all duration-150 cursor-pointer"
-            >
-              LOGIN
-            </button>
-
-            <button
-              type="button"
-              data-testid="landing-register-btn"
-              onClick={() => {
-                setAuthMode('register');
-                setScreen('auth');
-              }}
-              className="px-6 py-3.5 text-sm font-semibold uppercase tracking-wide bg-[#141915]/90 hover:bg-[#222a24] text-[#86efac] border border-[#2f4f38] rounded transition-all duration-150 cursor-pointer"
-            >
-              REGISTER
-            </button>
-          </div>
-        </div>
+          className="absolute inset-0 pointer-events-none transition-opacity duration-300"
+          style={{
+            background:
+              screen === 'landing'
+                ? 'linear-gradient(105deg, rgba(8,10,9,0.92) 0%, rgba(10,13,11,0.72) 52%, rgba(8,10,9,0.45) 100%)'
+                : 'rgba(9, 12, 10, 0.72)',
+          }}
+        />
       )}
 
-      {/* ===================================================================== */}
-      {/* AUTHENTICATION SCREEN (LOGIN / REGISTER -> MAIN MENU) */}
-      {/* ===================================================================== */}
-      {screen === 'auth' && (
-        <div
-          data-testid="stage-auth"
-          className="relative z-10 w-full max-w-md mx-10 my-auto bg-[#101411]/95 border border-[#2c362e] rounded-lg p-6 text-[#e7e5df] shadow-2xl pointer-events-auto"
-        >
-          <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#222a24]">
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-widest text-[#ef4444]">
-                PROJECT ZOMBIED · AUTENTIKASI
-              </div>
-              <h2 className="text-2xl font-bold uppercase font-['Big_Shoulders_Display'] tracking-wide text-white">
-                {authMode === 'login' ? 'LOGIN PENYINTAS' : 'REGISTER AKUN BARU'}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setScreen('landing')}
-              className="px-2.5 py-1 text-xs font-mono bg-[#181f1a] hover:bg-[#252f28] border border-[#2e3830] rounded text-[#a8a29e] hover:text-white cursor-pointer"
-            >
-              ← Kembali
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 mb-4 font-mono text-xs">
-            <button
-              type="button"
-              data-testid="auth-tab-login"
-              onClick={() => {
-                setAuthMode('login');
-                setAuthError(null);
-              }}
-              className={`py-2 rounded border font-bold cursor-pointer transition-colors ${
-                authMode === 'login'
-                  ? 'bg-[#991b1b] border-[#f87171] text-white'
-                  : 'bg-[#161c18] border-[#2c362e] text-[#a8a29e]'
-              }`}
-            >
-              LOGIN
-            </button>
-            <button
-              type="button"
-              data-testid="auth-tab-register"
-              onClick={() => {
-                setAuthMode('register');
-                setAuthError(null);
-              }}
-              className={`py-2 rounded border font-bold cursor-pointer transition-colors ${
-                authMode === 'register'
-                  ? 'bg-[#14532d] border-[#4ade80] text-white'
-                  : 'bg-[#161c18] border-[#2c362e] text-[#a8a29e]'
-              }`}
-            >
-              REGISTER
-            </button>
-          </div>
-
-          {authError && (
-            <div
-              data-testid="auth-error-msg"
-              className="mb-3 p-2.5 bg-[#7f1d1d]/40 border border-[#ef4444] rounded text-xs font-mono text-[#fecaca]"
-            >
-              ⚠️ {authError}
-            </div>
-          )}
-
-          <form onSubmit={handleAuthSubmit} className="space-y-3 text-xs font-mono">
-            {authMode === 'register' && (
-              <div>
-                <label className="block text-[#a8a29e] mb-1">Username / Nama Penyintas</label>
-                <input
-                  type="text"
-                  required
-                  data-testid="auth-input-username"
-                  value={usernameInput}
-                  onChange={(e) => setUsernameInput(e.target.value)}
-                  placeholder="Contoh: Raka Pratama"
-                  className="w-full px-3 py-2 bg-[#161c18] border border-[#2d372f] rounded text-white focus:outline-none focus:border-[#ef4444]"
-                />
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[#a8a29e] mb-1">Email</label>
-              <input
-                type="email"
-                required
-                data-testid="auth-input-email"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                placeholder="penyintas@nusantara.id"
-                className="w-full px-3 py-2 bg-[#161c18] border border-[#2d372f] rounded text-white focus:outline-none focus:border-[#ef4444]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[#a8a29e] mb-1">Password</label>
-              <input
-                type="password"
-                required
-                minLength={4}
-                data-testid="auth-input-password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Minimal 4 karakter"
-                className="w-full px-3 py-2 bg-[#161c18] border border-[#2d372f] rounded text-white focus:outline-none focus:border-[#ef4444]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              data-testid="auth-submit-btn"
-              className="w-full py-2.5 mt-2 bg-[#991b1b] hover:bg-[#b91c1c] text-white font-bold uppercase tracking-wider rounded border border-[#f87171]/40 cursor-pointer transition-colors"
-            >
-              {authLoading
-                ? 'Memproses...'
-                : authMode === 'login'
-                ? 'Masuk ke Main Menu'
-                : 'Daftar & Buka Main Menu'}
-            </button>
-          </form>
-
-          <div className="my-3 flex items-center gap-2 text-[10px] font-mono text-[#78827a]">
-            <div className="flex-1 h-px bg-[#242e27]" />
-            <span>ATAU</span>
-            <div className="flex-1 h-px bg-[#242e27]" />
-          </div>
-
-          <button
-            type="button"
-            onClick={async () => {
-              await onGoogleLogin();
-              setScreen('main_menu');
-            }}
-            className="w-full py-2 text-xs font-mono bg-[#161c18] hover:bg-[#222b25] border border-[#333f36] rounded text-[#e7e5df] cursor-pointer transition-colors"
+      {/* PREVIEW LIVE WORLD EXIT PILL */}
+      {previewWorldOnly && (
+        <div className="relative z-20 p-4 flex justify-end pointer-events-auto">
+          <GameButton
+            variant="amber"
+            size="sm"
+            icon={<X className="w-3.5 h-3.5" />}
+            onClick={() => setPreviewWorldOnly(false)}
           >
-            Masuk dengan Google
-          </button>
+            Back to Title
+          </GameButton>
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* 2. MAIN MENU GAME (Authentic PC Video Game Main Menu) */}
-      {/* ===================================================================== */}
+      {/* TOP NAVIGATION HEADER (Landing Only) */}
+      {screen === 'landing' && !previewWorldOnly && (
+        <header className="relative z-10 flex items-center justify-between safe-pt safe-px sm:px-8 sm:pt-4 pb-1 shrink-0 pointer-events-auto">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded bg-[#991b1b] border border-[#dc2626]/70 flex items-center justify-center font-['Big_Shoulders_Display'] font-black text-xl text-white shrink-0">
+              A
+            </div>
+            <div className="leading-tight min-w-0">
+              <div className="text-base font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.14em] text-white truncate">
+                AFTERFALL
+              </div>
+              <div className="text-[10px] font-mono text-[#8a948c] truncate">
+                2D ISOMETRIC SURVIVAL
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {isAuthenticated ? (
+              <>
+                <span className="hidden sm:inline text-xs font-mono text-[#a8a29e] px-2">
+                  {characterName}
+                </span>
+                <GameButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<Play className="w-3.5 h-3.5 text-[#4ade80]" />}
+                  onClick={() => setScreen('main_menu')}
+                >
+                  Menu
+                </GameButton>
+              </>
+            ) : (
+              <>
+                <GameButton
+                  variant="ghost"
+                  size="sm"
+                  icon={<LogIn className="w-3.5 h-3.5" />}
+                  data-testid="landing-login-btn"
+                  onClick={() => openAuthModal('login')}
+                >
+                  Login
+                </GameButton>
+                <GameButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<UserPlus className="w-3.5 h-3.5 text-[#fde047]" />}
+                  data-testid="landing-register-btn"
+                  onClick={() => openAuthModal('register')}
+                >
+                  Register
+                </GameButton>
+              </>
+            )}
+          </div>
+        </header>
+      )}
+
+      {screen !== 'landing' && <div className="relative z-10 h-1 sm:h-3 shrink-0" />}
+
+      {/* 1. REDESIGNED LANDING HERO SECTION */}
+      {screen === 'landing' && !previewWorldOnly && (
+        <main
+          data-testid="stage-landing"
+          className="relative z-10 flex-1 min-h-0 flex items-center w-full max-w-6xl mx-auto safe-px sm:px-8 py-2 pointer-events-auto overflow-y-auto"
+        >
+          <div className="w-full grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-center my-auto">
+            {/* Left Hero Column */}
+            <div className="md:col-span-7 space-y-2.5 sm:space-y-4">
+              <div>
+                <h1 className="text-[clamp(2.75rem,10vw,5.25rem)] font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-white leading-[0.88]">
+                  AFTERFALL
+                </h1>
+                <div className="flex items-center gap-3 mt-2">
+                  <div className="h-1 w-24 sm:w-36 bg-[#b91c1c]" />
+                  <span className="text-[10px] sm:text-xs font-mono uppercase tracking-[0.2em] text-[#a8a29e] flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-[#dc2626] shrink-0" />
+                    <span>2D Pixel Art Survival</span>
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-xs sm:text-sm font-mono text-[#d6d3cd] max-w-xl leading-relaxed">
+                Survive the collapse across ruined cities, hospitals, industrial zones, and wild forests. Scavenge gear, fortify your base, lead rescued survivors, and fight the infected solo or in real-time co-op.
+              </p>
+
+              {/* Primary Hero CTAs */}
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <GameButton
+                  variant="primary"
+                  size="lg"
+                  icon={<Play className="w-4 h-4" />}
+                  data-testid="landing-play-now-btn"
+                  onClick={() => {
+                    if (isAuthenticated) setScreen('main_menu');
+                    else openAuthModal('login');
+                  }}
+                >
+                  Play Now
+                </GameButton>
+
+                {!isAuthenticated && onOfflineProfileLogin && (
+                  <GameButton
+                    variant="success"
+                    size="lg"
+                    icon={<User className="w-4 h-4" />}
+                    data-testid="landing-offline-btn"
+                    onClick={() => {
+                      soundEngine.unlockAudio();
+                      onOfflineProfileLogin(characterName || 'Raka Pratama', true);
+                      setScreen('main_menu');
+                    }}
+                  >
+                    Offline Profile
+                  </GameButton>
+                )}
+
+                <GameButton
+                  variant="secondary"
+                  size="lg"
+                  icon={<Users className="w-4 h-4 text-[#38bdf8]" />}
+                  onClick={() => {
+                    if (isAuthenticated) onOpenMultiplayer();
+                    else openAuthModal('login');
+                  }}
+                >
+                  Multiplayer
+                </GameButton>
+
+                <GameButton
+                  variant="ghost"
+                  size="md"
+                  icon={<Camera className="w-4 h-4 text-[#fde047]" />}
+                  onClick={() => setPreviewWorldOnly(true)}
+                >
+                  Preview World
+                </GameButton>
+
+                {onPlayStoryIntro && (
+                  <GameButton
+                    variant="ghost"
+                    size="md"
+                    icon={<Film className="w-4 h-4 text-[#f97316]" />}
+                    data-testid="landing-story-intro-btn"
+                    onClick={onPlayStoryIntro}
+                  >
+                    Prolog Cerita
+                  </GameButton>
+                )}
+              </div>
+            </div>
+
+            {/* Right Feature Strip (Clean Compact Cards — No Clutter) */}
+            <div className="md:col-span-5 grid grid-cols-2 gap-2 sm:gap-2.5">
+              {FEATURE_CARDS.map((feat) => {
+                const Icon = feat.icon;
+                return (
+                  <div
+                    key={feat.title}
+                    className="p-2.5 sm:p-3 bg-[#101512]/88 border border-[#28332a] rounded space-y-1"
+                  >
+                    <Icon className={`w-4 h-4 ${feat.accent}`} />
+                    <div className="text-xs sm:text-sm font-bold uppercase font-['Big_Shoulders_Display'] tracking-wide text-white leading-tight">
+                      {feat.title}
+                    </div>
+                    <div className="text-[10px] sm:text-[11px] font-mono text-[#949e95] leading-snug">
+                      {feat.desc}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* 2. MAIN MENU (Responsive: Compact 2-Col on Landscape Phones >=640px, Balanced Stack on Portrait <640px, Full Showcase on Desktop >=1024px) */}
       {screen === 'main_menu' && (
         <div
           data-testid="screen-main-menu"
-          className="relative z-10 max-w-xl px-10 my-auto pointer-events-auto"
+          className="relative z-10 flex-1 min-h-0 flex items-center w-full max-w-5xl mx-auto safe-px sm:px-6 lg:px-10 py-2 pointer-events-auto overflow-y-auto"
         >
-          {renderGameEmblem()}
-
-          {/* PC Game Vertical Main Menu Stack */}
-          <nav
-            aria-label="Main Menu"
-            className="w-80 space-y-2.5 font-['Big_Shoulders_Display']"
-          >
-            {/* 1. Continue Game */}
-            <button
-              type="button"
-              data-testid="menu-continue-game"
-              onClick={onContinueGame}
-              className="group w-full flex items-center justify-between px-5 py-3 bg-[#991b1b]/90 hover:bg-[#b91c1c] border-l-4 border-[#fca5a5] text-white rounded-r shadow-lg transition-all duration-150 hover:translate-x-1.5 cursor-pointer"
-            >
-              <span className="text-xl font-extrabold tracking-widest uppercase">
-                CONTINUE GAME
-              </span>
-              <span className="text-xs font-mono text-[#fecaca] opacity-90 group-hover:translate-x-0.5 transition-transform">
-                LV.{markasLevel} {markasTier} →
-              </span>
-            </button>
-
-            {/* 2. Single Player */}
-            <button
-              type="button"
-              data-testid="menu-single-player"
-              onClick={() => {
-                setSpSubMode('select');
-                setScreen('single_player');
-              }}
-              className="group w-full flex items-center justify-between px-5 py-3 bg-[#121714]/90 hover:bg-[#1d2620] border-l-4 border-[#4ade80] hover:border-[#86efac] text-[#e7e5df] hover:text-white rounded-r shadow-md transition-all duration-150 hover:translate-x-1.5 cursor-pointer"
-            >
-              <span className="text-xl font-bold tracking-widest uppercase">
-                SINGLE PLAYER
-              </span>
-              <span className="text-xs font-mono text-[#86efac] opacity-80">
-                NEW / CONTINUE
-              </span>
-            </button>
-
-            {/* 3. Multiplayer */}
-            <button
-              type="button"
-              data-testid="menu-multiplayer"
-              onClick={onOpenMultiplayer}
-              className="group w-full flex items-center justify-between px-5 py-3 bg-[#121714]/90 hover:bg-[#1d2620] border-l-4 border-[#38bdf8] hover:border-[#7dd3fc] text-[#e7e5df] hover:text-white rounded-r shadow-md transition-all duration-150 hover:translate-x-1.5 cursor-pointer"
-            >
-              <span className="text-xl font-bold tracking-widest uppercase">
-                MULTIPLAYER
-              </span>
-              <span className="text-xs font-mono text-[#7dd3fc] opacity-80">
-                CO-OP ROOMS
-              </span>
-            </button>
-
-            {/* 4. Settings */}
-            <button
-              type="button"
-              data-testid="menu-settings"
-              onClick={() => setActiveSubModal('settings')}
-              className="group w-full flex items-center justify-between px-5 py-3 bg-[#121714]/90 hover:bg-[#1d2620] border-l-4 border-[#a8a29e] hover:border-white text-[#e7e5df] hover:text-white rounded-r shadow-md transition-all duration-150 hover:translate-x-1.5 cursor-pointer"
-            >
-              <span className="text-xl font-bold tracking-widest uppercase">
-                SETTINGS
-              </span>
-              <span className="text-xs font-mono text-[#a8a29e]">
-                GRAFIS & AKUN
-              </span>
-            </button>
-
-            {/* 5. Exit Game */}
-            <button
-              type="button"
-              data-testid="menu-exit-game"
-              onClick={() => setScreen('landing')}
-              className="group w-full flex items-center justify-between px-5 py-3 bg-[#121714]/80 hover:bg-[#261616] border-l-4 border-[#57534e] hover:border-[#ef4444] text-[#a8a29e] hover:text-[#fca5a5] rounded-r shadow-md transition-all duration-150 hover:translate-x-1.5 cursor-pointer"
-            >
-              <span className="text-xl font-bold tracking-widest uppercase">
-                EXIT GAME
-              </span>
-              <span className="text-xs font-mono opacity-75">
-                KELUAR
-              </span>
-            </button>
-          </nav>
-        </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* 3. SINGLE PLAYER SCREEN (New Game & Continue Game) */}
-      {/* ===================================================================== */}
-      {screen === 'single_player' && (
-        <div
-          data-testid="screen-single-player"
-          className="relative z-10 w-full max-w-2xl mx-10 my-auto bg-[#101411]/95 border border-[#2c362e] rounded-lg p-6 text-[#e7e5df] shadow-2xl pointer-events-auto"
-        >
-          <div className="flex items-center justify-between pb-3 mb-5 border-b border-[#222a24]">
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-widest text-[#86efac]">
-                MODE SINGLE PLAYER · SURVIVAL SANDBOX
-              </div>
-              <h2 className="text-2xl font-bold uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
-                PILIH SESI PERMAINAN SINGLE PLAYER
-              </h2>
-            </div>
-            <button
-              type="button"
-              data-testid="sp-back-to-menu-btn"
-              onClick={() => setScreen('main_menu')}
-              className="px-3 py-1.5 text-xs font-mono bg-[#181f1a] hover:bg-[#252f28] border border-[#2e3830] rounded text-[#a8a29e] hover:text-white cursor-pointer"
-            >
-              ← Main Menu
-            </button>
-          </div>
-
-          {spSubMode === 'select' ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Option A: Continue Game */}
-              <div className="p-4 bg-[#151b17] border border-[#2e3b31] rounded flex flex-col justify-between space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-lg font-bold uppercase font-['Big_Shoulders_Display'] tracking-wide text-[#86efac]">
-                      CONTINUE GAME
-                    </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 bg-[#112618] border border-[#4ade80]/50 rounded text-[#86efac]">
-                      TERSINKRONISASI
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#a8a29e] leading-relaxed">
-                    Lanjutkan penyimpanan survival terakhir pada akun Anda lengkap dengan inventaris, 6 ruangan markas, dan level bangunan.
-                  </p>
-
-                  <div className="p-2.5 bg-[#0d110e] border border-[#232c25] rounded text-xs font-mono space-y-1">
-                    <div className="text-white font-bold">
-                      {characterName} ({profession})
-                    </div>
-                    <div className="text-[#fde047]">
-                      Markas: LV.{markasLevel} ({markasTier}) · {unlockedRoomCount}/6 Ruangan
-                    </div>
-                    <div className="text-[#949e95] text-[11px]">
-                      {lastWorldName} · 💀 {totalZombieKills} Zombie · ⏱️{' '}
-                      {Math.floor(totalSurvivalSeconds / 60)}m
-                    </div>
-                  </div>
+          <div className="w-full grid grid-cols-1 sm:grid-cols-12 gap-3.5 sm:gap-4 lg:gap-6 items-center my-auto">
+            {/* Left: Main Menu Navigation */}
+            <div className="sm:col-span-6 lg:col-span-5 flex flex-col justify-center">
+              <div className="mb-2.5 lg:mb-5">
+                <h1 className="text-[clamp(2.4rem,7vw,4.25rem)] font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-white leading-none">
+                  AFTERFALL
+                </h1>
+                <div className="flex items-center gap-2.5 mt-1.5">
+                  <div className="h-1 w-20 lg:w-28 bg-[#b91c1c]" />
+                  <span className="text-[9px] lg:text-[11px] font-mono uppercase tracking-[0.2em] text-[#8a948c]">
+                    SURVIVAL SANDBOX
+                  </span>
                 </div>
+              </div>
 
-                <button
-                  type="button"
-                  data-start="true"
-                  data-testid="sp-continue-game-btn"
-                  disabled={!hasSavedProgress}
+              <nav
+                aria-label="Main Menu"
+                className="w-full lg:max-w-[296px] flex flex-col gap-2"
+              >
+                <GameButton
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  icon={<Play className="w-4 h-4" />}
+                  data-testid="menu-continue-game"
+                  disabled={!hasSavedProgress && savedWorlds.filter((w) => !w.corrupted).length === 0}
                   onClick={onContinueGame}
-                  className="w-full py-3 bg-[#14532d] hover:bg-[#166534] border border-[#4ade80] text-white text-xs font-mono font-bold uppercase tracking-wider rounded cursor-pointer transition-colors"
+                  className="justify-start px-4 min-h-11"
                 >
-                  LANJUTKAN PERMAINAN (CONTINUE GAME) →
-                </button>
-              </div>
+                  <span className="flex-1 text-left">Continue</span>
+                  {savedWorlds[0] && !savedWorlds[0].corrupted && (
+                    <span className="text-[10px] font-mono opacity-85 truncate max-w-[110px]">
+                      Day {savedWorlds[0].currentDay}
+                    </span>
+                  )}
+                </GameButton>
 
-              {/* Option B: New Game */}
-              <div className="p-4 bg-[#151b17] border border-[#2e3b31] rounded flex flex-col justify-between space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-lg font-bold uppercase font-['Big_Shoulders_Display'] tracking-wide text-[#fca5a5]">
-                      NEW GAME
+                <GameButton
+                  variant="amber"
+                  size="md"
+                  fullWidth
+                  icon={<Compass className="w-4 h-4" />}
+                  data-testid="menu-play-btn"
+                  onClick={() => {
+                    soundEngine.playButtonClick();
+                    setScreen('game_mode');
+                  }}
+                  className="justify-start px-4 min-h-11"
+                >
+                  <span className="flex-1 text-left">Play · Pilih Mode</span>
+                </GameButton>
+
+                {onOpenLevelSelect && (
+                  <GameButton
+                    variant="success"
+                    size="md"
+                    fullWidth
+                    icon={<Crown className="w-4 h-4 text-[#fde047]" />}
+                    data-testid="menu-level-select-btn"
+                    onClick={() => {
+                      soundEngine.playButtonClick();
+                      onOpenLevelSelect();
+                    }}
+                    className="justify-start px-4 min-h-11"
+                  >
+                    <span className="flex-1 text-left">Level Kampanye</span>
+                    <span className="text-[10px] font-mono bg-[#0b1f13] px-1.5 py-0.5 rounded border border-[#4ade80]/50 text-[#bbf7d0]">
+                      Lv.1–{metaProfile?.unlockedLevel || 1}
                     </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 bg-[#2a1215] border border-[#ef4444]/50 rounded text-[#fca5a5]">
-                      SURVIVAL BARU
+                  </GameButton>
+                )}
+
+                {onOpenShop && (
+                  <GameButton
+                    variant="secondary"
+                    size="md"
+                    fullWidth
+                    icon={<ShoppingBag className="w-4 h-4 text-[#fde047]" />}
+                    data-testid="menu-shop-btn"
+                    onClick={() => {
+                      soundEngine.playButtonClick();
+                      onOpenShop();
+                    }}
+                    className="justify-start px-4 min-h-11"
+                  >
+                    <span className="flex-1 text-left">Shop & Armory</span>
+                    <span className="text-[10px] font-mono text-[#fde047] font-bold flex items-center gap-1">
+                      <Coins className="w-3 h-3" />
+                      {metaProfile?.coins ?? 250} KPN
                     </span>
+                  </GameButton>
+                )}
+
+                <GameButton
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  icon={<Settings className="w-4 h-4 text-[#a8a29e]" />}
+                  data-testid="menu-settings"
+                  onClick={() => setActiveSubModal('settings')}
+                  className="justify-start px-4 min-h-11"
+                >
+                  Settings
+                </GameButton>
+
+                <GameButton
+                  variant="danger"
+                  size="md"
+                  fullWidth
+                  icon={<LogOut className="w-4 h-4" />}
+                  data-testid="menu-exit-game"
+                  onClick={() => setExitConfirmOpen(true)}
+                  className="justify-start px-4 min-h-11"
+                >
+                  Exit Game
+                </GameButton>
+
+                {/* Secondary Compact Utility Strip (Zero clutter — keeps 5 primary menu actions dominant) */}
+                <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-[#242e27]/80">
+                  <GameButton
+                    variant="ghost"
+                    size="sm"
+                    icon={<Trophy className="w-3.5 h-3.5 text-[#fde047]" />}
+                    data-testid="menu-leaderboard"
+                    onClick={() => onOpenLeaderboard?.()}
+                    className="justify-start text-[10px]"
+                  >
+                    Leaderboard
+                  </GameButton>
+                  <GameButton
+                    variant="ghost"
+                    size="sm"
+                    icon={<Gift className="w-3.5 h-3.5 text-[#4ade80]" />}
+                    data-testid="menu-daily-reward"
+                    onClick={() => onOpenDailyReward?.()}
+                    className="justify-start text-[10px]"
+                  >
+                    {dailyRewardClaimable ? 'Daily (!)' : 'Daily'}
+                  </GameButton>
+                  {onPlayStoryIntro && (
+                    <GameButton
+                      variant="ghost"
+                      size="sm"
+                      icon={<Film className="w-3.5 h-3.5 text-[#f97316]" />}
+                      data-testid="menu-story-intro-btn"
+                      onClick={onPlayStoryIntro}
+                      className="justify-start text-[10px]"
+                    >
+                      Prolog
+                    </GameButton>
+                  )}
+                  <GameButton
+                    variant="ghost"
+                    size="sm"
+                    icon={<LogOut className="w-3.5 h-3.5 text-[#949e95]" />}
+                    data-testid="menu-logout-btn"
+                    onClick={() => {
+                      onLogout?.();
+                      setScreen('landing');
+                    }}
+                    className="justify-start text-[10px]"
+                  >
+                    Logout
+                  </GameButton>
+                </div>
+              </nav>
+            </div>
+
+            {/* Right: Live Animated Pixel Character Apocalypse Preview Card */}
+            <div
+              data-testid="main-menu-character-panel"
+              className="sm:col-span-6 lg:col-span-7 bg-[#101512]/92 border border-[#2d3a30] rounded-md p-2.5 sm:p-3 lg:p-4 space-y-2 lg:space-y-3 shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[9px] lg:text-[10px] font-mono uppercase tracking-[0.2em] text-[#4ade80]">
+                    Active Survivor
                   </div>
-                  <p className="text-xs text-[#a8a29e] leading-relaxed">
-                    Mulai petualangan survival baru dari Hari Ke-1 di Kabupaten Banyuasin. Pilih profesi, kustomisasi penyintas, dan bangun markas dari awal.
-                  </p>
-
-                  <div className="p-2.5 bg-[#0d110e] border border-[#232c25] rounded text-xs font-mono space-y-1 text-[#a8a29e]">
-                    <div>• Hari Ke-1 · Pukul 08:30 WIB</div>
-                    <div>• Markas Awal: Lv.1 Kayu (2/6 Ruangan Terbuka)</div>
-                    <div>• Penyimpanan otomatis terikat akun pemain</div>
+                  <div className="text-base sm:text-lg lg:text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white leading-tight truncate">
+                    {characterName || 'Raka Pratama'} · <span className="text-[#fde047]">{profession}</span>
                   </div>
                 </div>
-
-                <div className="space-y-2">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    data-testid="sp-new-game-btn"
-                    onClick={() => setSpSubMode('new_game_setup')}
-                    className="w-full py-3 bg-[#991b1b] hover:bg-[#b91c1c] border border-[#f87171]/60 text-white text-xs font-mono font-bold uppercase tracking-wider rounded cursor-pointer transition-colors"
+                    aria-label="Previous survivor skin"
+                    data-testid="menu-skin-prev"
+                    onClick={() => {
+                      const nextIdx = (skinIndex + CHARACTER_PRESET_SKINS.length - 1) % CHARACTER_PRESET_SKINS.length;
+                      setSkinIndex(nextIdx);
+                      const skin = CHARACTER_PRESET_SKINS[nextIdx];
+                      setAppearance({ ...skin.appearance });
+                      setProfession(skin.profession);
+                      setCharacterName(skin.name);
+                      soundEngine.playInventoryClick();
+                    }}
+                    className="w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded bg-[#18201b] hover:bg-[#243028] active:bg-[#2c3a30] border border-[#2f3c33] text-[#e7e5df] cursor-pointer"
                   >
-                    KONFIGURASI & MULAI NEW GAME →
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next survivor skin"
+                    data-testid="menu-skin-next"
+                    onClick={() => {
+                      const nextIdx = (skinIndex + 1) % CHARACTER_PRESET_SKINS.length;
+                      setSkinIndex(nextIdx);
+                      const skin = CHARACTER_PRESET_SKINS[nextIdx];
+                      setAppearance({ ...skin.appearance });
+                      setProfession(skin.profession);
+                      setCharacterName(skin.name);
+                      soundEngine.playInventoryClick();
+                    }}
+                    className="w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded bg-[#18201b] hover:bg-[#243028] active:bg-[#2c3a30] border border-[#2f3c33] text-[#e7e5df] cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-            </div>
-          ) : (
-            /* NEW GAME CHARACTER & DIFFICULTY SETUP */
-            <div data-testid="sp-new-game-setup" className="space-y-4 text-xs font-mono">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-3.5 bg-[#151b17] border border-[#28332b] rounded space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#fde047] font-bold uppercase">
-                      IDENTITAS & PROFESI PENYINTAS
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveSubModal('creator')}
-                      className="text-[11px] text-[#7dd3fc] underline cursor-pointer"
-                    >
-                      Kustomisasi Fisik
-                    </button>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-[#a8a29e] mb-1">Nama Karakter</label>
-                    <input
-                      type="text"
-                      value={characterName}
-                      onChange={(e) => setCharacterName(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-[#0d110e] border border-[#2c362e] rounded text-white"
-                    />
-                  </div>
-                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                    {PROFESSIONS.map((p) => (
-                      <button
-                        key={p.name}
-                        type="button"
-                        onClick={() => setProfession(p.name)}
-                        className={`w-full text-left p-2 rounded border transition-colors cursor-pointer ${
-                          profession === p.name
-                            ? 'bg-[#7f1d1d]/40 border-[#ef4444] text-white'
-                            : 'bg-[#0e120f] border-[#252e27] text-[#a8a29e] hover:text-white'
-                        }`}
-                      >
-                        <div className="font-bold text-[11px]">{p.name}</div>
-                        <div className="text-[10px] opacity-85">{p.bonus}</div>
-                      </button>
-                    ))}
-                  </div>
+
+              <PixelCharacterPreview
+                appearance={appearance}
+                equippedWeaponCode={equippedWeaponCode || CHARACTER_PRESET_SKINS[skinIndex]?.starterWeapon || 'parang_baja'}
+                hasArmor={hasArmor}
+                hasHelmet={hasHelmet}
+                hasBackpack={hasBackpack}
+                compassDir="SE"
+                pose="idle"
+                variant="diorama"
+                width={480}
+                height={300}
+                className="w-full rounded border border-[#2c3830] bg-[#090b0d]"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 font-mono text-[10px] lg:text-[11px]">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="px-2 py-0.5 bg-[#422006]/80 border border-[#d97706] rounded text-[#fde047] font-bold">
+                    Lv.{survivorLevel}
+                  </span>
+                  <span className="px-2 py-0.5 bg-[#151c17] border border-[#2b372e] rounded text-[#ebe7df]">
+                    {INDONESIAN_ITEMS[equippedWeaponCode || CHARACTER_PRESET_SKINS[skinIndex]?.starterWeapon || 'parang_baja']?.name.split(' ')[0] || 'Parang'}
+                  </span>
+                  <span className="px-2 py-0.5 bg-[#151c17] border border-[#2b372e] rounded text-[#86efac]">
+                    Base Lv.{markasLevel} ({markasTier})
+                  </span>
+                  <span className="px-2 py-0.5 bg-[#151c17] border border-[#2b372e] rounded text-[#fca5a5]">
+                    {totalZombieKills} Kills
+                  </span>
                 </div>
-
-                <div className="p-3.5 bg-[#151b17] border border-[#28332b] rounded flex flex-col justify-between space-y-3">
-                  <div className="space-y-2.5">
-                    <div className="text-[#fca5a5] font-bold uppercase">
-                      SIKLUS SERANGAN ZOMBIE
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onSetSiegeCycleMinutes?.(10)}
-                      className={`w-full p-2.5 rounded border text-left cursor-pointer ${
-                        siegeCycleMinutes === 10
-                          ? 'bg-[#7f1d1d] border-[#ef4444] text-white font-bold'
-                          : 'bg-[#0e120f] border-[#252e27] text-[#a8a29e]'
-                      }`}
-                    >
-                      <div>⏱️ Siklus Normal (10 Menit)</div>
-                      <div className="text-[10px] opacity-80">
-                        Menit 00–09 Eksplorasi · Menit 10 Serangan Zombie ke Markas
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSetSiegeCycleMinutes?.(15)}
-                      className={`w-full p-2.5 rounded border text-left cursor-pointer ${
-                        siegeCycleMinutes === 15
-                          ? 'bg-[#7f1d1d] border-[#ef4444] text-white font-bold'
-                          : 'bg-[#0e120f] border-[#252e27] text-[#a8a29e]'
-                      }`}
-                    >
-                      <div>⏱️ Siklus Persiapan Panjang (15 Menit)</div>
-                      <div className="text-[10px] opacity-80">
-                        Waktu eksplorasi & pembangunan markas lebih leluasa
-                      </div>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#232c25]">
-                    <button
-                      type="button"
-                      onClick={() => setSpSubMode('select')}
-                      className="px-3.5 py-2.5 bg-[#181f1a] border border-[#2e3830] rounded text-[#a8a29e] cursor-pointer"
-                    >
-                      ← Kembali
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="sp-launch-new-game-btn"
-                      onClick={onStartNewGame}
-                      className="flex-1 py-2.5 bg-[#991b1b] hover:bg-[#b91c1c] border border-[#f87171]/60 rounded text-white font-bold uppercase tracking-wider cursor-pointer"
-                    >
-                      MULAI SURVIVAL BARU SEKARANG →
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Bottom Safe Margin: Subtle Game Control Hint Line */}
-      <div className="relative z-10 px-10 pb-5 text-xs font-mono text-[#a8a29e]/80 pointer-events-none">
-        WASD Bergerak · Shift Lari · Klik Kiri Serang · E Interaksi & Upgrade Markas · Menu ☰ Sidebar
-      </div>
-
-      {/* SUB-MODAL 1: CHARACTER CREATOR */}
-      {activeSubModal === 'creator' && (
-        <div
-          role="dialog"
-          aria-label="Pembuat Karakter Penyintas"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 pointer-events-auto"
-        >
-          <div className="w-full max-w-2xl bg-[#121613] border border-[#2e3830] rounded-lg p-6 text-[#e7e5df] shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 mb-5 border-b border-[#262e28]">
-              <h2 className="text-xl font-bold tracking-wide uppercase font-['Big_Shoulders_Display']">
-                Kustomisasi Karakter Penyintas
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveSubModal('none')}
-                className="px-3 py-1 text-xs bg-[#1f2621] hover:bg-[#2c352e] rounded cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <label className="block text-xs text-[#a8a29e] mb-1.5">Nama Penyintas</label>
-                <input
-                  type="text"
-                  value={characterName}
-                  onChange={(e) => setCharacterName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-[#1a201c] border border-[#2e3830] rounded text-white mb-4"
-                />
-
-                <label className="block text-xs text-[#a8a29e] mb-1.5">Jenis Kelamin</label>
-                <div className="flex gap-2 mb-4">
-                  {(['Pria', 'Wanita'] as const).map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setAppearance((prev) => ({ ...prev, gender: g }))}
-                      className={`flex-1 py-2 text-xs font-semibold rounded border cursor-pointer ${
-                        appearance.gender === g
-                          ? 'bg-[#991b1b] border-[#f87171] text-white'
-                          : 'bg-[#1a201c] border-[#2e3830] text-[#a8a29e]'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
-
-                <label className="block text-xs text-[#a8a29e] mb-1.5">Gaya Rambut & Aksesori</label>
-                <select
-                  value={appearance.hairStyle}
-                  onChange={(e) =>
-                    setAppearance((prev) => ({
-                      ...prev,
-                      hairStyle: e.target.value as CharacterAppearance['hairStyle'],
-                    }))
-                  }
-                  className="w-full px-3 py-2 text-sm bg-[#1a201c] border border-[#2e3830] rounded text-white mb-3"
+                <GameButton
+                  size="sm"
+                  variant="amber"
+                  icon={<User className="w-3.5 h-3.5" />}
+                  data-testid="menu-customize-character-btn"
+                  onClick={() => {
+                    if (onOpenCharacterPanel) onOpenCharacterPanel();
+                    else setActiveSubModal('creator');
+                  }}
                 >
-                  <option value="Pendek Rapi">Pendek Rapi</option>
-                  <option value="Cepak Taktis">Cepak Taktis</option>
-                  <option value="Ikal Tropis">Ikal Tropis</option>
-                  <option value="Kuncir Lapangan">Kuncir Lapangan</option>
-                </select>
-
-                <select
-                  value={appearance.accessory}
-                  onChange={(e) =>
-                    setAppearance((prev) => ({
-                      ...prev,
-                      accessory: e.target.value as CharacterAppearance['accessory'],
-                    }))
-                  }
-                  className="w-full px-3 py-2 text-sm bg-[#1a201c] border border-[#2e3830] rounded text-white mb-4"
-                >
-                  <option value="Tanpa Aksesori">Tanpa Aksesori</option>
-                  <option value="Topi Rimba">Topi Rimba</option>
-                  <option value="Masker Medis">Masker Medis</option>
-                  <option value="Slayer Merah">Slayer Merah</option>
-                  <option value="Kacamata Taktis">Kacamata Taktis</option>
-                </select>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[11px] text-[#a8a29e] mb-1">Warna Baju</label>
-                    <input
-                      type="color"
-                      value={appearance.shirtColor}
-                      onChange={(e) => setAppearance((p) => ({ ...p, shirtColor: e.target.value }))}
-                      className="w-full h-8 rounded cursor-pointer bg-transparent"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-[#a8a29e] mb-1">Warna Celana</label>
-                    <input
-                      type="color"
-                      value={appearance.pantsColor}
-                      onChange={(e) => setAppearance((p) => ({ ...p, pantsColor: e.target.value }))}
-                      className="w-full h-8 rounded cursor-pointer bg-transparent"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-[#a8a29e] mb-1">Warna Kulit</label>
-                    <input
-                      type="color"
-                      value={appearance.skinColor}
-                      onChange={(e) => setAppearance((p) => ({ ...p, skinColor: e.target.value }))}
-                      className="w-full h-8 rounded cursor-pointer bg-transparent"
-                    />
-                  </div>
-                </div>
+                  Customize
+                </GameButton>
               </div>
-
-              <div>
-                <label className="block text-xs text-[#a8a29e] mb-2">Pilih Latar Belakang Profesi</label>
-                <div className="space-y-2">
-                  {PROFESSIONS.map((p) => (
-                    <button
-                      key={p.name}
-                      type="button"
-                      onClick={() => setProfession(p.name)}
-                      className={`w-full text-left p-3 rounded border transition-colors cursor-pointer ${
-                        profession === p.name
-                          ? 'bg-[#7f1d1d]/30 border-[#ef4444] text-white'
-                          : 'bg-[#1a201c] border-[#2e3830] text-[#d6d3cd] hover:bg-[#222924]'
-                      }`}
-                    >
-                      <div className="text-sm font-semibold">{p.name}</div>
-                      <div className="text-xs text-[#a8a29e] mt-0.5">{p.bonus}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-[#262e28]">
-              <button
-                type="button"
-                onClick={() => setActiveSubModal('none')}
-                className="px-4 py-2 text-xs font-medium bg-[#1f2621] hover:bg-[#2c352e] rounded cursor-pointer"
-              >
-                Simpan Profil
-              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* SUB-MODAL 2: SETTINGS & ACCOUNT PROFILE (Discrete Profile Info Here, Not on Top Bar) */}
-      {activeSubModal === 'settings' && (
+      {/* 3. GAME MODE SELECTION */}
+      {screen === 'game_mode' && (
+        <GameModeSelectScreen
+          onOpenCampaignLevels={onOpenLevelSelect}
+          unlockedCampaignLevel={metaProfile?.unlockedLevel || 1}
+          onSelectMode={(mode) => {
+            setGameMode?.(mode);
+            updateWorldConfig({
+              ...activeWorldConfig,
+              gameMode: mode,
+              worldName:
+                mode === 'story'
+                  ? 'Wanasurya Story'
+                  : mode === 'horde'
+                  ? 'Benteng Horde Defense'
+                  : 'Wanasurya Survival',
+            });
+            setScreen('world_select');
+          }}
+          onOpenMultiplayer={() => onOpenMultiplayer()}
+          onBack={() => setScreen('main_menu')}
+        />
+      )}
+
+      {/* 4. WORLD SELECTION (MULTI-WORLD SAVE SLOTS) */}
+      {screen === 'world_select' && (
+        <WorldSelectionScreen
+          selectedMode={activeWorldConfig.gameMode}
+          worlds={savedWorlds}
+          loadError={worldLoadError}
+          onCreateNewWorld={() => setScreen('world_config')}
+          onSelectWorld={(worldId) => {
+            if (onSelectSavedWorld) onSelectSavedWorld(worldId);
+            else onContinueGame();
+          }}
+          onDeleteWorld={(worldId) => onDeleteSavedWorld?.(worldId)}
+          onBack={() => setScreen('game_mode')}
+        />
+      )}
+
+      {/* 5. WORLD CONFIGURATION */}
+      {screen === 'world_config' && (
+        <WorldConfigScreen
+          config={activeWorldConfig}
+          onChange={updateWorldConfig}
+          onNext={() => setScreen('character_setup')}
+          onBack={() => setScreen('world_select')}
+        />
+      )}
+
+      {/* 6. CHARACTER SETUP (FULL-BODY PREVIEW + 8-DIR ROTATION -> START GAME) */}
+      {screen === 'character_setup' && (
+        <CharacterSetupScreen
+          worldConfig={activeWorldConfig}
+          characterName={characterName}
+          setCharacterName={setCharacterName}
+          profession={profession}
+          setProfession={setProfession}
+          appearance={appearance}
+          setAppearance={setAppearance}
+          onStartGame={() => {
+            if (onStartConfiguredWorld) onStartConfiguredWorld(activeWorldConfig);
+            else onStartNewGame();
+          }}
+          onBack={() => setScreen('world_config')}
+        />
+      )}
+
+      {/* CREDITS MODAL */}
+      <CreditsModal isOpen={creditsOpen} onClose={() => setCreditsOpen(false)} />
+
+      {/* EXIT GAME CONFIRMATION MODAL */}
+      {exitConfirmOpen && (
         <div
           role="dialog"
-          aria-label="Pengaturan Game dan Akun"
+          aria-modal="true"
+          data-testid="exit-game-confirm-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 pointer-events-auto"
         >
-          <div className="w-full max-w-md bg-[#121613] border border-[#2e3830] rounded-lg p-6 text-[#e7e5df] max-h-[88vh] overflow-y-auto space-y-5">
-            <div className="flex items-center justify-between border-b border-[#242e27] pb-3">
-              <h2 className="text-lg font-bold uppercase font-['Big_Shoulders_Display'] tracking-wide">
-                SETTINGS — GRAFIS & AKUN PENYINTAS
-              </h2>
+          <div className="w-full max-w-sm bg-[#101412] border border-[#2f3c33] rounded-md p-5 font-mono text-xs text-[#e7e5df] space-y-4 shadow-2xl">
+            <div className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
+              Keluar dari AFTERFALL?
+            </div>
+            <p className="text-[#a8a29e] leading-relaxed">
+              Seluruh progres dunia tersimpan aman di slot lokal & cloud. Kamu akan kembali ke layar pembuka dan audio game akan dimatikan.
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <GameButton variant="secondary" fullWidth onClick={() => setExitConfirmOpen(false)}>
+                Batal
+              </GameButton>
+              <GameButton
+                variant="danger"
+                fullWidth
+                data-testid="confirm-exit-game-btn"
+                onClick={() => {
+                  setExitConfirmOpen(false);
+                  soundEngine.applySettings({ isMuted: true });
+                  setScreen('landing');
+                }}
+              >
+                Keluar
+              </GameButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MINIMALIST FOOTER */}
+      {!previewWorldOnly && (
+        <footer className="relative z-10 flex [@media(max-height:430px)]:hidden items-center justify-between safe-px safe-pb sm:px-8 text-[10px] sm:text-[11px] font-mono text-[#a8a29e]/80 shrink-0 pointer-events-none">
+          <span className="flex items-center gap-2 pointer-events-auto">
+            <span>AFTERFALL · 2D ISOMETRIC SURVIVAL</span>
+            <span className="opacity-40">·</span>
+            <a href="/privacy" className="hover:text-white underline-offset-2 hover:underline">
+              Privacy
+            </a>
+            <span className="opacity-40">·</span>
+            <a href="/terms" className="hover:text-white underline-offset-2 hover:underline">
+              Terms
+            </a>
+          </span>
+          <span className="hidden md:inline">
+            WASD Move · Space/Click Attack · Q Dodge · X Switch Weapon · E Interact
+          </span>
+          <span className="md:hidden">Touch & Landscape Ready</span>
+        </footer>
+      )}
+
+      {/* CENTERED LOGIN & REGISTER POPUP MODAL */}
+      {authModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={authMode === 'login' ? 'Login' : 'Register'}
+          data-testid="stage-auth"
+          onClick={() => setAuthModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#060807]/82 backdrop-blur-xs safe-modal-pad sm:p-3 pointer-events-auto"
+        >
+          <div
+            data-testid="auth-modal-card"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[390px] max-h-[94dvh] overflow-y-auto bg-[#101412] border border-[#2d3630] rounded-md p-4 sm:p-5 text-[#ebe7df] shadow-2xl"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[#242e27]">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white leading-none">
+                  {authMode === 'login' ? 'Survivor Login' : 'Create Account'}
+                </h2>
+                <div className="text-[10px] font-mono text-[#8a948c] mt-0.5 flex items-center gap-1.5">
+                  <span>AFTERFALL · Account & Cloud Sync</span>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setActiveSubModal('none')}
-                className="px-2.5 py-1 text-xs bg-[#1f2621] hover:bg-[#2c352e] rounded cursor-pointer"
+                aria-label="Close"
+                onClick={() => setAuthModalOpen(false)}
+                className="w-9 h-9 flex items-center justify-center rounded bg-[#181f1a] hover:bg-[#991b1b] border border-[#2d3830] text-[#a8a29e] hover:text-white cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Discrete Account Profile Section inside Settings */}
-            <div className="p-3.5 bg-[#171d19] border border-[#2c362e] rounded text-xs font-mono space-y-2">
-              <div className="text-[#fde047] font-bold uppercase">PROFIL AKUN AKTIF</div>
-              <div className="text-[#d6d3cd]">
-                Penyintas: <strong className="text-white">{characterName}</strong>
+            {/* Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1.5 mb-4">
+              <GameButton
+                variant={authMode === 'login' ? 'primary' : 'secondary'}
+                size="sm"
+                data-testid="auth-tab-login"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError(null);
+                  setAuthSuccess(null);
+                }}
+              >
+                Login
+              </GameButton>
+              <GameButton
+                variant={authMode === 'register' ? 'success' : 'secondary'}
+                size="sm"
+                data-testid="auth-tab-register"
+                onClick={() => {
+                  setAuthMode('register');
+                  setAuthError(null);
+                  setAuthSuccess(null);
+                }}
+              >
+                Register
+              </GameButton>
+            </div>
+
+            {/* Error & Success Feedback */}
+            {authError && (
+              <div
+                data-testid="auth-error-msg"
+                className="mb-3 px-3 py-2 bg-[#3b1212] border border-[#ef4444]/70 rounded text-xs font-mono text-[#fecaca] flex items-center gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 text-[#ef4444]" />
+                <span>{authError}</span>
               </div>
-              {isAuthenticated && (
-                <div className="text-[#949e95] text-[11px]">
-                  Terhubung sebagai: {userEmail}
+            )}
+            {authSuccess && (
+              <div
+                data-testid="auth-success-msg"
+                className="mb-3 px-3 py-2 bg-[#0f2918] border border-[#22c55e]/70 rounded text-xs font-mono text-[#bbf7d0] flex items-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#4ade80]" />
+                <span>{authSuccess}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="space-y-3 text-xs font-mono">
+              {authMode === 'login' ? (
+                <div>
+                  <label className="block text-[#a8a29e] mb-1">Email or Username</label>
+                  <input
+                    type="text"
+                    required
+                    data-testid="auth-input-email"
+                    value={identifierInput}
+                    onChange={(e) => setIdentifierInput(e.target.value)}
+                    placeholder="email@domain.com"
+                    className="w-full h-10 sm:h-9 px-3 bg-[#161c18] border border-[#2d372f] rounded text-white text-base sm:text-xs focus:outline-none focus:border-[#eab308]"
+                  />
                 </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-[#a8a29e] mb-1">Username</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      data-testid="auth-input-username"
+                      value={usernameInput}
+                      onChange={(e) => setUsernameInput(e.target.value)}
+                      placeholder="Nama Survivor"
+                      className="w-full h-10 sm:h-9 px-3 bg-[#161c18] border border-[#2d372f] rounded text-white text-base sm:text-xs focus:outline-none focus:border-[#eab308]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#a8a29e] mb-1">Email</label>
+                    <input
+                      type="email"
+                      required
+                      data-testid="auth-input-email"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="email@domain.com"
+                      className="w-full h-10 sm:h-9 px-3 bg-[#161c18] border border-[#2d372f] rounded text-white text-base sm:text-xs focus:outline-none focus:border-[#eab308]"
+                    />
+                  </div>
+                </>
               )}
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveSubModal('creator')}
-                  className="px-3 py-1.5 bg-[#1f2722] hover:bg-[#2a352e] border border-[#38453c] rounded text-[#86efac] cursor-pointer"
-                >
-                  Ubah Karakter
-                </button>
-                {isAuthenticated && (
+
+              <div>
+                <label className="block text-[#a8a29e] mb-1">Password</label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    data-testid="auth-input-password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    className="w-full h-9 pl-3 pr-9 bg-[#161c18] border border-[#2d372f] rounded text-white focus:outline-none focus:border-[#eab308]"
+                  />
                   <button
                     type="button"
+                    data-testid="toggle-password-visibility"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#949e95] hover:text-white cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {authMode === 'register' && (
+                <div>
+                  <label className="block text-[#a8a29e] mb-1">Confirm Password</label>
+                  <div className="relative">
+                    <input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      data-testid="auth-input-confirm-password"
+                      value={confirmPasswordInput}
+                      onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                      className="w-full h-10 sm:h-9 pl-3 pr-10 bg-[#161c18] border border-[#2d372f] rounded text-white text-base sm:text-xs focus:outline-none focus:border-[#eab308]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((v) => !v)}
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#949e95] hover:text-white cursor-pointer"
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 text-[11px] text-[#a8a29e] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  data-testid="auth-remember-session"
+                  checked={rememberSession}
+                  onChange={(e) => setRememberSession(e.target.checked)}
+                  className="accent-[#4ade80]"
+                />
+                <span>Ingat sesi login di perangkat ini</span>
+              </label>
+
+              <GameButton
+                type="submit"
+                variant={authMode === 'login' ? 'primary' : 'success'}
+                fullWidth
+                size="md"
+                disabled={authLoading}
+                data-testid="auth-submit-btn"
+                icon={authLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
+              >
+                {authLoading
+                  ? 'Please wait...'
+                  : authMode === 'login'
+                  ? 'Login'
+                  : 'Register'}
+              </GameButton>
+            </form>
+
+            {authMode === 'login' && (
+              <>
+                <div className="my-3 text-center text-[10px] font-mono text-[#78827a]">OR</div>
+                <div className="space-y-2">
+                  <GameButton
+                    variant="secondary"
+                    fullWidth
+                    size="sm"
+                    disabled={authLoading}
+                    data-testid="auth-google-btn"
+                    onClick={async () => {
+                      setAuthError(null);
+                      setAuthLoading(true);
+                      const result = await onGoogleLogin();
+                      setAuthLoading(false);
+                      if (result && !result.ok) {
+                        setAuthError(result.error || 'Google Sign-In cancelled.');
+                        return;
+                      }
+                      setAuthModalOpen(false);
+                      setScreen('main_menu');
+                    }}
+                  >
+                    Google Sign-In
+                  </GameButton>
+
+                  {onOfflineProfileLogin && (
+                    <GameButton
+                      variant="success"
+                      fullWidth
+                      size="sm"
+                      disabled={authLoading}
+                      data-testid="auth-offline-profile-btn"
+                      onClick={() => {
+                        onOfflineProfileLogin(
+                          identifierInput.trim() || characterName || 'Raka Pratama',
+                          rememberSession
+                        );
+                        setAuthModalOpen(false);
+                        setScreen('main_menu');
+                      }}
+                    >
+                      Main Offline (Local Profile — Tanpa Internet)
+                    </GameButton>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="mt-4 pt-3 border-t border-[#222b24] text-center text-[11px] font-mono text-[#949e95]">
+              {authMode === 'login' ? (
+                <>
+                  No account yet?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('register');
+                      setAuthError(null);
+                    }}
+                    className="text-[#fde047] hover:underline font-bold cursor-pointer"
+                  >
+                    Register
+                  </button>
+                </>
+              ) : (
+                <>
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setAuthError(null);
+                    }}
+                    className="text-[#fde047] hover:underline font-bold cursor-pointer"
+                  >
+                    Login
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-MODAL: CHARACTER CREATOR */}
+      {activeSubModal === 'creator' && (
+        <div
+          role="dialog"
+          aria-label="Appearance"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 pointer-events-auto"
+        >
+          <div className="w-full max-w-md bg-[#111512] border border-[#2e3830] rounded p-5 text-[#e7e5df] space-y-4">
+            <div className="flex items-center justify-between border-b border-[#242e27] pb-2.5">
+              <h2 className="text-lg font-bold uppercase font-['Big_Shoulders_Display']">
+                Appearance
+              </h2>
+              <GameButton size="sm" onClick={() => setActiveSubModal('none')}>
+                Done
+              </GameButton>
+            </div>
+
+            <div className="space-y-3 text-xs font-mono">
+              <div className="grid grid-cols-2 gap-2">
+                {(['Pria', 'Wanita'] as const).map((g) => (
+                  <GameButton
+                    key={g}
+                    variant={appearance.gender === g ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => setAppearance((p) => ({ ...p, gender: g }))}
+                  >
+                    {g}
+                  </GameButton>
+                ))}
+              </div>
+
+              <select
+                value={appearance.hairStyle}
+                onChange={(e) =>
+                  setAppearance((p) => ({
+                    ...p,
+                    hairStyle: e.target.value as CharacterAppearance['hairStyle'],
+                  }))
+                }
+                className="w-full h-9 px-2.5 bg-[#161c18] border border-[#2e3830] rounded text-white"
+              >
+                <option value="Pendek Rapi">Pendek Rapi</option>
+                <option value="Cepak Taktis">Cepak Taktis</option>
+                <option value="Ikal Tropis">Ikal Tropis</option>
+                <option value="Kuncir Lapangan">Kuncir Lapangan</option>
+              </select>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] text-[#949e95] mb-1">Shirt</label>
+                  <input
+                    type="color"
+                    value={appearance.shirtColor}
+                    onChange={(e) => setAppearance((p) => ({ ...p, shirtColor: e.target.value }))}
+                    className="w-full h-8 rounded cursor-pointer bg-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-[#949e95] mb-1">Pants</label>
+                  <input
+                    type="color"
+                    value={appearance.pantsColor}
+                    onChange={(e) => setAppearance((p) => ({ ...p, pantsColor: e.target.value }))}
+                    className="w-full h-8 rounded cursor-pointer bg-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-[#949e95] mb-1">Skin</label>
+                  <input
+                    type="color"
+                    value={appearance.skinColor}
+                    onChange={(e) => setAppearance((p) => ({ ...p, skinColor: e.target.value }))}
+                    className="w-full h-8 rounded cursor-pointer bg-transparent"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-MODAL: SETTINGS */}
+      {activeSubModal === 'settings' && (
+        <div
+          role="dialog"
+          aria-label="Settings"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 pointer-events-auto"
+        >
+          <div className="w-full max-w-md bg-[#111512] border border-[#2e3830] rounded p-4 sm:p-5 text-[#e7e5df] max-h-[92dvh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-[#242e27] pb-2.5">
+              <h2 className="text-lg font-bold uppercase font-['Big_Shoulders_Display']">Settings</h2>
+              <GameButton size="sm" onClick={() => setActiveSubModal('none')}>
+                Close
+              </GameButton>
+            </div>
+
+            {/* Audio Volumes */}
+            <div className="p-3 bg-[#151b17] border border-[#263028] rounded space-y-2.5 text-xs font-mono">
+              <div className="flex items-center justify-between text-[#fde047] font-bold">
+                <span className="flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5" /> AUDIO
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateAudioSettings({ isMuted: !audioSettings.isMuted })}
+                  className="text-[11px] underline cursor-pointer"
+                >
+                  {audioSettings.isMuted ? 'Unmute' : 'Mute'}
+                </button>
+              </div>
+              {(
+                [
+                  ['Master', 'masterVolume', audioSettings.masterVolume],
+                  ['SFX', 'sfxVolume', audioSettings.sfxVolume],
+                  ['Ambient', 'ambientVolume', audioSettings.ambientVolume],
+                  ['Music', 'musicVolume', audioSettings.musicVolume],
+                ] as const
+              ).map(([label, key, val]) => (
+                <div key={key} className="flex items-center justify-between gap-3">
+                  <span className="w-16 text-[#a8a29e]">{label}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(val * 100)}
+                    onChange={(e) => onUpdateAudioSettings({ [key]: Number(e.target.value) / 100 })}
+                    className="flex-1 accent-[#eab308]"
+                  />
+                  <span className="w-9 text-right tabular-nums">{Math.round(val * 100)}%</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Camera & Auto Aim Controls */}
+            <div className="p-3 bg-[#151b17] border border-[#263028] rounded space-y-2.5 text-xs font-mono">
+              <div className="text-[#7dd3fc] font-bold">CAMERA & AUTO AIM</div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="w-24 text-[#a8a29e]">Camera Zoom</span>
+                <input
+                  type="range"
+                  min={62}
+                  max={285}
+                  value={Math.round((controlSettings.defaultCameraZoom || 1.18) * 100)}
+                  onChange={(e) =>
+                    onUpdateControlSettings?.({ defaultCameraZoom: Number(e.target.value) / 100 })
+                  }
+                  className="flex-1 accent-[#38bdf8]"
+                />
+                <span className="w-10 text-right tabular-nums">
+                  {Math.round((controlSettings.defaultCameraZoom || 1.18) * 100)}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="w-24 text-[#a8a29e]">Cam Sens</span>
+                <input
+                  type="range"
+                  min={50}
+                  max={200}
+                  value={Math.round((controlSettings.cameraSensitivity ?? 1.0) * 100)}
+                  onChange={(e) =>
+                    onUpdateControlSettings?.({ cameraSensitivity: Number(e.target.value) / 100 })
+                  }
+                  className="flex-1 accent-[#38bdf8]"
+                />
+                <span className="w-10 text-right tabular-nums">
+                  {(controlSettings.cameraSensitivity ?? 1.0).toFixed(1)}x
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#a8a29e]">Auto Aim</span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['off', 'low', 'high'] as AutoAimMode[]).map((m) => (
+                    <GameButton
+                      key={m}
+                      size="sm"
+                      variant={(controlSettings.autoAimMode ?? 'high') === m ? 'amber' : 'secondary'}
+                      onClick={() => onUpdateControlSettings?.({ autoAimMode: m })}
+                    >
+                      {m.toUpperCase()}
+                    </GameButton>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#a8a29e]">Target Lock [T]</span>
+                <GameButton
+                  size="sm"
+                  variant={(controlSettings.targetLockEnabled ?? true) ? 'success' : 'secondary'}
+                  onClick={() =>
+                    onUpdateControlSettings?.({
+                      targetLockEnabled: !(controlSettings.targetLockEnabled ?? true),
+                    })
+                  }
+                >
+                  {(controlSettings.targetLockEnabled ?? true) ? 'ON' : 'OFF'}
+                </GameButton>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#a8a29e]">Target Priority</span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['nearest', 'facing', 'threat'] as TargetPriorityMode[]).map((p) => (
+                    <GameButton
+                      key={p}
+                      size="sm"
+                      variant={(controlSettings.targetPriority ?? 'facing') === p ? 'primary' : 'secondary'}
+                      onClick={() => onUpdateControlSettings?.({ targetPriority: p })}
+                    >
+                      {p}
+                    </GameButton>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="w-24 text-[#a8a29e]">Aim Sens</span>
+                <input
+                  type="range"
+                  min={50}
+                  max={200}
+                  value={Math.round((controlSettings.aimSensitivity ?? 1.0) * 100)}
+                  onChange={(e) =>
+                    onUpdateControlSettings?.({ aimSensitivity: Number(e.target.value) / 100 })
+                  }
+                  className="flex-1 accent-[#eab308]"
+                />
+                <span className="w-10 text-right tabular-nums">
+                  {(controlSettings.aimSensitivity ?? 1.0).toFixed(1)}x
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="w-24 text-[#a8a29e]">Joystick</span>
+                <input
+                  type="range"
+                  min={50}
+                  max={200}
+                  value={Math.round((controlSettings.joystickSensitivity || 1.0) * 100)}
+                  onChange={(e) =>
+                    onUpdateControlSettings?.({ joystickSensitivity: Number(e.target.value) / 100 })
+                  }
+                  className="flex-1 accent-[#38bdf8]"
+                />
+                <span className="w-10 text-right tabular-nums">
+                  {(controlSettings.joystickSensitivity || 1.0).toFixed(1)}x
+                </span>
+              </div>
+            </div>
+
+            {/* Pixel Resolution */}
+            <div className="space-y-1.5 text-xs font-mono">
+              <div className="text-[#86efac] font-bold">PIXEL RESOLUTION</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  ['PIXEL_2D_RETRO', 'PIXEL_2D_STD', 'PIXEL_2D_HD', 'NATIVE_HD'] as PixelResolutionMode[]
+                ).map((mode) => {
+                  const meta = getPixelResolutionMeta(mode);
+                  return (
+                    <GameButton
+                      key={mode}
+                      size="sm"
+                      variant={pixelResolutionMode === mode ? 'success' : 'secondary'}
+                      onClick={() => setPixelResolutionMode?.(mode)}
+                    >
+                      {meta.shortLabel}
+                    </GameButton>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Sprite Renderer Mode (Sprite-Gen HD Atlas vs Custom Pixel Avatar) */}
+            <div className="space-y-1.5 text-xs font-mono">
+              <div className="text-[#fde047] font-bold">CHARACTER & ZOMBIE SPRITES</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <GameButton
+                  size="sm"
+                  data-testid="title-sprite-mode-atlas"
+                  variant={spriteStyleMode === 'atlas_hd' ? 'success' : 'secondary'}
+                  onClick={() => handleSelectSpriteMode('atlas_hd')}
+                >
+                  Sprite-Gen HD Atlas
+                </GameButton>
+                <GameButton
+                  size="sm"
+                  data-testid="title-sprite-mode-custom"
+                  variant={spriteStyleMode === 'custom_pixel' ? 'success' : 'secondary'}
+                  onClick={() => handleSelectSpriteMode('custom_pixel')}
+                >
+                  Custom Pixel Avatar
+                </GameButton>
+              </div>
+            </div>
+
+            {/* Graphics Preset */}
+            <div className="space-y-1.5 text-xs font-mono">
+              <div className="text-[#a8a29e] font-bold">QUALITY</div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['LOW', 'MEDIUM', 'HIGH', 'AUTO'] as GraphicsPreset[]).map((preset) => (
+                  <GameButton
+                    key={preset}
+                    size="sm"
+                    variant={graphicsPreset === preset ? 'primary' : 'secondary'}
+                    onClick={() => setGraphicsPreset(preset)}
+                  >
+                    {preset}
+                  </GameButton>
+                ))}
+              </div>
+            </div>
+
+            {/* Tutorial Guide */}
+            {tutorialProgress && (
+              <div
+                data-testid="title-settings-tutorial-section"
+                className="p-3 bg-[#151b17] border border-[#263028] rounded space-y-2 text-xs font-mono"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#fde047] font-bold">
+                    TUTORIAL GUIDE ({tutorialProgress.completedModules.length}/{TUTORIAL_MODULES.length})
+                  </span>
+                  <GameButton
+                    size="sm"
+                    variant={tutorialProgress.contextualEnabled ? 'success' : 'secondary'}
+                    onClick={() => onToggleContextualHints?.()}
+                  >
+                    Tips: {tutorialProgress.contextualEnabled ? 'ON' : 'OFF'}
+                  </GameButton>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {TUTORIAL_MODULES.map((m) => {
+                    const done = tutorialProgress.completedModules.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveSubModal('none');
+                          onReplayTutorialFromMenu?.(m.id);
+                        }}
+                        className={`px-1.5 py-1 rounded border text-[10px] truncate text-left cursor-pointer ${
+                          done
+                            ? 'bg-[#122016] border-[#265430] text-[#86efac]'
+                            : 'bg-[#0e120f] border-[#252e27] text-[#cbd5e1] hover:border-[#eab308]'
+                        }`}
+                      >
+                        {done ? '✓ ' : `${m.number}. `}
+                        {m.shortTitle}
+                      </button>
+                    );
+                  })}
+                </div>
+                <GameButton
+                  size="sm"
+                  variant="danger"
+                  fullWidth
+                  onClick={() => onResetTutorialProgress?.()}
+                >
+                  Reset Tutorial Progress
+                </GameButton>
+              </div>
+            )}
+
+            {/* Account */}
+            <div className="p-3 bg-[#151b17] border border-[#263028] rounded flex items-center justify-between gap-2 text-xs font-mono">
+              <div className="truncate space-y-0.5">
+                <div className="text-white font-bold truncate">{characterName}</div>
+                {isAuthenticated && <div className="text-[10px] text-[#949e95] truncate">{userEmail}</div>}
+                <div
+                  data-testid="settings-cloud-sync-badge"
+                  className={`inline-flex items-center gap-1 text-[10px] ${
+                    cloudSyncState === 'synced'
+                      ? 'text-[#4ade80]'
+                      : cloudSyncState === 'syncing'
+                      ? 'text-[#fde047]'
+                      : 'text-[#949e95]'
+                  }`}
+                >
+                  {cloudSyncState === 'synced' ? (
+                    <>
+                      <Cloud className="w-3 h-3 shrink-0" />
+                      <span>AFTERFALL Cloud Synced</span>
+                    </>
+                  ) : cloudSyncState === 'syncing' ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                      <span>Syncing Cloud Save...</span>
+                    </>
+                  ) : cloudSyncState === 'local_fallback' ? (
+                    <>
+                      <CloudOff className="w-3 h-3 shrink-0 text-[#f59e0b]" />
+                      <span className="text-[#fbbf24]">Local Save Mode</span>
+                    </>
+                  ) : (
+                    <>
+                      <Cloud className="w-3 h-3 shrink-0 opacity-70" />
+                      <span>Local Session</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="flex gap-1.5 shrink-0">
+                <GameButton size="sm" onClick={() => setActiveSubModal('creator')}>
+                  Edit
+                </GameButton>
+                {isAuthenticated && (
+                  <GameButton
+                    size="sm"
+                    variant="danger"
                     data-testid="settings-logout-btn"
                     onClick={() => {
                       setActiveSubModal('none');
                       onLogout?.();
                       setScreen('landing');
                     }}
-                    className="px-3 py-1.5 bg-[#2a1414] hover:bg-[#3d1a1a] border border-[#7f1d1d] rounded text-[#fca5a5] cursor-pointer"
                   >
-                    Logout Akun
-                  </button>
+                    Logout
+                  </GameButton>
                 )}
               </div>
             </div>
 
-            <div>
-              <div className="text-xs font-mono text-[#86efac] mb-2">
-                MODE RESOLUSI LAYAR (PIXEL 2D ISOMETRIC):
+            {/* Tentang & Credits (Relocated cleanly inside Settings!) */}
+            <div className="p-3 bg-[#151b17] border border-[#263028] rounded flex items-center justify-between gap-2 text-xs font-mono">
+              <div>
+                <div className="text-[#fde047] font-bold">TENTANG & CREDITS</div>
+                <div className="text-[10px] text-[#949e95]">AFTERFALL v3 · Tim Pengembang & Teknologi</div>
               </div>
-              <div className="space-y-2">
-                {(
-                  ['PIXEL_2D_STD', 'PIXEL_2D_RETRO', 'PIXEL_2D_HD', 'NATIVE_HD'] as PixelResolutionMode[]
-                ).map((pMode) => {
-                  const meta = getPixelResolutionMeta(pMode);
-                  return (
-                    <button
-                      key={pMode}
-                      type="button"
-                      onClick={() => setPixelResolutionMode?.(pMode)}
-                      className={`w-full text-left p-2.5 rounded border text-xs cursor-pointer ${
-                        pixelResolutionMode === pMode
-                          ? 'bg-[#14532d] border-[#4ade80] text-white'
-                          : 'bg-[#1a201c] border-[#2e3830] text-[#d6d3cd]'
-                      }`}
-                    >
-                      <div className="font-bold font-mono">{meta.label}</div>
-                      <div className="opacity-80 mt-0.5 text-[11px]">{meta.description}</div>
-                    </button>
-                  );
-                })}
-              </div>
+              <GameButton
+                size="sm"
+                variant="secondary"
+                data-testid="settings-credits-btn"
+                onClick={() => {
+                  setActiveSubModal('none');
+                  setCreditsOpen(true);
+                }}
+              >
+                Lihat Credits
+              </GameButton>
             </div>
-
-            <div>
-              <div className="text-xs font-mono text-[#a8a29e] mb-2">
-                PRESET PERFORMA ENGINE:
-              </div>
-              <div className="space-y-2">
-                {(
-                  [
-                    ['LOW', 'LOW — Efek minimal, optimal untuk perangkat lama'],
-                    ['MEDIUM', 'MEDIUM — Bayangan standar, 60 FPS stabil'],
-                    ['HIGH', 'HIGH — Pencahayaan penuh & partikel cuaca tropis'],
-                    ['AUTO', 'AUTO — Menyesuaikan otomatis berdasarkan perangkat'],
-                  ] as const
-                ).map(([preset, desc]) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setGraphicsPreset(preset)}
-                    className={`w-full text-left p-2.5 rounded border text-xs cursor-pointer ${
-                      graphicsPreset === preset
-                        ? 'bg-[#991b1b] border-[#f87171] text-white'
-                        : 'bg-[#1a201c] border-[#2e3830] text-[#d6d3cd]'
-                    }`}
-                  >
-                    <div className="font-bold">{preset}</div>
-                    <div className="opacity-80 mt-0.5 text-[11px]">{desc}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveSubModal('none')}
-              className="w-full py-2.5 text-xs font-bold uppercase bg-[#1f2621] hover:bg-[#2c352e] rounded cursor-pointer"
-            >
-              Simpan & Kembali
-            </button>
           </div>
         </div>
       )}
