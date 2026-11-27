@@ -172,7 +172,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
       />
 
       <div className="flex-1 flex flex-col md:grid md:grid-cols-12 min-h-0 overflow-hidden">
-        {/* LEFT SIDEBAR CATEGORY TABS (Horizontal scrollable strip on mobile, clean sidebar on desktop) */}
         <aside className="md:col-span-3 bg-[#0c100d] border-b md:border-b-0 md:border-r border-[#232e26] p-2.5 sm:p-4 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto shrink-0">
           {SECTIONS.map((sec) => {
             const Icon = sec.icon;
@@ -204,10 +203,8 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
           })}
         </aside>
 
-        {/* RIGHT DETAIL CONTENT PANEL */}
         <main className="md:col-span-9 p-4 sm:p-6 overflow-y-auto min-h-0">
           <div className="max-w-3xl mx-auto space-y-5 font-mono text-xs">
-            {/* 1. AUDIO & SUARA */}
             {section === 'audio' && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#243028] pb-3">
@@ -286,7 +283,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
               </>
             )}
 
-            {/* 2. GRAFIS & KAMERA */}
             {section === 'graphics' && (
               <>
                 <div className="border-b border-[#243028] pb-3">
@@ -298,7 +294,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   </p>
                 </div>
 
-                {/* Camera Zoom + Presets */}
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-[#7dd3fc]">ZOOM KAMERA (62% – 285%)</span>
@@ -350,7 +345,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   </div>
                 </div>
 
-                {/* Pixel Resolution */}
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
                   <div className="font-bold text-[#86efac]">RESOLUSI PIXEL RENDERING</div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -372,7 +366,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   </div>
                 </div>
 
-                {/* Quality & Sprite Mode */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
                     <div className="font-bold text-white">KUALITAS EFEK & KABUT</div>
@@ -415,7 +408,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
               </>
             )}
 
-            {/* 3. KONTROL & COMBAT */}
             {section === 'controls' && (
               <>
                 <div className="border-b border-[#243028] pb-3 flex flex-wrap items-center justify-between gap-2">
@@ -535,7 +527,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   </div>
                 </div>
 
-                {/* Keybind Reference */}
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2">
                   <div className="font-bold text-[#86efac]">PANDUAN TOMBOL CEPAT (KEYBOARD)</div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
@@ -560,7 +551,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
               </>
             )}
 
-            {/* 4. GAMEPLAY & TUTORIAL */}
             {section === 'gameplay' && (
               <>
                 <div className="border-b border-[#243028] pb-3">
@@ -677,7 +667,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
               </>
             )}
 
-            {/* 5. AKUN, CLOUD & TENTANG */}
             {section === 'account' && (
               <>
                 <div className="border-b border-[#243028] pb-3">
@@ -757,7 +746,6 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   </div>
                 </div>
 
-                {/* Credits & Version Card Integrated Directly */}
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-3">
                   <div className="flex items-center gap-2 text-[#fde047] font-bold">
                     <Sparkles className="w-4 h-4" />

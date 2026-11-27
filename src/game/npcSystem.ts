@@ -181,7 +181,7 @@ export function createExpandedNPCs(): NPCInstance[] {
     const startsAtBase =
       npc.id === 'npc_hendra' || npc.id === 'npc_dedi' || npc.id === 'npc_tono';
     const job = startsAtBase ? defaultJobForRole(npc.role) : 'Idle';
-    // Spread crew outdoors on streets & perimeter yards — NEVER clumped inside the player's Markas!
+    // Place starting crew outside Markas walls so they patrol streets instead of clumping indoors.
     const basePos =
       npc.id === 'npc_hendra'
         ? { x: -4.2, z: -9.8 }
@@ -206,7 +206,6 @@ export function createExpandedNPCs(): NPCInstance[] {
     };
   });
 
-  // Discoverable roaming outdoor survivors patrolling streets, markets, hospitals & outer districts
   const extraSurvivors: NPCInstance[] = [
     {
       id: 'npc_agus',
@@ -645,12 +644,11 @@ export function stepNPCSystem(params: {
     const distToPlayer = Math.hypot(playerX - npc.x, playerZ - npc.z);
     const isBaseMember = npc.status === 'base_member';
 
-    // Performance throttling: distant stranded NPCs skip expensive AI ticks
+    // Throttle off-screen stranded NPCs to keep frame time flat on large maps.
     if (!isBaseMember && distToPlayer > 44) {
       return npc;
     }
 
-    // Slow needs decay for base members (hunger/morale/stamina)
     if (isBaseMember && npc.needs) {
       const workLoad = npc.job && npc.job !== 'Idle' ? 1.0 : 0.35;
       npc.needs.hunger = Math.max(0, npc.needs.hunger - dt * 0.14 * workLoad);
@@ -662,7 +660,6 @@ export function stepNPCSystem(params: {
       }
     }
 
-    // Find nearest zombie threat
     let nearestZombieIdx = -1;
     let nearestZombieDist = npc.job === 'Guard' || npc.role === 'Petugas Keamanan' ? 9.5 : 6.8;
     for (let zi = 0; zi < nextZombies.length; zi++) {
@@ -675,7 +672,6 @@ export function stepNPCSystem(params: {
       }
     }
 
-    // Combat / Fleeing response (NPCs actively fight back or sprint away AND take real zombie bite damage!)
     if (nearestZombieIdx >= 0) {
       const targetZ = nextZombies[nearestZombieIdx];
       const canFight =
@@ -687,7 +683,6 @@ export function stepNPCSystem(params: {
         npc.state = 'Combat';
         npc.actionLabel = nearestZombieDist < 2.2 ? 'Diserang Zombie!' : 'Menembak Zombie';
         npc.rotation = Math.atan2(targetZ.x - npc.x, targetZ.z - npc.z);
-        // Backpedal slightly if zombie gets too close
         if (nearestZombieDist < 2.1) {
           const bdx = npc.x - targetZ.x;
           const bdz = npc.z - targetZ.z;
@@ -734,14 +729,12 @@ export function stepNPCSystem(params: {
       }
     }
 
-    // Stranded/Idle NPCs face and talk to nearby player; active base workers keep working while turning toward player if very close
     if (distToPlayer < 2.8 && (!isBaseMember || !npc.job || npc.job === 'Idle')) {
       npc.state = 'Talking';
       npc.rotation = Math.atan2(playerX - npc.x, playerZ - npc.z);
       return npc;
     }
 
-    // Active Base Job Simulation (Wider outdoor yard/street patrols — never clumped indoors!)
     if (isBaseMember && npc.job && npc.job !== 'Idle') {
       const meta = NPC_JOB_META[npc.job];
       const efficiency = (npc.needs?.hunger ?? 80) < 25 || (npc.needs?.morale ?? 80) < 25 ? 0.5 : 1.0;
@@ -750,7 +743,6 @@ export function stepNPCSystem(params: {
         npc.state = 'Talking';
         npc.rotation = Math.atan2(playerX - npc.x, playerZ - npc.z);
       } else {
-        // Multi-waypoint outdoor street/perimeter patrol circuit
         const t = tickSeed * 0.00055 + idx * 1.9;
         const patrolRadiusX = npc.job === 'Guard' ? 5.8 : npc.job === 'Scavenger' ? 8.2 : 3.8;
         const patrolRadiusZ = npc.job === 'Guard' ? 4.6 : npc.job === 'Scavenger' ? 6.5 : 3.2;
@@ -858,7 +850,6 @@ export function stepNPCSystem(params: {
       return npc;
     }
 
-    // Outdoor Roaming for Stranded / Idle World Survivors (they walk around roads, shops & districts!)
     const roamT = tickSeed * 0.00048 + idx * 2.35;
     const roamRx = isBaseMember ? 4.8 : 7.5;
     const roamRz = isBaseMember ? 4.2 : 6.2;

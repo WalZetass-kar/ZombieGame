@@ -172,7 +172,6 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
         <div className="max-w-5xl mx-auto">
           {tab === 'daily' ? (
             <div className="space-y-4">
-              {/* Hero Claim Banner */}
               <div className="p-4 sm:p-5 bg-gradient-to-r from-[#131d16] via-[#1a2216] to-[#261c0a] border border-[#d97706]/60 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
                 <div className="flex items-start gap-3">
                   <div className="w-11 h-11 rounded-lg bg-[#2a1f0a] border border-[#eab308] flex items-center justify-center shrink-0">
@@ -192,7 +191,6 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                         ? `Hadiah Hari ${nextTier.day} siap diklaim: ${nextTier.title} (+${nextTier.currency} KPN langsung masuk saldo Shop & Tas, +${nextTier.xp} XP, +${1 + nextTier.bonusItems.length} Paket Item!)`
                         : 'Hadiah hari ini sudah diklaim. Kembali besok untuk melanjutkan streak menuju Jackpot Hari 7!'}
                     </p>
-                    {/* 7-pip streak progress bar */}
                     <div className="flex gap-1 pt-1 max-w-md">
                       {DAILY_REWARD_TIERS.map((t) => (
                         <div
@@ -222,7 +220,6 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                 </GameButton>
               </div>
 
-              {/* 7-Day Generous Multi-Item Bundle Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {DAILY_REWARD_TIERS.map((tier) => {
                   const isClaimed = tier.day <= dailyReward.streakDays;
@@ -269,7 +266,6 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                           {tier.title}
                         </div>
 
-                        {/* Primary Coin & XP Pills */}
                         <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
                           <span className="px-2 py-0.5 rounded bg-[#2e2208] border border-[#d97706] text-[#fde047]">
                             🪙 +{tier.currency} KPN
@@ -279,7 +275,6 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                           </span>
                         </div>
 
-                        {/* Multi-Item Bundle List */}
                         <div className="space-y-1 pt-1 border-t border-white/10">
                           <div className="flex items-center gap-1.5 text-[11px] text-white font-bold">
                             <span className="text-base">{mainItem?.icon || '📦'}</span>

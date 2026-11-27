@@ -84,7 +84,7 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
   const [selectedOutfitId, setSelectedOutfitId] = useState<string>(
     MAIN_MENU_SHOP_OUTFITS[0]?.id || 'outfit_swat'
   );
-  const [dirIndex, setDirIndex] = useState(1); // SE 3/4 isometric
+  const [dirIndex, setDirIndex] = useState(1);
   const [previewPose, setPreviewPose] = useState<CharacterPreviewPose>('idle');
 
   if (!isOpen) return null;
@@ -99,7 +99,6 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
     MAIN_MENU_SHOP_OUTFITS.find((o) => o.id === selectedOutfitId) || MAIN_MENU_SHOP_OUTFITS[0];
   const selectedOutfitOwned = profile.ownedOutfits.includes(selectedOutfitOffer.id);
 
-  // Live preview appearance & held gear based on active tab & selected item!
   const previewAppearance: CharacterAppearance =
     tab === 'outfits'
       ? { ...appearance, ...selectedOutfitOffer.patch }
@@ -135,13 +134,12 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
         pendingSocialCount={pendingSocialCount}
       />
 
-      {/* Keep legacy shop-coins-balance testid accessible */}
+      {/* Retained for E2E balance assertions */}
       <div className="sr-only" data-testid="shop-coins-balance">
         {profile.coins} KPN
       </div>
 
       <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 overflow-y-auto lg:overflow-hidden min-h-0">
-        {/* LEFT PANEL: LIVE VISUAL ITEM / WEAPON / OUTFIT PREVIEW STAGE */}
         <section
           data-testid="shop-live-preview-panel"
           className="lg:col-span-5 p-3.5 sm:p-5 bg-[#0b0f0d] border-b lg:border-b-0 lg:border-r border-[#243028] flex flex-col gap-3 lg:overflow-y-auto shrink-0"
@@ -160,7 +158,6 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
             </span>
           </div>
 
-          {/* Live Animated HD Diorama Preview showing the ACTUAL item/outfit */}
           <div className="relative rounded-lg overflow-hidden border-2 border-[#314036] bg-[#090b0d] shadow-2xl">
             <PixelCharacterPreview
               appearance={previewAppearance}
@@ -190,7 +187,6 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
             </div>
           </div>
 
-          {/* Angle & Pose Test Controls */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1">
               <button
@@ -252,7 +248,6 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
             </div>
           </div>
 
-          {/* Selected Item Spec Card + Stat Bars + Instant Buy/Equip Action */}
           {tab === 'weapons' && selectedWeaponDef && (
             <div className="p-3.5 bg-[#121814] border border-[#29362d] rounded-lg space-y-2.5 font-mono text-xs">
               <div className="flex items-start justify-between gap-2">
@@ -419,7 +414,6 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
           )}
         </section>
 
-        {/* RIGHT PANEL: CATALOG TABS & ITEM CARDS */}
         <section className="lg:col-span-7 flex flex-col min-h-0 overflow-hidden">
           <div className="px-4 pt-3 pb-2 bg-[#0e1310] border-b border-[#242e27] shrink-0">
             <GameTabs<'weapons' | 'outfits' | 'upgrades'>
@@ -671,7 +665,7 @@ export const LevelSelectionModal: React.FC<LevelSelectionModalProps> = ({
   const defaultChapter = Math.min(5, Math.max(1, Math.ceil((profile.unlockedLevel || 1) / 6))) as 1 | 2 | 3 | 4 | 5;
   const [selectedChapter, setSelectedChapter] = useState<1 | 2 | 3 | 4 | 5>(defaultChapter);
 
-  // Reset to player's active unlocked chapter whenever the full-screen Campaign tab opens!
+  // Reset to the highest unlocked chapter on reopen so closed tabs do not stay stranded on locked chapters.
   useEffect(() => {
     if (isOpen) {
       setSelectedChapter(defaultChapter);
@@ -709,7 +703,6 @@ export const LevelSelectionModal: React.FC<LevelSelectionModalProps> = ({
         }
       />
 
-      {/* Chapter 1-5 Selector Strip + Overall Progress Bar */}
       <div className="px-4 sm:px-6 py-3 bg-[#0e1310] border-b border-[#242e27] space-y-2.5 shrink-0">
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           {CAMPAIGN_CHAPTERS.map((ch) => {
@@ -760,7 +753,6 @@ export const LevelSelectionModal: React.FC<LevelSelectionModalProps> = ({
         </div>
       </div>
 
-      {/* Full-Screen Responsive 3-Column Level Grid */}
       <div className="flex-1 p-4 sm:p-6 overflow-y-auto min-h-0">
         <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {chapterLevels.map((spec) => {

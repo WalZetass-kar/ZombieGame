@@ -87,7 +87,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
 
   const scene = INTRO_SCENES[sceneIndex] || INTRO_SCENES[0];
 
-  // Reset when opened
   useEffect(() => {
     if (!isOpen) return;
     setSceneIndex(0);
@@ -103,7 +102,7 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
       vid.currentTime = 0;
       vid.muted = mutedRef.current;
       vid.play().catch(() => {
-        // Browser autoplay policy fallback: play muted cleanly instead of stalling
+        // Autoplay with audio can be blocked by the browser; retry muted.
         vid.muted = true;
         setMuted(true);
         vid.play().catch(() => {});
@@ -111,7 +110,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     }
   }, [isOpen]);
 
-  // Keep video muted state synced
   useEffect(() => {
     const vid = videoRef.current;
     if (vid) {
@@ -119,7 +117,7 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     }
   }, [muted]);
 
-  // Keep raea cinematic video chapter synchronized whenever user jumps/advances scene
+  // Seek video to the active act when the user jumps scenes.
   useEffect(() => {
     if (!isOpen || videoFailed) return;
     const vid = videoRef.current;
@@ -129,7 +127,7 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
       try {
         vid.currentTime = targetSec;
       } catch {
-        // Ignore seek before metadata is loaded
+        // Ignore seek before metadata is loaded.
       }
     }
     if (vid.paused) {
@@ -137,7 +135,7 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     }
   }, [isOpen, sceneIndex, videoFailed]);
 
-  // Stable Typewriter & auto-advance scene timer (uses refs so parent re-renders NEVER reset text!)
+  // Refs prevent parent re-renders from restarting the typewriter interval.
   useEffect(() => {
     if (!isOpen) return;
     const activeScene = INTRO_SCENES[sceneIndex] || INTRO_SCENES[0];
@@ -164,7 +162,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     return () => window.clearInterval(timer);
   }, [isOpen, sceneIndex]);
 
-  // Keyboard shortcuts (Space/Enter = finish typing or next scene, Escape = skip)
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -187,7 +184,7 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, sceneIndex]);
 
-  // 60FPS 2D Pixel-Art Animated Cinematic Canvas Renderer
+  // Procedural fallback canvas when the intro video fails or has not buffered yet.
   useEffect(() => {
     if (!isOpen) return;
     const canvas = canvasRef.current;
@@ -211,7 +208,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
       ctx.clearRect(0, 0, W, H);
 
       if (sceneIndex === 0) {
-        // SCENE 1: Twilight Nusantara City Skyline, Rain & Emergency Broadcast Flicker
         const sky = ctx.createLinearGradient(0, 0, 0, H);
         sky.addColorStop(0, '#09111f');
         sky.addColorStop(0.65, '#17253d');
@@ -219,13 +215,11 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
 
-        // Distant lightning flash
         if (Math.sin(t * 2.4) > 0.94) {
           ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
           ctx.fillRect(0, 0, W, H);
         }
 
-        // Parallax scrolling city skyline
         const scrollX = (t * 8) % 60;
         for (let i = -1; i < 12; i++) {
           const bx = i * 48 - scrollX * 0.5;
@@ -233,7 +227,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           const by = H - 56 - bh;
           drawPixelRect(bx, by, 38, bh, '#0f172a');
           drawPixelRect(bx + 2, by + 2, 34, bh - 4, '#162033');
-          // Glowing apartment windows (flickering outage)
           for (let wy = by + 8; wy < H - 64; wy += 10) {
             for (let wx = bx + 6; wx < bx + 32; wx += 8) {
               const hash = (i * 17 + wy * 7 + wx * 3) % 11;
@@ -245,13 +238,11 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           }
         }
 
-        // Road & passing emergency headlights
         drawPixelRect(0, H - 56, W, 56, '#12161c');
         drawPixelRect(0, H - 30, W, 3, '#475569');
         const carX = ((t * 130) % (W + 120)) - 60;
         drawPixelRect(carX, H - 44, 24, 10, '#1e293b');
         drawPixelRect(carX + 6, H - 48, 12, 5, '#334155');
-        // Police/ambulance siren flash
         const redOn = Math.floor(t * 8) % 2 === 0;
         drawPixelRect(carX + 10, H - 50, 4, 2, redOn ? '#ef4444' : '#38bdf8');
         ctx.fillStyle = redOn ? 'rgba(239,68,68,0.22)' : 'rgba(56,189,248,0.22)';
@@ -259,7 +250,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.arc(carX + 12, H - 48, 22, 0, Math.PI * 2);
         ctx.fill();
 
-        // Falling pixel rain
         ctx.fillStyle = 'rgba(148, 197, 255, 0.55)';
         for (let r = 0; r < 65; r++) {
           const rx = (r * 37 + t * 55) % W;
@@ -267,7 +257,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           ctx.fillRect(Math.round(rx), Math.round(ry), 1, 6);
         }
       } else if (sceneIndex === 1) {
-        // SCENE 2: Burning Skyline, Embers & Approaching Zombie Horde Silhouettes
         const sky = ctx.createLinearGradient(0, 0, 0, H);
         sky.addColorStop(0, '#18070a');
         sky.addColorStop(0.55, '#450a0a');
@@ -275,20 +264,16 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
 
-        // Pulsing red alert wash
         const pulse = 0.08 + 0.08 * Math.sin(t * 5);
         ctx.fillStyle = `rgba(239, 68, 68, ${pulse.toFixed(2)})`;
         ctx.fillRect(0, 0, W, H);
 
-        // Ruined jagged buildings + fire columns
         for (let i = 0; i < 10; i++) {
           const bx = i * 50 - 6;
           const bh = 60 + ((i * 29) % 58);
           const by = H - 58 - bh;
           drawPixelRect(bx, by, 44, bh, '#0d090a');
-          // Jagged broken roof notch
           drawPixelRect(bx + 12, by, 14, 12, '#450a0a');
-          // Animated flames on rooftops
           if (i % 2 === 0) {
             const fh = 12 + Math.sin(t * 10 + i) * 5;
             drawPixelRect(bx + 14, by + 8 - fh, 10, fh, '#f97316');
@@ -296,27 +281,23 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           }
         }
 
-        // Ground & shambling horde silhouettes marching left-to-right
         drawPixelRect(0, H - 58, W, 58, '#100c0d');
         for (let z = 0; z < 11; z++) {
           const zx = ((z * 48 + t * (16 + (z % 3) * 6)) % (W + 40)) - 20;
           const zy = H - 46 + (z % 3) * 8;
           const bob = Math.round(Math.sin(t * 6 + z) * 2);
-          // Silhouette body + outstretched arms + glowing red eyes
           drawPixelRect(zx, zy - 18 + bob, 9, 14, '#070506');
           drawPixelRect(zx + 1, zy - 26 + bob, 7, 7, '#070506');
           drawPixelRect(zx + 8, zy - 16 + bob, 7, 3, '#070506');
           drawPixelRect(zx + 5, zy - 23 + bob, 2, 2, '#ef4444');
         }
 
-        // Rising bright pixel embers
         for (let e = 0; e < 45; e++) {
           const ex = (e * 41 + Math.sin(t * 2 + e) * 18 + W) % W;
           const ey = H - ((e * 19 + t * (35 + (e % 4) * 12)) % H);
           drawPixelRect(ex, ey, 2, 2, e % 3 === 0 ? '#fde047' : '#f97316');
         }
       } else if (sceneIndex === 2) {
-        // SCENE 3: Blood Moon, Ruined Suburbs, Helicopter Searchlight & Radio Tower Signal
         const sky = ctx.createLinearGradient(0, 0, 0, H);
         sky.addColorStop(0, '#070912');
         sky.addColorStop(0.65, '#161b2e');
@@ -324,7 +305,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
 
-        // Blood Moon
         ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
         ctx.beginPath();
         ctx.arc(92, 56, 38, 0, Math.PI * 2);
@@ -334,7 +314,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.arc(92, 56, 22, 0, Math.PI * 2);
         ctx.fill();
 
-        // Radio Evacuation Tower (Right side) emitting animated expanding waves
         const tx = 365;
         const ty = 78;
         drawPixelRect(tx - 2, ty, 4, 110, '#64748b');
@@ -350,7 +329,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           ctx.stroke();
         }
 
-        // Flying helicopter silhouette + sweeping volumetric searchlight
         const hx = 140 + Math.sin(t * 0.9) * 80;
         const hy = 52 + Math.cos(t * 1.4) * 8;
         drawPixelRect(hx - 14, hy, 28, 9, '#0f172a');
@@ -370,13 +348,11 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.fill();
         ctx.restore();
 
-        // Foreground silhouette rooftops
         drawPixelRect(0, H - 48, W, 48, '#0b0e0c');
         for (let i = 0; i < 8; i++) {
           drawPixelRect(i * 64 + 6, H - 68 - (i % 2) * 14, 48, 28, '#131715');
         }
       } else {
-        // SCENE 4: Dawn at Wanasurya Base House + Flickering Campfire + Player's Own Survivor!
         const sky = ctx.createLinearGradient(0, 0, 0, H);
         sky.addColorStop(0, '#0c1512');
         sky.addColorStop(0.55, '#1e2c22');
@@ -384,32 +360,26 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
 
-        // Rising golden dawn horizon glow
         const dawn = ctx.createRadialGradient(240, H - 65, 10, 240, H - 65, 220);
         dawn.addColorStop(0, 'rgba(251, 191, 36, 0.34)');
         dawn.addColorStop(1, 'rgba(251, 191, 36, 0)');
         ctx.fillStyle = dawn;
         ctx.fillRect(0, 0, W, H);
 
-        // Ground meadow
         drawPixelRect(0, H - 72, W, 72, '#1a2818');
         drawPixelRect(0, H - 72, W, 4, '#2f4526');
 
-        // Player's Wooden Main Base House (left-center)
         const bx = 86;
         const by = H - 146;
         drawPixelRect(bx, by + 22, 124, 62, '#5c3a21');
         drawPixelRect(bx + 4, by + 26, 116, 54, '#784c2a');
-        // Sloped pixel roof
         drawPixelRect(bx - 10, by + 10, 144, 16, '#7f1d1d');
         drawPixelRect(bx + 4, by, 116, 12, '#991b1b');
-        // Glowing warm window + reinforced door
         drawPixelRect(bx + 18, by + 40, 22, 16, '#fde047');
         drawPixelRect(bx + 28, by + 40, 2, 16, '#451a03');
         drawPixelRect(bx + 54, by + 42, 22, 40, '#3f2412');
         drawPixelRect(bx + 90, by + 40, 20, 16, '#fef08a');
 
-        // Crackling Campfire with warm glow
         const fx = 258;
         const fy = H - 64;
         const fPulse = 0.25 + 0.08 * Math.sin(t * 14);
@@ -423,7 +393,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         drawPixelRect(fx - 6, fy - flameH, 12, flameH, '#f97316');
         drawPixelRect(fx - 3, fy - flameH * 0.65, 6, flameH * 0.65, '#fef08a');
 
-        // Draw Player's OWN Customized Anatomical Pixel Survivor standing heroically!
         drawAnatomicalPixelCharacter(ctx, 326, H - 56, 1.85, {
           ...appearance,
           isZombie: false,
@@ -434,7 +403,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           equippedWeaponCode,
         });
 
-        // Dramatic AFTERFALL Title Stamp
         ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
         ctx.fillRect(0, 12, W, 38);
         ctx.font = '900 22px "Big Shoulders Display", "JetBrains Mono", monospace';
@@ -445,7 +413,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
         ctx.fillText('A F T E R F A L L', W / 2, 38);
       }
 
-      // Subtle cinematic vignette & scanlines
       ctx.fillStyle = 'rgba(0,0,0,0.08)';
       for (let y = 0; y < H; y += 2) {
         ctx.fillRect(0, y, W, 1);
@@ -471,7 +438,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
       className="fixed inset-0 z-[95] bg-[#050706] flex flex-col items-center justify-center p-2 sm:p-5 select-none text-[#f4f4f0]"
     >
       <div className="w-full max-w-5xl h-full max-h-[96dvh] bg-[#0b0f0d] border border-[#2a362e] rounded-lg overflow-hidden shadow-2xl afterfall-modal-in flex flex-col">
-        {/* Top Bar: Scene Progress Bars + Era Tag + Audio & Skip */}
         <div className="px-3 sm:px-4 py-2 bg-[#101613] border-b border-[#222d26] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-1 max-w-xs">
@@ -526,7 +492,7 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           </div>
         </div>
 
-        {/* Animated Cinematic Stage: flex-1 min-h-0 guarantees bottom subtitle box NEVER clips on desktop or mobile landscape! */}
+        {/* flex-1 min-h-0 prevents the subtitle bar from clipping on short viewports */}
         <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
           {!videoFailed && (
             <video
@@ -570,7 +536,6 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           )}
         </div>
 
-        {/* Subtitle / Typewriter Narration + Controls (Guaranteed unclipped, smooth typewriter, tap to reveal) */}
         <div
           onClick={() => {
             if (typedChars < scene.narration.length) {

@@ -11,7 +11,6 @@ import {
 export const MAX_SURVIVOR_LEVEL = 50;
 
 export const SURVIVOR_PERKS: SurvivorPerkDef[] = [
-  // Combat Branch
   {
     id: 'iron_grip',
     name: 'Genggaman Baja',
@@ -44,7 +43,6 @@ export const SURVIVOR_PERKS: SurvivorPerkDef[] = [
     description: 'Setiap eliminasi zombie memulihkan +6 HP & +15 Stamina.',
     icon: '🩸',
   },
-  // Survival Branch
   {
     id: 'pack_mule',
     name: 'Ransel Ekspedisi',
@@ -77,7 +75,6 @@ export const SURVIVOR_PERKS: SurvivorPerkDef[] = [
     description: '-25% konsumsi stamina saat lari & +12% kecepatan gerak.',
     icon: '⚡',
   },
-  // Engineering Branch
   {
     id: 'master_harvester',
     name: 'Penebang & Penambang Ahli',
@@ -248,9 +245,6 @@ export function getXpForZombieArchetype(archetype: ZombieArchetype): number {
   }
 }
 
-// ============================================================================
-// STAGE DEFENSE MODE (LEVEL 1, 2, 3, 4, 5, 6, 7... ESCALATING WAVE STAGES)
-// ============================================================================
 export interface StageLevelSpec {
   stageLevel: number;
   title: string;
@@ -422,9 +416,6 @@ export function spawnStageWaveZombies(
   return spawned;
 }
 
-// ============================================================================
-// DAILY LOGIN STREAK REWARD SYSTEM (7-DAY CYCLE)
-// ============================================================================
 export interface DailyRewardBonusItem {
   itemCode: string;
   qty: number;

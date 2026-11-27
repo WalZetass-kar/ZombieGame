@@ -111,7 +111,7 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
       })
     : [selfMember];
 
-  // Fill 4-slot Free Fire-style Squad lineup: [Left1, Center(You/Host), Right1, Right2]
+  // Place the local player in slot 1 so the 4-slot lineup centers the host.
   const orderedSlots: Array<SquadLobbyMember | null> = [
     membersList[1] || null,
     membersList[0] || selfMember,
@@ -171,7 +171,6 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
       data-testid="squad-lobby-screen"
       className="fixed inset-0 z-50 bg-[#070a09]/98 flex flex-col text-[#e7e5df] pointer-events-auto overflow-hidden"
     >
-      {/* TOP BAR: Unified Main Menu Navigation Tabs + Copyable Player ID & Squad Code */}
       <MainMenuTabBar
         activeTab="squad"
         onSelectTab={onSwitchMainTab}
@@ -213,7 +212,6 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
         }
       />
 
-      {/* REAL-TIME INCOMING INVITE BANNER */}
       {lobbyInvites.length > 0 && (
         <div
           data-testid="squad-invite-banner"
@@ -253,11 +251,8 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
         </div>
       )}
 
-      {/* MAIN BODY: Left = FF-Style 4-Character Full-Body HD Stage | Right = Friends / Search / Invites / Chat */}
       <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 min-h-0 overflow-y-auto lg:overflow-hidden">
-        {/* CENTER / LEFT: 4-PLAYER FULL-BODY HD SQUAD STAGE */}
         <div className="lg:col-span-8 flex flex-col justify-between p-3 sm:p-4 bg-gradient-to-b from-[#0b100d] via-[#090d0b] to-[#070908] min-h-[340px] lg:min-h-0">
-          {/* 4-Slot Standing Lineup */}
           <div
             data-testid="squad-lineup-stage"
             className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-end my-auto py-2"
@@ -343,7 +338,6 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
             })}
           </div>
 
-          {/* BOTTOM ACTION BAR: Mode/Level Picker + READY / START MATCH */}
           <div className="mt-3 p-3 bg-[#101612] border border-[#28342b] rounded-md flex flex-wrap items-center justify-between gap-2.5 font-mono text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 bg-[#0a0e0c] border border-[#242e27] rounded p-0.5">
@@ -427,9 +421,7 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
           </div>
         </div>
 
-        {/* RIGHT PANEL: FRIENDS · FIND FRIENDS · REQUESTS · SQUAD CHAT */}
         <div className="lg:col-span-4 bg-[#0d120f] border-t lg:border-t-0 lg:border-l border-[#253028] flex flex-col min-h-[300px] lg:min-h-0">
-          {/* Sub-Tabs */}
           <div className="grid grid-cols-4 border-b border-[#242e27] bg-[#111713] font-mono text-[10px] shrink-0">
             {(
               [
@@ -469,10 +461,8 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
             </div>
           )}
 
-          {/* TAB 1: FRIENDS LIST */}
           {rightTab === 'friends' && (
             <div className="flex-1 p-3 overflow-y-auto space-y-2.5 font-mono text-xs">
-              {/* Quick Join by 4-char Squad Code */}
               <form onSubmit={handleJoinCodeSubmit} className="flex gap-1.5">
                 <input
                   type="text"
@@ -552,7 +542,6 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
             </div>
           )}
 
-          {/* TAB 2: SEARCH FRIENDS BY ID OR USERNAME */}
           {rightTab === 'search' && (
             <div className="flex-1 p-3 overflow-y-auto space-y-3 font-mono text-xs">
               <form onSubmit={handleSearch} className="flex gap-1.5">
@@ -620,7 +609,6 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
             </div>
           )}
 
-          {/* TAB 3: FRIEND REQUESTS & LOBBY INVITES */}
           {rightTab === 'requests' && (
             <div className="flex-1 p-3 overflow-y-auto space-y-2.5 font-mono text-xs">
               {friendRequests.length === 0 && lobbyInvites.length === 0 && (
@@ -709,7 +697,6 @@ export const SquadLobbyPanel: React.FC<SquadLobbyPanelProps> = ({
             </div>
           )}
 
-          {/* TAB 4: SQUAD LOBBY CHAT */}
           {rightTab === 'chat' && (
             <div className="flex-1 flex flex-col min-h-0 p-3 gap-2 font-mono text-xs">
               <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">

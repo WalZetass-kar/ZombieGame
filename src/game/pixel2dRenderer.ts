@@ -506,11 +506,22 @@ export function drawPixelCharacterSprite(
       customPalette: !opts.isZombie
         ? {
             jacketColor: opts.jacketColor || opts.appearance?.jacketColor,
+            jacketStyle: opts.jacketStyle || opts.appearance?.jacketStyle,
             shirtColor: opts.shirtColor || opts.appearance?.shirtColor,
+            topStyle: opts.topStyle || opts.appearance?.topStyle,
             pantsColor: opts.pantsColor || opts.appearance?.pantsColor,
+            pantsStyle: opts.pantsStyle || opts.appearance?.pantsStyle,
+            shoesColor: opts.shoesColor || opts.appearance?.shoesColor,
             backpackColor: opts.backpackColor || opts.appearance?.backpackColor,
+            backpackStyle: opts.backpackStyle || opts.appearance?.backpackStyle,
             hairColor: opts.hairColor || opts.appearance?.hairColor,
+            hairStyle: opts.hairStyle || opts.appearance?.hairStyle,
+            faceStyle: opts.faceStyle || opts.appearance?.faceStyle,
             skinColor: opts.skinColor || opts.appearance?.skinColor,
+            accessory: opts.accessory || opts.appearance?.accessory,
+            armorStyle: opts.armorStyle || opts.appearance?.armorStyle,
+            hasArmor: opts.hasArmor,
+            hasHelmet: opts.hasHelmet,
             equippedWeaponCode: opts.equippedWeaponCode,
           }
         : undefined,

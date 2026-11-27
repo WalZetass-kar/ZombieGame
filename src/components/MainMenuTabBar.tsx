@@ -67,7 +67,6 @@ export const MainMenuTabBar: React.FC<MainMenuTabBarProps> = ({
       data-testid={`fullscreen-tab-header-${activeTab}`}
       className="bg-[#0d120f] border-b border-[#253028] shrink-0 select-none"
     >
-      {/* Top Row: Back + Brand/Title + Unified Tab Switcher + Coins/Right Action */}
       <div className="px-3 sm:px-4 py-2 flex items-center justify-between gap-2 flex-wrap lg:flex-nowrap">
         <div className="flex items-center gap-2 min-w-0 shrink">
           <button
@@ -99,7 +98,6 @@ export const MainMenuTabBar: React.FC<MainMenuTabBarProps> = ({
           )}
         </div>
 
-        {/* Dedicated Full-Screen Tab Strip (Zero Popups — Instant Tab Switching!) */}
         {onSelectTab && (
           <nav
             aria-label="Navigasi Menu Utama"

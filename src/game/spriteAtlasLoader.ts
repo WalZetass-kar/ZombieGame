@@ -380,11 +380,7 @@ export function getLoadedSpriteAtlasCount(): { ready: number; loading: number; e
   return { ready, loading, error };
 }
 
-/**
- * Pure helper: Maps AFTERFALL's gameplay animation states AND 8-way compass direction
- * to canonical `sprite-gen` directional & action rows (`idle`, `walk`, `run`, `up_idle`,
- * `up_walk`, `attack`, `shoot`, `dodge`, `interact`, `hurt`, `death`, `crawl`).
- */
+// Maps gameplay states and 8-way compass facing to sprite-gen manifest rows.
 export function resolveSpriteGenStateName(
   animState: PlayerAnimationState | string,
   manifestRows: Record<string, SpriteGenFrameRect[]>,
@@ -561,10 +557,6 @@ export function resolveSpriteGenStateName(
   };
 }
 
-/**
- * Pure helper: Picks exact frame index from `sprite-gen` row timing (`durations_ms` / `fps`),
- * or normalized `progress` (0..1) for one-shot actions (attack/death).
- */
 export function selectSpriteGenFrameIndex(
   frameCount: number,
   rowMeta: SpriteGenAnimationRow | undefined,
@@ -602,9 +594,6 @@ export function selectSpriteGenFrameIndex(
   return loop ? rawIdx % frameCount : Math.min(frameCount - 1, rawIdx);
 }
 
-/**
- * Pure helper: Determines horizontal mirroring for isometric 8-way compass facing.
- */
 export function shouldFlipAtlasHorizontal(
   compassDir: CompassDirection8,
   facesRightByDefault = true
@@ -613,9 +602,6 @@ export function shouldFlipAtlasHorizontal(
   return facesRightByDefault ? facingLeft : !facingLeft;
 }
 
-/**
- * Pure helper: Selects the closest `sprite-gen` atlas ID for any AFTERFALL humanoid/zombie entity.
- */
 export function resolveEntitySpriteAtlasId(params: {
   isZombie: boolean;
   isPlayer?: boolean;
@@ -687,11 +673,22 @@ export function resolveEntitySpriteAtlasId(params: {
 
 export interface SpriteGenCustomPalette {
   jacketColor?: string;
+  jacketStyle?: string;
   shirtColor?: string;
+  topStyle?: string;
   pantsColor?: string;
+  pantsStyle?: string;
+  shoesColor?: string;
   backpackColor?: string;
+  backpackStyle?: string;
   hairColor?: string;
+  hairStyle?: string;
+  faceStyle?: string;
   skinColor?: string;
+  accessory?: string;
+  armorStyle?: string;
+  hasArmor?: boolean;
+  hasHelmet?: boolean;
   equippedWeaponCode?: string;
 }
 
@@ -716,7 +713,7 @@ export interface DrawSpriteAtlasOptions {
 }
 
 const CUSTOM_SHEET_CACHE = new Map<string, HTMLCanvasElement>();
-const MAX_CUSTOM_SHEETS = 24;
+const MAX_CUSTOM_SHEETS = 32;
 
 function parseHexToRgb(hex: string): [number, number, number] | null {
   const clean = (hex || '').replace('#', '').trim();
@@ -757,14 +754,12 @@ function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
 function recolorPixel(
   lum: number,
   targetRgb: [number, number, number],
-  baseLum: number,
-  blendStrength = 0.92
+  baseLum: number
 ): [number, number, number] {
-  const ratio = Math.max(0.28, Math.min(1.65, lum / Math.max(0.08, baseLum)));
-  const nr = Math.min(255, Math.max(12, Math.round(targetRgb[0] * ratio)));
-  const ng = Math.min(255, Math.max(12, Math.round(targetRgb[1] * ratio)));
-  const nb = Math.min(255, Math.max(12, Math.round(targetRgb[2] * ratio)));
-  if (blendStrength >= 0.99) return [nr, ng, nb];
+  const ratio = Math.max(0.32, Math.min(1.68, lum / Math.max(0.08, baseLum)));
+  const nr = Math.min(255, Math.max(14, Math.round(targetRgb[0] * ratio)));
+  const ng = Math.min(255, Math.max(14, Math.round(targetRgb[1] * ratio)));
+  const nb = Math.min(255, Math.max(14, Math.round(targetRgb[2] * ratio)));
   return [nr, ng, nb];
 }
 
@@ -774,12 +769,7 @@ function isNonDefaultWeaponCode(code?: string): boolean {
   return !c.includes('parang') && !c.includes('pisau');
 }
 
-/**
- * Generates and caches a live pixel-recolored copy of a base `sprite-gen` HD survivor atlas
- * (preserving 100% of original pixel shading, outlines, and 11-row animations!) so custom
- * jacket/shirt, pants, backpack, hair, and skin colors reflect immediately on the HD sprite,
- * and clears the baked machete blade when holding a Pistol/SMG/Shotgun/Sniper/Katana/etc.
- */
+// Recolors base survivor atlas clusters on a cached canvas so live customization preserves sprite-gen shading.
 function getCustomizedSurvivorSheet(
   atlasId: SpriteAtlasId,
   image: HTMLImageElement,
@@ -791,22 +781,29 @@ function getCustomizedSurvivorSheet(
   const isBaseFemale = atlasId === 'survivor_female';
   if (!isBaseMale && !isBaseFemale) return image;
 
-  const jacketHex = (custom.jacketColor || custom.shirtColor || '').toLowerCase();
+  const noJacket = custom.jacketStyle === 'Tanpa Jaket';
+  const outerHex = (noJacket ? custom.shirtColor || '' : custom.jacketColor || custom.shirtColor || '').toLowerCase();
+  const shirtHex = (custom.shirtColor || '').toLowerCase();
   const pantsHex = (custom.pantsColor || '').toLowerCase();
+  const shoesHex = (custom.shoesColor || '').toLowerCase();
   const packHex = (custom.backpackColor || '').toLowerCase();
+  const hidePack = custom.backpackStyle === 'Tanpa Tas';
   const hairHex = (custom.hairColor || '').toLowerCase();
+  const skinHex = (custom.skinColor || '').toLowerCase();
   const hideBlade = isNonDefaultWeaponCode(custom.equippedWeaponCode);
 
-  // Skip processing if completely default appearance & default parang
-  const isDefaultJacket = !jacketHex || jacketHex === '#8c2d23' || jacketHex === '#323a30';
-  const isDefaultPants = !pantsHex || pantsHex === '#252d36' || pantsHex === '#1c2419';
-  const isDefaultPack = !packHex || packHex === '#4c3e2c';
-  const isDefaultHair = !hairHex || hairHex === '#1c1917' || hairHex === '#111111';
-  if (isDefaultJacket && isDefaultPants && isDefaultPack && isDefaultHair && !hideBlade) {
-    return image;
-  }
-
-  const cacheKey = `${atlasId}|${jacketHex}|${pantsHex}|${packHex}|${hairHex}|${hideBlade ? '1' : '0'}`;
+  const cacheKey = [
+    atlasId,
+    outerHex,
+    shirtHex,
+    pantsHex,
+    shoesHex,
+    packHex,
+    hidePack ? 'np' : 'p',
+    hairHex,
+    skinHex,
+    hideBlade ? 'nb' : 'b',
+  ].join('|');
   const cached = CUSTOM_SHEET_CACHE.get(cacheKey);
   if (cached) return cached;
 
@@ -827,16 +824,19 @@ function getCustomizedSurvivorSheet(
   const cellW = manifest.cell?.width || 72;
   const cellH = manifest.cell?.height || 72;
 
-  const jacketRgb = !isDefaultJacket ? parseHexToRgb(jacketHex) : null;
-  const pantsRgb = !isDefaultPants ? parseHexToRgb(pantsHex) : null;
-  const packRgb = !isDefaultPack ? parseHexToRgb(packHex) : null;
-  const hairRgb = !isDefaultHair ? parseHexToRgb(hairHex) : null;
+  const outerRgb = outerHex && outerHex !== '#8c2d23' ? parseHexToRgb(outerHex) : null;
+  const shirtRgb = shirtHex ? parseHexToRgb(shirtHex) : null;
+  const pantsRgb = pantsHex ? parseHexToRgb(pantsHex) : null;
+  const shoesRgb = shoesHex && shoesHex !== '#18181b' && shoesHex !== '#1c1917' ? parseHexToRgb(shoesHex) : null;
+  const packRgb = packHex ? parseHexToRgb(packHex) : null;
+  const hairRgb = hairHex && hairHex !== '#111111' && hairHex !== '#1c1917' ? parseHexToRgb(hairHex) : null;
+  const skinRgb = skinHex && skinHex !== '#c68642' ? parseHexToRgb(skinHex) : null;
 
   const shootRowIdx = manifest.animation?.rows?.shoot?.row ?? 8;
   const deathRowIdx = manifest.animation?.rows?.death?.row ?? 6;
   const upWalkRowIdx = manifest.animation?.rows?.up_walk?.row ?? 3;
   const upIdleRowIdx = manifest.animation?.rows?.up_idle?.row ?? 7;
-  const bladeClearedMask = hideBlade ? new Uint8Array(w * h) : null;
+  const clearedMask = hideBlade || hidePack ? new Uint8Array(w * h) : null;
 
   for (let y = 0; y < h; y++) {
     const rowIdx = Math.floor(y / cellH);
@@ -853,14 +853,60 @@ function getCustomizedSurvivorSheet(
       const r = d[i];
       const g = d[i + 1];
       const b = d[i + 2];
-      // Preserve crisp dark pixel outlines untouched
-      if (r < 28 && g < 28 && b < 28) continue;
-
       const lx = (x % cellW) / cellW;
       const [hh, s, v] = rgbToHsv(r, g, b);
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
-      // 1. Cleanly remove baked machete blade pixels when holding Pistol / SMG / Shotgun / Sniper / Katana / etc.
+      // Recolor interior hair and boot pixels before the dark-outline guard, keeping 1px exterior silhouettes black.
+      const hasOpaqueNeighbors =
+        x > 0 &&
+        x < w - 1 &&
+        y > 0 &&
+        y < h - 1 &&
+        d[i - 1] >= 128 &&
+        d[i + 7] >= 128 &&
+        d[( (y - 1) * w + x ) * 4 + 3] >= 128 &&
+        d[( (y + 1) * w + x ) * 4 + 3] >= 128;
+
+      if (
+        hairRgb &&
+        !isDeathRow &&
+        ly >= 0.06 &&
+        ly <= 0.23 &&
+        lx >= 0.32 &&
+        lx <= 0.68 &&
+        hasOpaqueNeighbors &&
+        v >= 0.03 &&
+        v <= 0.44 &&
+        (s < 0.34 || (isBaseFemale && hh >= 175 && hh <= 260))
+      ) {
+        const [nr, ng, nb] = recolorPixel(Math.max(0.11, lum), hairRgb, 0.16);
+        d[i] = nr;
+        d[i + 1] = ng;
+        d[i + 2] = nb;
+        continue;
+      }
+
+      if (
+        shoesRgb &&
+        !isDeathRow &&
+        ly >= 0.74 &&
+        ly <= 0.94 &&
+        hasOpaqueNeighbors &&
+        v >= 0.04 &&
+        v <= 0.55 &&
+        (isBaseFemale ? hh <= 55 || s < 0.25 : s < 0.26)
+      ) {
+        const [nr, ng, nb] = recolorPixel(Math.max(0.12, lum), shoesRgb, 0.2);
+        d[i] = nr;
+        d[i + 1] = ng;
+        d[i + 2] = nb;
+        continue;
+      }
+
+      // Preserve 1px black outlines so sprite silhouettes stay crisp.
+      if (r < 26 && g < 26 && b < 26) continue;
+
       if (
         hideBlade &&
         !isBackRow &&
@@ -874,51 +920,58 @@ function getCustomizedSurvivorSheet(
         v > 0.28
       ) {
         d[i + 3] = 0;
-        if (bladeClearedMask) bladeClearedMask[y * w + x] = 1;
+        if (clearedMask) clearedMask[y * w + x] = 1;
         continue;
       }
 
-      // 2. Jacket / Outer Shirt (brick-red terracotta band H in [342..12], S > 0.38, torso zone)
+      // Face and hand skin spans hue 12.5..36 in head/hand boxes without touching the side backpack (lx <= 0.42).
+      const isFaceZone = ly >= 0.12 && ly <= 0.29 && lx >= 0.43 && lx <= 0.65;
+      const isHandZone =
+        ly >= 0.49 &&
+        ly <= 0.62 &&
+        ((lx >= 0.32 && lx <= 0.46) || (lx >= 0.59 && lx <= 0.73));
       if (
-        jacketRgb &&
+        skinRgb &&
         !isDeathRow &&
-        ly >= 0.23 &&
-        ly <= 0.66 &&
-        s > 0.38 &&
-        v > 0.18 &&
-        (hh <= 12.5 || hh >= 342)
+        (isFaceZone || isHandZone) &&
+        s > 0.28 &&
+        v > 0.2 &&
+        hh >= 12.5 &&
+        hh <= 37
       ) {
-        const [nr, ng, nb] = recolorPixel(lum, jacketRgb, 0.34);
+        const [nr, ng, nb] = recolorPixel(lum, skinRgb, 0.44);
         d[i] = nr;
         d[i + 1] = ng;
         d[i + 2] = nb;
         continue;
       }
 
-      // 3. Backpack (warm tan/khaki-ochre band H in [26..50], S > 0.34, back/shoulder zone — NEVER touches face!)
-      if (
-        packRgb &&
+      // Backpack pixels occupy hue 25..54 on the left back edge (or center on north-facing rows).
+      const isBackpackPixel =
         !isDeathRow &&
-        ly >= 0.22 &&
-        ly <= 0.61 &&
-        (isBackRow || lx <= 0.46) &&
-        s > 0.32 &&
-        v > 0.22 &&
-        hh >= 26 &&
-        hh <= 52
-      ) {
-        const [nr, ng, nb] = recolorPixel(lum, packRgb, 0.45);
-        d[i] = nr;
-        d[i + 1] = ng;
-        d[i + 2] = nb;
-        continue;
-      }
+        ly >= 0.21 &&
+        ly <= 0.56 &&
+        (isBackRow || lx <= 0.45) &&
+        s > 0.26 &&
+        v > 0.2 &&
+        hh >= 25 &&
+        hh <= 54;
 
-      // 4. Pants (olive green on male H in [58..155], denim blue on female H in [170..255], lower half)
-      if (pantsRgb && !isDeathRow && ly >= 0.5 && ly <= 0.88 && s > 0.14 && v > 0.11) {
-        const isPantsHue = isBaseMale ? hh >= 58 && hh <= 155 : hh >= 170 && hh <= 255;
-        if (isPantsHue) {
-          const [nr, ng, nb] = recolorPixel(lum, pantsRgb, 0.22);
+      if (isBackpackPixel) {
+        if (hidePack && !isBackRow && lx <= 0.42) {
+          d[i + 3] = 0;
+          if (clearedMask) clearedMask[y * w + x] = 1;
+          continue;
+        }
+        if (hidePack && isBackRow && (outerRgb || shirtRgb)) {
+          const [nr, ng, nb] = recolorPixel(lum, (outerRgb || shirtRgb)!, 0.44);
+          d[i] = nr;
+          d[i + 1] = ng;
+          d[i + 2] = nb;
+          continue;
+        }
+        if (packRgb) {
+          const [nr, ng, nb] = recolorPixel(lum, packRgb, 0.45);
           d[i] = nr;
           d[i + 1] = ng;
           d[i + 2] = nb;
@@ -926,33 +979,77 @@ function getCustomizedSurvivorSheet(
         }
       }
 
-      // 5. Hair (top crown of head, dark neutral pixels above pure outline)
-      if (hairRgb && !isDeathRow && ly >= 0.05 && ly <= 0.22 && lx >= 0.34 && lx <= 0.66 && s < 0.26 && v >= 0.11 && v <= 0.36) {
-        const [nr, ng, nb] = recolorPixel(lum, hairRgb, 0.17);
+      if (
+        !isDeathRow &&
+        ly >= 0.23 &&
+        ly <= 0.64 &&
+        s > 0.34 &&
+        v > 0.17 &&
+        (hh <= 12.8 || hh >= 340)
+      ) {
+        const target = outerRgb || shirtRgb;
+        if (target) {
+          const [nr, ng, nb] = recolorPixel(lum, target, 0.34);
+          d[i] = nr;
+          d[i + 1] = ng;
+          d[i + 2] = nb;
+          continue;
+        }
+      }
+
+      // Open-lapel center undershirt strip responds independently to shirtColor on both male and female atlases.
+      if (
+        shirtRgb &&
+        !isBackRow &&
+        !isDeathRow &&
+        ly >= 0.28 &&
+        ly <= 0.52 &&
+        lx >= 0.47 &&
+        lx <= 0.62 &&
+        v >= 0.14 &&
+        v <= 0.65 &&
+        (s < 0.28 || (isBaseFemale && hh >= 175 && hh <= 258))
+      ) {
+        const [nr, ng, nb] = recolorPixel(lum, shirtRgb, 0.34);
         d[i] = nr;
         d[i + 1] = ng;
         d[i + 2] = nb;
+        continue;
+      }
+
+      if (pantsRgb && !isDeathRow && ly >= 0.5 && ly <= 0.84 && s > 0.12 && v > 0.1) {
+        const isPantsHue = isBaseMale ? hh >= 56 && hh <= 165 : hh >= 168 && hh <= 258;
+        if (isPantsHue) {
+          const [nr, ng, nb] = recolorPixel(lum, pantsRgb, 0.23);
+          d[i] = nr;
+          d[i + 1] = ng;
+          d[i + 2] = nb;
+        }
       }
     }
   }
 
-  // Second pass: clean orphaned dark outline pixels protruding off removed machete blade tip
-  if (bladeClearedMask) {
+  // Strip orphaned dark outline pixels next to cleared blade or hidden backpack regions.
+  if (clearedMask) {
     for (let y = 1; y < h - 1; y++) {
-      const lxY = (y % cellH) / cellH;
-      if (lxY < 0.55 || lxY > 0.77) continue;
+      const ly = (y % cellH) / cellH;
+      const inBladeY = ly >= 0.54 && ly <= 0.78;
+      const inPackY = hidePack && ly >= 0.2 && ly <= 0.62;
+      if (!inBladeY && !inPackY) continue;
       for (let x = 1; x < w - 1; x++) {
         const lx = (x % cellW) / cellW;
-        if (lx < 0.54 || lx > 0.74) continue;
+        const inBladeX = inBladeY && lx >= 0.53 && lx <= 0.74;
+        const inPackX = inPackY && lx >= 0.2 && lx <= 0.42;
+        if (!inBladeX && !inPackX) continue;
         const idx = y * w + x;
         const i = idx * 4;
         if (d[i + 3] < 128) continue;
-        if (d[i] < 36 && d[i + 1] < 36 && d[i + 2] < 36) {
+        if (d[i] < 38 && d[i + 1] < 38 && d[i + 2] < 38) {
           if (
-            bladeClearedMask[idx - 1] ||
-            bladeClearedMask[idx + 1] ||
-            bladeClearedMask[idx - w] ||
-            bladeClearedMask[idx + w]
+            clearedMask[idx - 1] ||
+            clearedMask[idx + 1] ||
+            clearedMask[idx - w] ||
+            clearedMask[idx + w]
           ) {
             d[i + 3] = 0;
           }
@@ -971,11 +1068,153 @@ function getCustomizedSurvivorSheet(
   return canvas;
 }
 
-/**
- * Draws a crisp, pixel-aligned equipped weapon right in the `sprite-gen` HD survivor's hand
- * whenever a non-default weapon (Pistol, SMG, Shotgun, Assault Rifle, Sniper, Plasma, Bow,
- * Katana, Spear, Sledgehammer, Axe) is equipped.
- */
+// Draws pixel-aligned hair styles, facial details, headgear, outfit accents, armor, and pack patches onto the HD sprite.
+function drawSpriteGenCosmeticOverlays(
+  ctx: CanvasRenderingContext2D,
+  custom: SpriteGenCustomPalette,
+  dx: number,
+  dy: number,
+  drawW: number,
+  drawH: number,
+  stateKey: string,
+  frameIdx: number
+): void {
+  if (stateKey === 'death' || stateKey === 'dodge') return;
+  const isBack = stateKey === 'up_walk' || stateKey === 'up_idle';
+  const u = Math.max(0.65, drawH / 58);
+  const bob = stateKey === 'walk' || stateKey === 'run' ? Math.sin((frameIdx / 8) * Math.PI * 2) * 0.8 * u : 0;
+  const headCx = dx + drawW * 0.52;
+  const headTopY = dy + drawH * 0.13 + bob;
+
+  const px = (ox: number, oy: number, rw: number, rh: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(
+      Math.round(headCx + ox * u),
+      Math.round(headTopY + oy * u),
+      Math.max(1, Math.round(rw * u)),
+      Math.max(1, Math.round(rh * u))
+    );
+  };
+
+  const hairCol = custom.hairColor || '#1c1917';
+  const hairStyle = custom.hairStyle || 'Cepak Taktis';
+  const accessory = custom.accessory || 'Tanpa Aksesori';
+  const faceStyle = custom.faceStyle || 'Tegas';
+  const armorCosmetic = custom.armorStyle || 'Otomatis';
+
+  if (accessory !== 'Topi Rimba') {
+    if (hairStyle === 'Mohawk') {
+      px(-1.6, -5.2, 3.2, 5.4, '#090c0a');
+      px(-1.0, -4.6, 2.0, 4.4, hairCol);
+    } else if (hairStyle === 'Pendek Rapi') {
+      px(-4.4, -2.0, 8.8, 2.2, '#090c0a');
+      px(-3.8, -1.5, 7.6, 1.4, hairCol);
+      if (!isBack) px(1.0, -0.4, 3.2, 1.4, hairCol);
+    } else if (hairStyle === 'Kuncir Lapangan') {
+      const tx = isBack ? -1.4 : -6.6;
+      px(tx - 0.6, 1.2, 3.2, 7.0, '#090c0a');
+      px(tx, 1.8, 2.0, 5.8, hairCol);
+    } else if (hairStyle === 'Gondrong Liar') {
+      px(-6.0, 0.2, 2.5, 8.0, '#090c0a');
+      px(-5.4, 0.8, 1.5, 6.8, hairCol);
+      px(3.5, 0.2, 2.5, 8.0, '#090c0a');
+      px(4.0, 0.8, 1.5, 6.8, hairCol);
+    } else if (hairStyle === 'Ikal Tropis') {
+      px(-5.4, -3.4, 10.8, 3.8, '#090c0a');
+      px(-4.7, -2.7, 9.4, 2.6, hairCol);
+    }
+  }
+
+  if (!isBack) {
+    if (faceStyle === 'Berewok') {
+      px(-2.2, 4.8, 6.0, 2.6, '#090c0a');
+      px(-1.6, 5.2, 4.8, 1.8, hairCol);
+    } else if (faceStyle === 'Bekas Luka') {
+      px(1.6, 2.2, 1.1, 2.8, '#b91c1c');
+      px(2.4, 3.8, 1.0, 1.5, '#dc2626');
+    }
+  }
+
+  if (accessory === 'Topi Rimba') {
+    px(-7.4, -0.8, 14.8, 2.6, '#090c0a');
+    px(-5.0, -4.4, 10.0, 4.2, '#090c0a');
+    px(-4.3, -3.7, 8.6, 3.2, '#4d5d3f');
+    px(-6.6, -0.2, 13.2, 1.4, '#5e704d');
+  } else if (accessory === 'Slayer Merah') {
+    px(-5.2, 0.2, 10.4, 2.2, '#090c0a');
+    px(-4.6, 0.6, 9.2, 1.3, '#dc2626');
+    if (!isBack) px(-6.4, 1.4, 2.2, 3.4, '#b91c1c');
+  }
+
+  if (!isBack) {
+    if (accessory === 'Kacamata Taktis') {
+      px(-2.2, 1.6, 7.2, 2.3, '#090c0a');
+      px(-1.5, 2.1, 2.4, 1.3, '#38bdf8');
+      px(1.9, 2.1, 2.4, 1.3, '#38bdf8');
+    } else if (accessory === 'Masker Medis') {
+      px(-2.0, 3.6, 6.2, 3.0, '#090c0a');
+      px(-1.4, 4.1, 5.0, 2.0, '#e2e8f0');
+    } else if (accessory === 'Topeng Gas') {
+      px(-3.0, 1.6, 8.2, 6.0, '#090c0a');
+      px(-2.3, 2.2, 6.8, 4.7, '#27272a');
+      px(-1.6, 2.6, 2.2, 1.5, '#facc15');
+      px(1.7, 2.6, 2.2, 1.5, '#facc15');
+      px(-3.6, 5.0, 2.0, 2.2, '#64748b');
+      px(3.8, 5.0, 2.0, 2.2, '#64748b');
+    }
+  }
+
+  if (!isBack) {
+    if (custom.topStyle === 'Seragam Medis') {
+      px(-1.2, 10.2, 3.4, 3.4, '#f8fafc');
+      px(-0.1, 10.6, 1.2, 2.6, '#dc2626');
+      px(-0.8, 11.3, 2.6, 1.2, '#dc2626');
+    } else if (custom.topStyle === 'Kemeja Flanel') {
+      px(-0.8, 9.8, 2.8, 0.9, '#090c0a');
+      px(-0.8, 12.6, 2.8, 0.9, '#090c0a');
+      px(-0.8, 15.4, 2.8, 0.9, '#090c0a');
+    }
+
+    if (custom.jacketStyle === 'Rompi Utilitas') {
+      px(-4.4, 15.2, 2.6, 2.4, '#090c0a');
+      px(-3.9, 15.6, 1.6, 1.6, '#57534e');
+      px(2.6, 15.2, 2.6, 2.4, '#090c0a');
+      px(3.1, 15.6, 1.6, 1.6, '#57534e');
+    } else if (custom.jacketStyle === 'Jaket Kulit') {
+      px(-3.2, 8.2, 1.8, 3.4, '#cbd5e1');
+      px(2.4, 8.2, 1.8, 3.4, '#cbd5e1');
+    }
+  }
+
+  const showVest = armorCosmetic === 'Rompi Taktis' || (armorCosmetic === 'Otomatis' && Boolean(custom.hasArmor));
+  const showShoulders = showVest || armorCosmetic === 'Pelindung Bahu';
+  if (showShoulders) {
+    px(-7.6, 8.4, 3.8, 3.2, '#090c0a');
+    px(-7.0, 9.0, 2.6, 2.0, '#475569');
+    px(4.2, 8.4, 3.8, 3.2, '#090c0a');
+    px(4.8, 9.0, 2.6, 2.0, '#475569');
+  }
+  if (showVest && !isBack) {
+    px(-4.2, 9.8, 8.8, 8.2, '#090c0a');
+    px(-3.4, 10.6, 7.2, 6.6, '#334155');
+    px(-2.6, 12.4, 5.6, 1.0, '#1e293b');
+    px(-2.6, 14.8, 5.6, 1.0, '#1e293b');
+  }
+
+  if (custom.backpackStyle === 'Tas Medis') {
+    const mx = isBack ? -2.0 : -10.2;
+    const my = isBack ? 11.2 : 10.6;
+    px(mx - 0.5, my - 0.5, 4.6, 4.6, '#090c0a');
+    px(mx, my, 3.6, 3.6, '#f8fafc');
+    px(mx + 1.2, my + 0.4, 1.2, 2.8, '#dc2626');
+    px(mx + 0.4, my + 1.2, 2.8, 1.2, '#dc2626');
+  } else if (custom.backpackStyle === 'Ransel Taktis') {
+    const rx = isBack ? -3.6 : -10.2;
+    px(rx, 8.6, isBack ? 7.2 : 4.2, 1.8, '#090c0a');
+    px(rx + 0.5, 9.0, isBack ? 6.2 : 3.2, 1.0, '#a16207');
+  }
+}
+
 function drawSpriteGenWeaponOverlay(
   ctx: CanvasRenderingContext2D,
   weaponCode: string,
@@ -993,13 +1232,12 @@ function drawSpriteGenWeaponOverlay(
   const wep = weaponCode.toLowerCase();
   const isShooting = stateKey === 'shoot';
   const isAttacking = stateKey === 'attack';
-  // Row 8 (`shoot`) already has a crisp hand-drawn pixel firearm & muzzle flash built into the HD atlas!
+  // Row 8 (shoot) already includes a drawn handgun and muzzle flash in the base atlas.
   if (isShooting && (wep.includes('pistol') || wep.includes('smg'))) return;
 
-  const u = Math.max(0.65, drawH / 58); // razor-sharp pixel unit matching HD 72x72 sprite density!
+  const u = Math.max(0.65, drawH / 58);
   const bob = stateKey === 'walk' || stateKey === 'run' ? Math.sin((frameIdx / 8) * Math.PI * 2) * 1.0 * u : 0;
 
-  // Hand anchor in sprite-local space (facing right by default before ctx.scale(-1,1))
   const hx = dx + drawW * 0.53;
   const hy = dy + drawH * (isShooting ? 0.43 : 0.56) + bob;
 
@@ -1008,13 +1246,12 @@ function drawSpriteGenWeaponOverlay(
     ctx.fillRect(Math.round(hx + ox * u), Math.round(hy + oy * u), Math.max(1, Math.round(rw * u)), Math.max(1, Math.round(rh * u)));
   };
 
-  // Firearms (Pistol, SMG, Shotgun, Assault Rifle, Sniper, Plasma)
   if (wep.includes('pistol')) {
     rect(-0.8, -1.2, 6.2, 2.8, '#090c0a');
     rect(-0.2, 0.4, 2.0, 2.8, '#090c0a');
-    rect(0.2, 0.6, 1.3, 2.0, '#27272a'); // grip
-    rect(0, -0.7, 4.8, 0.9, '#94a3b8'); // crisp silver-gunmetal slide
-    rect(0, 0.2, 4.8, 0.8, '#334155'); // lower receiver
+    rect(0.2, 0.6, 1.3, 2.0, '#27272a');
+    rect(0, -0.7, 4.8, 0.9, '#94a3b8');
+    rect(0, 0.2, 4.8, 0.8, '#334155');
     return;
   }
 
@@ -1023,8 +1260,8 @@ function drawSpriteGenWeaponOverlay(
     rect(-3 + rec, -1.5, 11, 3.5, '#090c0a');
     rect(-2.5 + rec, -1, 10, 2.2, '#334155');
     rect(1 + rec, -1.2, 6, 1, '#94a3b8');
-    rect(3 + rec, 1.2, 1.8, 3.5, '#1e293b'); // extended mag
-    rect(1 + rec, -2.2, 1.8, 1, '#ef4444'); // red dot
+    rect(3 + rec, 1.2, 1.8, 3.5, '#1e293b');
+    rect(1 + rec, -2.2, 1.8, 1, '#ef4444');
     if (isShooting && (frameIdx === 1 || frameIdx === 2)) {
       rect(8.5 + rec, -1.8, 3.5, 2.4, '#fef08a');
       rect(11 + rec, -1.2, 2.5, 1.4, '#f97316');
@@ -1035,9 +1272,9 @@ function drawSpriteGenWeaponOverlay(
   if (wep.includes('shotgun')) {
     const rec = isShooting && (frameIdx === 1 || frameIdx === 2) ? -2 : 0;
     rect(-4 + rec, -1.4, 14.5, 3.4, '#090c0a');
-    rect(-3.5 + rec, 0, 4, 2, '#78350f'); // wood stock
-    rect(0 + rec, -1, 10, 1.4, '#475569'); // barrel
-    rect(3 + rec, 0.2, 4.5, 1.5, '#92400e'); // pump grip
+    rect(-3.5 + rec, 0, 4, 2, '#78350f');
+    rect(0 + rec, -1, 10, 1.4, '#475569');
+    rect(3 + rec, 0.2, 4.5, 1.5, '#92400e');
     if (isShooting && (frameIdx === 1 || frameIdx === 2)) {
       rect(10.5 + rec, -2.8, 4.5, 4.6, '#f97316');
       rect(10.5 + rec, -1.6, 3, 2.2, '#fef08a');
@@ -1050,7 +1287,7 @@ function drawSpriteGenWeaponOverlay(
     rect(-5 + rec, -1.4, 19, 3.2, '#090c0a');
     rect(-4.5 + rec, 0, 5, 1.8, '#3f3f46');
     rect(0 + rec, -1, 13.5, 1.3, '#64748b');
-    rect(1 + rec, -2.8, 4.5, 1.5, '#090c0a'); // optical scope
+    rect(1 + rec, -2.8, 4.5, 1.5, '#090c0a');
     rect(1.5 + rec, -2.4, 3.5, 0.9, '#cbd5e1');
     if (isShooting && (frameIdx === 1 || frameIdx === 2)) {
       rect(14.5 + rec, -2.2, 5.5, 3, '#fef08a');
@@ -1089,7 +1326,6 @@ function drawSpriteGenWeaponOverlay(
   }
 
   if (wep.includes('busur')) {
-    // Curved recurve composite bow + arrow
     ctx.save();
     ctx.strokeStyle = '#090c0a';
     ctx.lineWidth = Math.max(2, 2.2 * u);
@@ -1099,7 +1335,6 @@ function drawSpriteGenWeaponOverlay(
     ctx.strokeStyle = '#b45309';
     ctx.lineWidth = Math.max(1.2, 1.3 * u);
     ctx.stroke();
-    // Bowstring + arrow
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = Math.max(0.8, 0.8 * u);
     ctx.beginPath();
@@ -1111,7 +1346,6 @@ function drawSpriteGenWeaponOverlay(
     return;
   }
 
-  // Distinct Melee Weapons (Katana, Spear, Sledgehammer, Axe)
   ctx.save();
   ctx.translate(hx, hy);
   const swingAngle = isAttacking ? -0.9 + (animProgress ?? frameIdx / 4) * 2.1 : -0.42;
@@ -1122,23 +1356,23 @@ function drawSpriteGenWeaponOverlay(
     ctx.fillStyle = '#18181b';
     ctx.fillRect(-1.5 * u, -0.7 * u, 3.5 * u, 1.4 * u);
     ctx.fillStyle = '#eab308';
-    ctx.fillRect(2 * u, -1.4 * u, 1.2 * u, 2.8 * u); // golden tsuba
+    ctx.fillRect(2 * u, -1.4 * u, 1.2 * u, 2.8 * u);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(3.2 * u, -0.7 * u, 10.5 * u, 1.2 * u); // sleek steel blade
+    ctx.fillRect(3.2 * u, -0.7 * u, 10.5 * u, 1.2 * u);
   } else if (wep.includes('tombak')) {
     ctx.fillStyle = '#090c0a';
     ctx.fillRect(-5 * u, -1 * u, 21 * u, 2 * u);
     ctx.fillStyle = wep.includes('besi') ? '#64748b' : '#a16207';
     ctx.fillRect(-4.5 * u, -0.6 * u, 16 * u, 1.2 * u);
     ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(11.5 * u, -1.1 * u, 4 * u, 2.2 * u); // spearhead
+    ctx.fillRect(11.5 * u, -1.1 * u, 4 * u, 2.2 * u);
   } else if (wep.includes('palu')) {
     ctx.fillStyle = '#090c0a';
     ctx.fillRect(-2 * u, -1 * u, 12 * u, 2 * u);
     ctx.fillStyle = '#78350f';
     ctx.fillRect(-1.5 * u, -0.6 * u, 9.5 * u, 1.2 * u);
     ctx.fillStyle = '#64748b';
-    ctx.fillRect(7.5 * u, -3.2 * u, 3.8 * u, 6.4 * u); // heavy sledgehammer head
+    ctx.fillRect(7.5 * u, -3.2 * u, 3.8 * u, 6.4 * u);
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(8 * u, -2.6 * u, 1.6 * u, 5.2 * u);
   } else if (wep.includes('kapak')) {
@@ -1152,11 +1386,7 @@ function drawSpriteGenWeaponOverlay(
   ctx.restore();
 }
 
-/**
- * Draws an entity from its `sprite-gen` atlas (`sprite-sheet-alpha.png` + `manifest.json`).
- * Returns `true` when the atlas is loaded and rendered, or `false` to fall back seamlessly
- * to the procedural pixel renderer while assets load.
- */
+// Renders an entity from its sprite-gen atlas; returns false until loaded so callers fall back to procedural rendering.
 export function drawSpriteGenEntity(
   ctx: CanvasRenderingContext2D,
   footX: number,
@@ -1234,8 +1464,7 @@ export function drawSpriteGenEntity(
   const crouchSquash = opts.isCrouching && !opts.isDead ? 0.86 : 1.0;
   const dodgeLean = opts.isDodging && !opts.isDead ? (flipX ? -0.22 : 0.22) : 0;
 
-  // Grounded stride rendering: feet stay planted directly on the ground shadow during Walk
-  // (body vertical bob is baked into the 8-frame sprite art); only Running adds a subtle 1px aerial drive lift!
+  // Keep feet planted during walk (bob is baked into frames); add subtle aerial lift only when running.
   const stridePhaseRad = frames.length > 1 ? (frameIdx / frames.length) * Math.PI * 2 : 0;
   const isRunningState = resolved.stateKey === 'run';
   const stepBouncePx =
@@ -1299,7 +1528,19 @@ export function drawSpriteGenEntity(
     ctx.drawImage(sourceImage, rect.x, rect.y, rect.w, rect.h, dx, dy, drawW, drawH);
   }
 
-  // Live crisp weapon overlay in hand whenever holding a non-parang weapon (Pistol, SMG, Shotgun, Sniper, Katana, etc.)
+  if (!opts.isZombie && opts.customPalette) {
+    drawSpriteGenCosmeticOverlays(
+      ctx,
+      opts.customPalette,
+      dx,
+      dy,
+      drawW,
+      drawH,
+      resolved.stateKey,
+      frameIdx
+    );
+  }
+
   if (!opts.isZombie && opts.customPalette?.equippedWeaponCode) {
     drawSpriteGenWeaponOverlay(
       ctx,

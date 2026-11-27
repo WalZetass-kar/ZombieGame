@@ -31,12 +31,6 @@ interface PixelCharacterPreviewProps {
   variant?: 'diorama' | 'studio';
 }
 
-/**
- * Pure 2D Isometric Pixel Art Animated Full-Body Character Preview for AFTERFALL.
- * Renders an atmospheric post-apocalyptic survival diorama (ruined buildings,
- * wrecked vehicle with smoke, barrel fire, distant wandering zombies, drifting ash)
- * behind the player's anatomically proportioned pixel-art survivor.
- */
 export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
   appearance,
   equippedWeaponCode = 'parang_baja',
@@ -67,7 +61,6 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       const h = canvas.height;
       ctx.imageSmoothingEnabled = false;
 
-      // 1. Apocalyptic Overcast Ash Sky (AFTERFALL dark survival bands — restrained, atmospheric)
       const skyBands =
         variant === 'studio'
           ? ['#0b0d0d', '#101413', '#151a18', '#1b201d']
@@ -80,12 +73,10 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       });
 
       if (variant === 'diorama') {
-        // Hazy Crimson-Rust Moon / Overcast Glare
         fillPixelRect(ctx, w - 48, 14, 16, 16, '#641717');
         fillPixelRect(ctx, w - 46, 16, 12, 12, '#991b1b');
         fillPixelRect(ctx, w - 44, 18, 5, 4, '#dc2626');
 
-        // 2. Distant Ruined Post-Apocalyptic City Skyline Silhouettes
         const skyline = [
           [4, 42, 26],
           [28, 58, 22],
@@ -99,17 +90,14 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
         ];
         for (const [bx, bh, bw] of skyline) {
           fillPixelRect(ctx, bx, horizonY - bh, bw, bh, '#0f1314', '#080a0b');
-          // Jagged collapsed roof notch
           ctx.fillStyle = '#1c1518';
           ctx.fillRect(bx + 5, horizonY - bh, 6, 5);
           ctx.fillRect(bx + bw - 9, horizonY - bh + 2, 5, 4);
-          // Occasional amber/broken window
           ctx.fillStyle = '#472914';
           ctx.fillRect(bx + 5, horizonY - bh + 11, 3, 3);
           ctx.fillRect(bx + 12, horizonY - bh + 19, 3, 3);
         }
 
-        // Distant radio antenna mast with slow status blink
         const mastX = Math.round(w * 0.68);
         ctx.fillStyle = '#161b1d';
         ctx.fillRect(mastX, horizonY - 68, 2, 68);
@@ -121,13 +109,11 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
         }
       }
 
-      // 3. Cracked Asphalt & Survival Ground Plane
       ctx.fillStyle = '#141916';
       ctx.fillRect(0, horizonY, w, h - horizonY);
       ctx.fillStyle = '#1d2420';
       ctx.fillRect(0, horizonY, w, 9);
 
-      // Isometric Cracked Road Tiles
       ctx.strokeStyle = 'rgba(255,255,255,0.045)';
       ctx.lineWidth = 1;
       for (let gx = -h; gx < w + h; gx += 24) {
@@ -142,35 +128,29 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       }
 
       if (variant === 'diorama') {
-        // 4. Left Foreground Ruined Barricaded Building Wall
         fillPixelRect(ctx, 6, horizonY - 34, 58, 54, '#2c2723', '#090b0a');
-        fillPixelRect(ctx, 10, horizonY - 30, 50, 9, '#5e1a1a', '#090b0a'); // Weathered rusted awning
-        fillPixelRect(ctx, 14, horizonY - 16, 18, 20, '#0f1214', '#090b0a'); // Shattered window frame
-        fillPixelRect(ctx, 15, horizonY - 12, 16, 3, '#6b4222'); // Barricade plank 1
-        fillPixelRect(ctx, 14, horizonY - 4, 18, 3, '#57341a'); // Barricade plank 2
-        // Concrete debris chunks
+        fillPixelRect(ctx, 10, horizonY - 30, 50, 9, '#5e1a1a', '#090b0a');
+        fillPixelRect(ctx, 14, horizonY - 16, 18, 20, '#0f1214', '#090b0a');
+        fillPixelRect(ctx, 15, horizonY - 12, 16, 3, '#6b4222');
+        fillPixelRect(ctx, 14, horizonY - 4, 18, 3, '#57341a');
         fillPixelRect(ctx, 12, horizonY + 18, 8, 4, '#3a3a37', '#090b0a');
         fillPixelRect(ctx, 50, horizonY + 16, 6, 4, '#2f322e', '#090b0a');
 
-        // 5. Right Foreground Abandoned Wrecked Truck + Rising Pixel Smoke
         const carX = w - 82;
         const carY = horizonY + 10;
         fillPixelRect(ctx, carX + 4, carY + 17, 64, 5, 'rgba(0,0,0,0.45)');
         fillPixelRect(ctx, carX, carY + 5, 66, 13, '#2d3742', '#090b0a');
         fillPixelRect(ctx, carX + 10, carY - 6, 30, 11, '#3b4856', '#090b0a');
-        fillPixelRect(ctx, carX + 14, carY - 4, 16, 6, '#111820'); // Shattered glass
-        // Rust patches
+        fillPixelRect(ctx, carX + 14, carY - 4, 16, 6, '#111820');
         ctx.fillStyle = '#6b341b';
         ctx.fillRect(carX + 4, carY + 10, 12, 4);
         ctx.fillRect(carX + 44, carY + 8, 14, 5);
-        // Wheels
         fillPixelRect(ctx, carX + 9, carY + 14, 10, 8, '#141517', '#090b0a');
         fillPixelRect(ctx, carX + 47, carY + 14, 10, 8, '#141517', '#090b0a');
         ctx.fillStyle = '#475569';
         ctx.fillRect(carX + 12, carY + 17, 4, 3);
         ctx.fillRect(carX + 50, carY + 17, 4, 3);
 
-        // Rising smoke puffs from ruined engine
         for (let s = 0; s < 4; s++) {
           const phase = (now * 0.0009 + s * 0.25) % 1;
           const sx = carX + 52 + Math.sin(phase * 5 + s) * 5;
@@ -184,7 +164,6 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
           );
         }
 
-        // 6. Distant Shambling Zombies (Sprite-Gen Atlas HD with procedural fallback)
         const z1X = Math.round(w * 0.25 + Math.sin(now * 0.0007) * 16);
         const z2X = Math.round(w * 0.72 + Math.cos(now * 0.00055) * 14);
         const z1Dir: CompassDirection8 = Math.cos(now * 0.0007) > 0 ? 'E' : 'W';
@@ -231,7 +210,6 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
           });
         }
 
-        // 7. Burning Metal Barrel on Left-Center
         const fireX = Math.round(w * 0.27);
         const fireY = Math.round(h * 0.84);
         const fireFlicker = Math.sin(now * 0.015) * 2;
@@ -250,7 +228,6 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
         fillPixelRect(ctx, fireX - 1, fireY - 17, 2, 3, '#fef9c3');
       }
 
-      // 8. Isometric Tactical Stand Ring under Survivor (Framed cleanly so FULL BODY Head-to-Boots fits 100%!)
       const charX = Math.round(w * (variant === 'studio' ? 0.5 : 0.52));
       const charY = Math.round(h * (variant === 'studio' ? 0.90 : 0.89));
       const ringW = Math.round(Math.min(w, h) * (variant === 'studio' ? 0.21 : 0.17));
@@ -267,7 +244,7 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // 9. Full-Body HD Pixel Art Survivor (Mathematically scaled to 68% of canvas height -> Head to Boots ALWAYS visible!)
+      // Scale survivor to 72% of canvas height so head-to-boots fit cleanly without cropping.
       const animStateMap: Record<CharacterPreviewPose, string> = {
         idle: 'Idle',
         walk: 'Walking',
@@ -294,8 +271,6 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
           ? 'pistol_g2'
           : equippedWeaponCode;
 
-      // Render crisp Sprite-Gen HD Survivor WITH live custom palette recoloring (jacket/pants/backpack/hair)
-      // AND live equipped weapon overlay across Main Menu, Character Studio, Shop Preview & Squad Lobby!
       const drewHeroAtlas =
         getSpriteAtlasMode() === 'atlas_hd' &&
         drawSpriteGenEntity(ctx, charX, charY, atlasScale, {
@@ -307,11 +282,22 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
           hitFlash: pose === 'hurt' && animCycle < 0.28,
           customPalette: {
             jacketColor: appearance.jacketColor,
+            jacketStyle: appearance.jacketStyle,
             shirtColor: appearance.shirtColor,
+            topStyle: appearance.topStyle,
             pantsColor: appearance.pantsColor,
+            pantsStyle: appearance.pantsStyle,
+            shoesColor: appearance.shoesColor,
             backpackColor: appearance.backpackColor,
+            backpackStyle: appearance.backpackStyle,
             hairColor: appearance.hairColor,
+            hairStyle: appearance.hairStyle,
+            faceStyle: appearance.faceStyle,
             skinColor: appearance.skinColor,
+            accessory: appearance.accessory,
+            armorStyle: appearance.armorStyle,
+            hasArmor,
+            hasHelmet,
             equippedWeaponCode: effectiveWeaponCode,
           },
         });
@@ -350,7 +336,6 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
         });
       }
 
-      // 10. Subtle Drifting Ash & Sparks
       const emberCount = variant === 'studio' ? 6 : 16;
       for (let e = 0; e < emberCount; e++) {
         const ex = (e * 43 + now * (0.012 + (e % 3) * 0.005)) % w;

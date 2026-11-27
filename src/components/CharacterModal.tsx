@@ -229,7 +229,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
       data-testid="character-modal"
       className="fixed inset-0 z-50 bg-[#080b09]/98 flex flex-col text-[#e7e5df] pointer-events-auto overflow-hidden"
     >
-      {/* DEDICATED FULL-SCREEN CHARACTER STUDIO TOP BAR WITH UNIFIED MAIN MENU TABS */}
       <MainMenuTabBar
         activeTab="character"
         onSelectTab={onSwitchMainTab}
@@ -259,9 +258,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
       />
 
       <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 overflow-y-auto lg:overflow-hidden min-h-0">
-        {/* LEFT: Full-Body Live Animated HD Diorama Stage (IDENTICAL to Main Menu Preview — Always Visible!) */}
         <div className="lg:col-span-5 p-3 sm:p-5 bg-[#0b0f0d] border-b lg:border-b-0 lg:border-r border-[#252d28] flex flex-col gap-3 lg:overflow-y-auto shrink-0">
-          {/* Full-Body HD Diorama Stage — Crisp, Centered, Zero Cropping (shrink-0 prevents flex squeeze!) */}
+          {/* shrink-0 prevents flexbox from squeezing the preview canvas below presets on short viewports */}
           <div className="relative shrink-0 rounded-md overflow-hidden border-2 border-[#2f3c33] bg-[#090b0d] shadow-2xl">
             <PixelCharacterPreview
               appearance={appearance}
@@ -303,7 +301,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             </div>
           </div>
 
-          {/* Direct View Angle Switcher (Front / 3/4 / Side / Back + Turn L/R) */}
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1">
               <button
@@ -350,7 +347,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             </div>
           </div>
 
-          {/* Animation Test Strip (Idle / Walk / Run / Attack / Shoot / Gather / Hurt) */}
           <div className="space-y-1">
             <div className="text-[10px] font-mono uppercase text-[#8a948c]">Animation Preview</div>
             <div className="flex flex-wrap gap-1">
@@ -375,7 +371,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             </div>
           </div>
 
-          {/* Survivor Archetype Presets */}
           <div className="space-y-1.5 font-mono text-xs pt-1 border-t border-[#222a25]">
             <div className="text-[10px] uppercase text-[#8a948c]">Survivor Presets</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
@@ -414,7 +409,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
           </div>
         </div>
 
-        {/* RIGHT: Full Appearance, Outfit, Stats & Interactive Equipment Tabs */}
         <div className="sm:col-span-7 flex flex-col sm:overflow-hidden bg-[#101412] shrink-0 sm:shrink sm:min-h-0">
           <GameTabs<'look' | 'outfit' | 'stats' | 'gear'>
             active={tab}
@@ -428,7 +422,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
           />
 
           <div className="flex-1 sm:overflow-y-auto p-3 sm:p-4 font-mono text-xs space-y-4">
-            {/* TAB 1: IDENTITY, FACE, SKIN, HAIR & HEADGEAR */}
             {tab === 'look' && (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -464,7 +457,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Skin Tone */}
                 <div>
                   <div className="text-[10px] uppercase text-[#8a948c] mb-1.5">Skin Tone</div>
                   <div className="flex flex-wrap gap-2">
@@ -483,7 +475,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Face Style */}
                 <div>
                   <div className="text-[10px] uppercase text-[#8a948c] mb-1.5">Face Expression & Detail</div>
                   <div className="flex flex-wrap gap-1.5">
@@ -505,7 +496,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Hair Style & Hair Color */}
                 <div className="space-y-2.5">
                   <div>
                     <div className="text-[10px] uppercase text-[#8a948c] mb-1.5">Hair Style</div>
@@ -546,7 +536,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Headgear & Face Accessory */}
                 <div>
                   <div className="text-[10px] uppercase text-[#8a948c] mb-1.5">Headgear & Face Accessory</div>
                   <div className="flex flex-wrap gap-1.5">
@@ -570,10 +559,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               </>
             )}
 
-            {/* TAB 2: FULL CLOTHING, JACKET, PANTS, SHOES, BACKPACK & ARMOR */}
             {tab === 'outfit' && (
               <div className="space-y-4">
-                {/* Top / Shirt */}
                 <div className="space-y-2">
                   <div className="text-[10px] uppercase text-[#8a948c]">Top / Shirt Style & Color</div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -607,7 +594,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Jacket / Outerwear */}
                 <div className="space-y-2 pt-2 border-t border-[#222a25]">
                   <div className="text-[10px] uppercase text-[#8a948c]">Jacket / Outerwear</div>
                   <div className="flex flex-wrap gap-1.5">
@@ -642,7 +628,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Pants & Shoes */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-2 border-t border-[#222a25]">
                   <div className="space-y-2">
                     <div className="text-[10px] uppercase text-[#8a948c]">Pants</div>
@@ -711,7 +696,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Backpack & Armor Visual */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-2 border-t border-[#222a25]">
                   <div className="space-y-2">
                     <div className="text-[10px] uppercase text-[#8a948c] flex items-center gap-1">
@@ -777,7 +761,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               </div>
             )}
 
-            {/* TAB 3: EQUIPPED GEAR & LIVE INVENTORY EQUIP */}
             {tab === 'gear' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
@@ -855,7 +838,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               </div>
             )}
 
-            {/* TAB 4: SURVIVOR STATS & SKILLS */}
             {tab === 'stats' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
