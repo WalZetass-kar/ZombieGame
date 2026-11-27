@@ -284,6 +284,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   cloudSyncState,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileMinimapExpanded, setMobileMinimapExpanded] = useState(false);
   const { isTouchDevice, isPortrait, viewportW, viewportH } = useMobileDeviceState();
   const hud: HudSettings = hudSettings || sim.hudSettings || DEFAULT_HUD_SETTINGS;
   const activeQuickSlots: QuickSlotBinding[] = quickSlots || sim.quickSlots || DEFAULT_QUICK_SLOTS;
@@ -730,7 +731,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           </DraggableHudModule>
 
-          {/* 2. MINIMAP MODULE */}
+          {/* 2. MINIMAP MODULE (Collapsible on phones so ~80% of mobile screen stays unobstructed!) */}
           <DraggableHudModule
             elementKey="minimap"
             label="Minimap"
@@ -742,13 +743,40 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             onSelect={onSelectHudElement}
             onUpdateHud={onUpdateHudSettings}
           >
-            <PixelMinimap
-              sim={sim}
-              compact={isTouchDevice}
-              onClickMap={() => {
-                if (!isEditingHud) onOpenModal('map');
-              }}
-            />
+            {isTouchDevice && !mobileMinimapExpanded && !isEditingHud ? (
+              <button
+                type="button"
+                data-testid="mobile-minimap-toggle-btn"
+                onClick={() => {
+                  soundEngine.playButtonClick();
+                  setMobileMinimapExpanded(true);
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0c0f0d]/82 border border-[#2a332d] rounded text-[10px] font-mono font-bold text-[#86efac] shadow cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                <span>Peta</span>
+              </button>
+            ) : (
+              <div className="relative">
+                <PixelMinimap
+                  sim={sim}
+                  compact={isTouchDevice}
+                  onClickMap={() => {
+                    if (!isEditingHud) onOpenModal('map');
+                  }}
+                />
+                {isTouchDevice && !isEditingHud && (
+                  <button
+                    type="button"
+                    aria-label="Sembunyikan Minimap"
+                    onClick={() => setMobileMinimapExpanded(false)}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#111613] border border-[#3a473d] text-[#cbd5e1] flex items-center justify-center shadow"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
           </DraggableHudModule>
 
           {/* CONTEXTUAL BUILDING INSPECTOR (Only when clicked or base under attack) */}

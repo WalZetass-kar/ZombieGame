@@ -425,23 +425,111 @@ export function spawnStageWaveZombies(
 // ============================================================================
 // DAILY LOGIN STREAK REWARD SYSTEM (7-DAY CYCLE)
 // ============================================================================
+export interface DailyRewardBonusItem {
+  itemCode: string;
+  qty: number;
+}
+
 export interface DailyRewardTier {
   day: number; // 1..7
   title: string;
+  badge?: string;
   currency: number;
   xp: number;
   itemCode: string;
   itemQty: number;
+  bonusItems: DailyRewardBonusItem[];
 }
 
 export const DAILY_REWARD_TIERS: DailyRewardTier[] = [
-  { day: 1, title: 'Ransum Hari 1', currency: 75, xp: 40, itemCode: 'perban_steril', itemQty: 2 },
-  { day: 2, title: 'Amunisi Cadangan', currency: 100, xp: 55, itemCode: 'amunisi_9mm', itemQty: 14 },
-  { day: 3, title: 'Paket Medis', currency: 150, xp: 75, itemCode: 'medkit_taktis', itemQty: 1 },
-  { day: 4, title: 'Logistik BBM', currency: 180, xp: 90, itemCode: 'jeriken_bensin', itemQty: 2 },
-  { day: 5, title: 'Granat Taktis', currency: 250, xp: 120, itemCode: 'granat_tangan', itemQty: 2 },
-  { day: 6, title: 'Material Baja', currency: 320, xp: 150, itemCode: 'inti_baja', itemQty: 3 },
-  { day: 7, title: 'Peti Senjata Legendaris', currency: 500, xp: 240, itemCode: 'shotgun_taktis', itemQty: 1 },
+  {
+    day: 1,
+    title: 'Paket Pemula Survival',
+    currency: 200,
+    xp: 100,
+    itemCode: 'perban_steril',
+    itemQty: 4,
+    bonusItems: [
+      { itemCode: 'air_mineral', qty: 3 },
+      { itemCode: 'nasi_goreng_darurat', qty: 2 },
+    ],
+  },
+  {
+    day: 2,
+    title: 'Supply Amunisi & Sidearm',
+    currency: 300,
+    xp: 140,
+    itemCode: 'amunisi_9mm',
+    itemQty: 30,
+    bonusItems: [
+      { itemCode: 'pistol_g2', qty: 1 },
+      { itemCode: 'perban_steril', qty: 2 },
+    ],
+  },
+  {
+    day: 3,
+    title: 'Paket Medis Darurat',
+    currency: 420,
+    xp: 190,
+    itemCode: 'medkit_taktis',
+    itemQty: 3,
+    bonusItems: [
+      { itemCode: 'obat_antibiotik', qty: 3 },
+      { itemCode: 'kopi_tubruk_panas', qty: 4 },
+    ],
+  },
+  {
+    day: 4,
+    title: 'Logistik Markas & BBM',
+    currency: 550,
+    xp: 250,
+    itemCode: 'jeriken_bensin',
+    itemQty: 4,
+    bonusItems: [
+      { itemCode: 'kayu_papan', qty: 12 },
+      { itemCode: 'batu_bata', qty: 10 },
+    ],
+  },
+  {
+    day: 5,
+    title: 'Paket Peledak Taktis',
+    badge: 'BONUS BESAR',
+    currency: 700,
+    xp: 320,
+    itemCode: 'granat_tangan',
+    itemQty: 5,
+    bonusItems: [
+      { itemCode: 'molotov_rakitan', qty: 4 },
+      { itemCode: 'medkit_taktis', qty: 2 },
+    ],
+  },
+  {
+    day: 6,
+    title: 'Benteng Baja & Armor',
+    badge: 'ELIT',
+    currency: 900,
+    xp: 420,
+    itemCode: 'inti_baja',
+    itemQty: 8,
+    bonusItems: [
+      { itemCode: 'besi_logam', qty: 14 },
+      { itemCode: 'rompi_anti_peluru', qty: 1 },
+    ],
+  },
+  {
+    day: 7,
+    title: 'Peti Legendaris Nusantara',
+    badge: 'JACKPOT HARI 7',
+    currency: 1500,
+    xp: 650,
+    itemCode: 'shotgun_taktis',
+    itemQty: 1,
+    bonusItems: [
+      { itemCode: 'senapan_serbu_ss2', qty: 1 },
+      { itemCode: 'granat_tangan', qty: 5 },
+      { itemCode: 'medkit_taktis', qty: 3 },
+    ],
+  },
 ];
 
 export function createInitialDailyRewardState(): DailyRewardState {

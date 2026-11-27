@@ -14,7 +14,7 @@ const CUSTOM_AUTH_HOSTS = new Set(['afterfall.my.id', 'www.afterfall.my.id']);
 const runtimeHostname = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
 const resolvedAuthDomain =
   env.VITE_FIREBASE_AUTH_DOMAIN ||
-  (CUSTOM_AUTH_HOSTS.has(runtimeHostname) ? 'afterfall.my.id' : appletConfig.authDomain);
+  (CUSTOM_AUTH_HOSTS.has(runtimeHostname) ? runtimeHostname : appletConfig.authDomain);
 
 export const firebaseConfig = {
   apiKey: env.VITE_FIREBASE_API_KEY || appletConfig.apiKey,

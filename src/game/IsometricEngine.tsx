@@ -3464,11 +3464,31 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             const stepDt = !siegeTargetBuilding && dist > 56 ? dt * 16 : !siegeTargetBuilding && dist > 30 ? dt * 4 : dt;
             const prevState = z.state;
 
+            // Zombies can also spot, chase & attack roaming outdoor NPCs if an NPC is closer than the player!
+            let targetNpc: NPCInstance | null = null;
+            let chaseTargetX = sim.playerX;
+            let chaseTargetZ = sim.playerZ;
+            if (!siegeTargetBuilding && z.archetype !== 'boss' && sim.npcs && sim.npcs.length > 0) {
+              let bestNpcDist = Math.min(dist, 14.5);
+              for (const candNpc of sim.npcs) {
+                if (candNpc.status === 'dead' || candNpc.health <= 0) continue;
+                const dNpc = Math.hypot(z.x - candNpc.x, z.z - candNpc.z);
+                if (dNpc < bestNpcDist) {
+                  bestNpcDist = dNpc;
+                  targetNpc = candNpc;
+                }
+              }
+              if (targetNpc) {
+                chaseTargetX = targetNpc.x;
+                chaseTargetZ = targetNpc.z;
+              }
+            }
+
             const aiOut = stepZombieAI(
               z,
-              sim.playerX,
-              sim.playerZ,
-              sim.isCrouching,
+              chaseTargetX,
+              chaseTargetZ,
+              targetNpc ? false : sim.isCrouching,
               latestSoundEvent,
               sim.structures,
               stepDt,
@@ -3495,7 +3515,25 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               }
             }
 
-            if (aiOut.playerDamageDealt > 0 && !sim.drivingVehicleId && !isPlayerIncapacitated && dodgeTimer <= 0) {
+            if (aiOut.playerDamageDealt > 0 && targetNpc && targetNpc.status !== 'dead' && targetNpc.health > 0) {
+              const npcDmg = Math.max(4, Math.round(aiOut.playerDamageDealt * 0.72));
+              targetNpc.health = Math.max(0, targetNpc.health - npcDmg);
+              targetNpc.actionLabel = 'Diserang Zombie!';
+              spawnPixelBurst(targetNpc.x, 0.9, targetNpc.z, '#991b1b', 8);
+              spawnFloatingText(targetNpc.x, 1.65, targetNpc.z, `-${npcDmg} HP`, '#f97316');
+              if (dist < 26) {
+                soundEngine.playZombieAttack(computeSpatialAudio(z.x, z.z, sim.playerX, sim.playerZ, 24));
+              }
+              if (targetNpc.health <= 0) {
+                targetNpc.status = 'dead';
+                targetNpc.state = 'Idle';
+                targetNpc.actionLabel = 'Tumbang';
+                spawnFloatingText(targetNpc.x, 2.0, targetNpc.z, '💀 TUMBANG', '#ef4444');
+                pushToast(sim, `💀 ${targetNpc.name} tumbang diserang zombie!`, 'critical');
+              } else if (dist < 24 && frameCounter % 90 === 0) {
+                pushToast(sim, `⚠️ ${targetNpc.name} sedang diserang zombie!`, 'warning');
+              }
+            } else if (aiOut.playerDamageDealt > 0 && !sim.drivingVehicleId && !isPlayerIncapacitated && dodgeTimer <= 0) {
               const isTutorialDummy = z.id === 'z_tutorial_dummy';
               const armorRed = Math.min(0.45, ((sim.attributes.defense || 0) / 100));
               const scaledDamage = isTutorialDummy
@@ -3814,7 +3852,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               cameraTrauma = Math.min(1, cameraTrauma + 0.65);
               pushToast(
                 sim,
-                `💀 BOSS ${cSpec.bossName} MUNCUL! Kalahkan Boss untuk membuka Level ${Math.min(8, cSpec.level + 1)}!`,
+                `💀 BOSS ${cSpec.bossName} MUNCUL! Kalahkan Boss untuk membuka Level ${Math.min(30, cSpec.level + 1)}!`,
                 'critical'
               );
               callbacksRef.current.onHudTick();

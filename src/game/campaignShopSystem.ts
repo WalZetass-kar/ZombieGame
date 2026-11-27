@@ -2,6 +2,9 @@ import { BossKind, CharacterAppearance } from './types';
 
 export interface CampaignLevelSpec {
   level: number;
+  chapter: 1 | 2 | 3 | 4 | 5;
+  chapterTitle: string;
+  isMilestone?: boolean;
   title: string;
   subtitle: string;
   regionHint: string;
@@ -16,128 +19,123 @@ export interface CampaignLevelSpec {
   rewardItemCode: string;
 }
 
-export const CAMPAIGN_LEVELS: CampaignLevelSpec[] = [
-  {
-    level: 1,
-    title: 'Level 1 · Malam Wanasurya',
-    subtitle: 'Pertahankan Markas dari serangan awal & tumbangkan The Brute!',
-    regionHint: 'Kompleks Markas & Desa Utara',
-    zombieTarget: 25,
-    raidIntervalSeconds: 150,
-    bossKind: 'brute',
-    bossName: 'The Brute (Lv.1)',
-    bossHp: 850,
-    bossDamage: 24,
-    bossSpeedMult: 1.0,
-    rewardCoins: 200,
-    rewardItemCode: 'katana_baja',
-  },
-  {
-    level: 2,
-    title: 'Level 2 · Jeritan Pasar Inpres',
-    subtitle: 'Horde lebih agresif — hentikan gelombang sonik The Screamer!',
-    regionHint: 'Desa Selatan & Pasar Tradisional',
-    zombieTarget: 35,
-    raidIntervalSeconds: 140,
-    bossKind: 'screamer',
-    bossName: 'The Screamer (Lv.2)',
-    bossHp: 1220,
-    bossDamage: 30,
-    bossSpeedMult: 1.08,
-    rewardCoins: 300,
-    rewardItemCode: 'busur_kompon',
-  },
-  {
-    level: 3,
-    title: 'Level 3 · Bayangan Rimba & Sungai',
-    subtitle: 'Berburu di hutan & sungai sembari mewaspadai sergapan The Stalker!',
-    regionHint: 'Hutan Tropis & Sungai Tirta',
-    zombieTarget: 48,
-    raidIntervalSeconds: 135,
-    bossKind: 'stalker',
-    bossName: 'The Stalker (Lv.3)',
-    bossHp: 1620,
-    bossDamage: 38,
-    bossSpeedMult: 1.15,
-    rewardCoins: 420,
-    rewardItemCode: 'shotgun_taktis',
-  },
-  {
-    level: 4,
-    title: 'Level 4 · Wabah RSUD Bhakti',
-    subtitle: 'Zona toksik RSUD — hadapi mutasi asam raksasa The Abomination!',
-    regionHint: 'Kota & Rumah Sakit',
-    zombieTarget: 62,
-    raidIntervalSeconds: 130,
-    bossKind: 'abomination',
-    bossName: 'The Abomination (Lv.4)',
-    bossHp: 2150,
-    bossDamage: 46,
-    bossSpeedMult: 1.18,
-    rewardCoins: 560,
-    rewardItemCode: 'smg_mp5',
-  },
-  {
-    level: 5,
-    title: 'Level 5 · Pengepungan Industri Baja',
-    subtitle: 'Gerombolan berat menghantam benteng — saatnya naikkan Markas ke Batu/Besi!',
-    regionHint: 'Kawasan Industri & Pabrik',
-    zombieTarget: 78,
-    raidIntervalSeconds: 125,
-    bossKind: 'brute',
-    bossName: 'Iron Juggernaut Brute (Lv.5)',
-    bossHp: 2780,
-    bossDamage: 56,
-    bossSpeedMult: 1.22,
-    rewardCoins: 740,
-    rewardItemCode: 'senapan_serbu_ss2',
-  },
-  {
-    level: 6,
-    title: 'Level 6 · Sirene Tengah Malam',
-    subtitle: 'Horde ganda menyerbu markas di bawah komando Alpha Screamer!',
-    regionHint: 'Pusat Kota & SPBU',
-    zombieTarget: 95,
-    raidIntervalSeconds: 120,
-    bossKind: 'screamer',
-    bossName: 'Alpha Screamer (Lv.6)',
-    bossHp: 3450,
-    bossDamage: 65,
-    bossSpeedMult: 1.26,
-    rewardCoins: 940,
-    rewardItemCode: 'sniper_spr3',
-  },
-  {
-    level: 7,
-    title: 'Level 7 · Pemburu Kabut',
-    subtitle: 'Stalker elit memburu penyintas bersama paket sprinter mematikan.',
-    regionHint: 'Hutan Dalam & Perbukitan',
-    zombieTarget: 115,
-    raidIntervalSeconds: 115,
-    bossKind: 'stalker',
-    bossName: 'Nightmare Stalker (Lv.7)',
-    bossHp: 4200,
-    bossDamage: 74,
-    bossSpeedMult: 1.32,
-    rewardCoins: 1180,
-    rewardItemCode: 'palu_titan_boss',
-  },
-  {
-    level: 8,
-    title: 'Level 8 · Krisis Benteng Garuda',
-    subtitle: 'Abomination raksasa membawa kolam asam beracun ke pintu markas.',
-    regionHint: 'Pangkalan Militer Benteng Garuda',
-    zombieTarget: 135,
-    raidIntervalSeconds: 110,
-    bossKind: 'abomination',
-    bossName: 'Bio-Titan Abomination (Lv.8)',
-    bossHp: 5100,
-    bossDamage: 84,
-    bossSpeedMult: 1.35,
-    rewardCoins: 1450,
-    rewardItemCode: 'senapan_plasma_rakitan',
-  },
+export const CAMPAIGN_CHAPTERS: Array<{
+  chapter: 1 | 2 | 3 | 4 | 5;
+  name: string;
+  rangeLabel: string;
+  accent: string;
+}> = [
+  { chapter: 1, name: 'Malam Wanasurya', rangeLabel: 'Lv.1–6', accent: 'text-[#86efac]' },
+  { chapter: 2, name: 'Pasar & Kota', rangeLabel: 'Lv.7–12', accent: 'text-[#fde047]' },
+  { chapter: 3, name: 'Rimba & Sungai Kabut', rangeLabel: 'Lv.13–18', accent: 'text-[#7dd3fc]' },
+  { chapter: 4, name: 'RSUD & Zona Industri', rangeLabel: 'Lv.19–24', accent: 'text-[#fdba74]' },
+  { chapter: 5, name: 'Benteng Garuda Apex', rangeLabel: 'Lv.25–30', accent: 'text-[#fca5a5]' },
 ];
+
+const CHAPTER_META: Record<
+  1 | 2 | 3 | 4 | 5,
+  { title: string; region: string; bossPool: BossKind[]; rewards: string[] }
+> = {
+  1: {
+    title: 'Malam Wanasurya',
+    region: 'Kompleks Markas & Desa Utara',
+    bossPool: ['brute', 'screamer', 'stalker', 'brute', 'abomination', 'brute'],
+    rewards: ['tombak_besi', 'katana_baja', 'busur_kompon', 'palu_godam', 'pistol_g2', 'shotgun_taktis'],
+  },
+  2: {
+    title: 'Pasar & Minimarket Kota',
+    region: 'Pasar Inpres, Minimarket & Alun-Alun',
+    bossPool: ['screamer', 'stalker', 'abomination', 'brute', 'screamer', 'abomination'],
+    rewards: ['katana_baja', 'smg_mp5', 'rompi_anti_peluru', 'shotgun_taktis', 'senapan_serbu_ss2', 'sniper_spr3'],
+  },
+  3: {
+    title: 'Rimba & Sungai Kabut',
+    region: 'Hutan Tropis Barat & Sungai Tirta',
+    bossPool: ['stalker', 'abomination', 'screamer', 'stalker', 'brute', 'stalker'],
+    rewards: ['busur_kompon', 'tas_ransel_militer', 'smg_mp5', 'palu_godam', 'senapan_serbu_ss2', 'sniper_spr3'],
+  },
+  4: {
+    title: 'Wabah RSUD & Zona Industri',
+    region: 'RSUD Bhakti, Pabrik & Gudang Logistik',
+    bossPool: ['abomination', 'brute', 'screamer', 'abomination', 'stalker', 'abomination'],
+    rewards: ['shotgun_taktis', 'senapan_serbu_ss2', 'sniper_spr3', 'rompi_anti_peluru', 'palu_titan_boss', 'senapan_plasma_rakitan'],
+  },
+  5: {
+    title: 'Benteng Garuda & Hari Terakhir',
+    region: 'Pangkalan Militer & Zona Merah Total',
+    bossPool: ['brute', 'screamer', 'stalker', 'abomination', 'brute', 'abomination'],
+    rewards: ['sniper_spr3', 'palu_titan_boss', 'senapan_serbu_ss2', 'palu_titan_boss', 'senapan_plasma_rakitan', 'senapan_plasma_rakitan'],
+  },
+};
+
+const LEVEL_TITLES_30: Array<[string, string]> = [
+  ['Malam Pertama Wanasurya', 'Pertahankan Markas dari serangan awal & tumbangkan The Brute!'],
+  ['Pengepungan Warung Desa', 'Gerombolan desa bergerak menuju pagar markas — siapkan pertahanan!'],
+  ['Bayangan Gang Sempit', 'Sergapan cepat dari pinggiran permukiman — waspadai The Stalker!'],
+  ['Dobrak Barikade Kayu', 'Saatnya upgrade dinding markas ke Batu sebelum Brute menghantam!'],
+  ['Wabah Klinik Mekarsari', 'Milestone Lv.5 · Mutan toksik menyerbu bersama gelombang raid!'],
+  ['Komandan Desa Utara', 'Boss akhir Chapter 1 — kalahkan untuk menembus sektor Kota!'],
+  ['Jeritan Pasar Inpres', 'Horde pasar memanggil gelombang sonik di bawah The Screamer!'],
+  ['Serbuan Minimarket 24J', 'Looting logistik minimarket sambil bertahan dari paket sprinter!'],
+  ['Asam Toko Material', 'Mutan racun mengepung bengkel & gudang material kota!'],
+  ['Pertempuran SPBU Timur', 'Milestone Lv.10 · Lindungi markas dari serbuan heavy Brute!'],
+  ['Sirene Alun-Alun Malam', 'Gelombang ganda dari segala penjuru alun-alun kota!'],
+  ['Penguasa Kota Runtuh', 'Boss akhir Chapter 2 — bio-mutan raksasa menjaga jalur keluar kota!'],
+  ['Pemburu Kabut Rimba', 'Kabut tebal menyelimuti hutan — The Stalker mengintai dari semak!'],
+  ['Rawa Sungai Tirta', 'Lumpur beracun & mutan sungai menyapu tepi dermaga!'],
+  ['Gema Hutan Bambu', 'Milestone Lv.15 · Screamer rimba memanggil seluruh kawanan hutan!'],
+  ['Ambusher Lembah Barat', 'Stalker elit berkecepatan tinggi menyerang beruntun!'],
+  ['Banteng Rimba Baja', 'Juggernaut raksasa menerobos pepohonan menuju markas!'],
+  ['Raja Bayangan Hutan', 'Boss akhir Chapter 3 — tumbangkan Alpha Stalker untuk masuk Zona RSUD!'],
+  ['Karantina RSUD Bhakti', 'Zona merah rumah sakit penuh zombie toksik & abomination!'],
+  ['Pengepungan Pabrik Baja', 'Gelombang berat menghantam benteng — perkuat Markas ke Besi/Baja!'],
+  ['Teriakan Ruang IGD', 'Alpha Screamer mengguncang perimeter dengan gelombang sonik!'],
+  ['Kolam Asam Industri', 'Abomination raksasa meledakkan racun di dekat gudang logistik!'],
+  ['Pengintai Menara Pabrik', 'Stalker bayangan & sprinter menyerang dari sektor industri!'],
+  ['Bio-Titan RSUD', 'Boss akhir Chapter 4 — makhluk mutasi terkuat di kawasan medis!'],
+  ['Gerbang Benteng Garuda', 'Milestone Lv.25 · Masuk zona militer terakhir dengan horde masif!'],
+  ['Sirene Merah Pangkalan', 'Serangan multi-gelombang & raid cepat menguji seluruh pertahanan!'],
+  ['Hantu Barak Militer', 'Apex Stalker melesat menembus kabut pertempuran malam!'],
+  ['Goliath Lapis Baja', 'Apex Abomination meluluhlantakkan barikade dengan kolam asam!'],
+  ['Serangan Total Hari ke-29', 'Pertahanan terakhir sebelum pertempuran puncak penentuan!'],
+  ['AFTERFALL: Boss Apex Final', 'Milestone Lv.30 · Tumbangkan Bio-Titan Overlord untuk menamatkan kampanye!'],
+];
+
+const BOSS_DISPLAY: Record<BossKind, string[]> = {
+  brute: ['The Brute', 'Iron Juggernaut Brute', 'Warlord Brute', 'Apex Titan Brute'],
+  screamer: ['The Screamer', 'Alpha Screamer', 'Banshee Screamer', 'Apex Sonic Screamer'],
+  stalker: ['The Stalker', 'Nightmare Stalker', 'Phantom Stalker', 'Apex Shadow Stalker'],
+  abomination: ['The Abomination', 'Toxic Abomination', 'Plague Colossus', 'Bio-Titan Overlord'],
+};
+
+export const CAMPAIGN_LEVELS: CampaignLevelSpec[] = LEVEL_TITLES_30.map(([name, subtitle], idx) => {
+  const level = idx + 1;
+  const chapter = (Math.floor(idx / 6) + 1) as 1 | 2 | 3 | 4 | 5;
+  const chMeta = CHAPTER_META[chapter];
+  const slotInCh = idx % 6;
+  const bossKind = chMeta.bossPool[slotInCh];
+  const bossTierIdx = Math.min(3, Math.floor(idx / 8));
+  const isMilestone = level % 5 === 0 || level === 30;
+
+  return {
+    level,
+    chapter,
+    chapterTitle: chMeta.title,
+    isMilestone,
+    title: `Level ${level} · ${name}`,
+    subtitle,
+    regionHint: chMeta.region,
+    zombieTarget: Math.round(20 + idx * 7.8 + (chapter - 1) * 4),
+    raidIntervalSeconds: Math.max(85, 160 - idx * 2.5),
+    bossKind,
+    bossName: `${BOSS_DISPLAY[bossKind][bossTierIdx]} (Lv.${level})`,
+    bossHp: Math.round(750 + idx * 380 + idx * idx * 7.5),
+    bossDamage: Math.round(22 + idx * 3.1),
+    bossSpeedMult: Number((1.0 + Math.min(0.55, idx * 0.019)).toFixed(2)),
+    rewardCoins: Math.round((180 + idx * 55) * (isMilestone ? 1.45 : 1)),
+    rewardItemCode: chMeta.rewards[slotInCh],
+  };
+});
 
 export function getCampaignLevelSpec(level: number): CampaignLevelSpec {
   const clamped = Math.max(1, Math.min(CAMPAIGN_LEVELS.length, Math.round(level)));

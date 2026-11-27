@@ -71,10 +71,17 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
   const [sceneIndex, setSceneIndex] = useState(0);
   const [typedChars, setTypedChars] = useState(0);
+  const typedCharsRef = useRef(0);
+  typedCharsRef.current = typedChars;
   const [sceneElapsedMs, setSceneElapsedMs] = useState(0);
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
@@ -88,13 +95,13 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     setSceneElapsedMs(0);
     setVideoFailed(false);
     soundEngine.unlockAudio();
-    if (!muted) {
+    if (!mutedRef.current) {
       soundEngine.playButtonClick();
     }
     const vid = videoRef.current;
     if (vid) {
       vid.currentTime = 0;
-      vid.muted = muted;
+      vid.muted = mutedRef.current;
       vid.play().catch(() => {
         // Browser autoplay policy fallback: play muted cleanly instead of stalling
         vid.muted = true;
@@ -130,9 +137,10 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     }
   }, [isOpen, sceneIndex, videoFailed]);
 
-  // Typewriter & auto-advance scene timer
+  // Stable Typewriter & auto-advance scene timer (uses refs so parent re-renders NEVER reset text!)
   useEffect(() => {
     if (!isOpen) return;
+    const activeScene = INTRO_SCENES[sceneIndex] || INTRO_SCENES[0];
     setTypedChars(0);
     setSceneElapsedMs(0);
 
@@ -140,43 +148,44 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     const timer = window.setInterval(() => {
       const elapsed = performance.now() - startTime;
       setSceneElapsedMs(elapsed);
-      const targetChars = Math.min(scene.narration.length, Math.floor(elapsed / 24));
-      setTypedChars((prev) => Math.max(prev, targetChars));
-      if (elapsed >= scene.durationMs) {
+      const targetChars = Math.min(activeScene.narration.length, Math.floor(elapsed / 22));
+      setTypedChars((prev) => (targetChars > prev ? targetChars : prev));
+      if (elapsed >= activeScene.durationMs) {
         if (sceneIndex < INTRO_SCENES.length - 1) {
           setSceneIndex((prev) => prev + 1);
-          if (!muted) soundEngine.playInventoryClick();
+          if (!mutedRef.current) soundEngine.playInventoryClick();
         } else {
           window.clearInterval(timer);
-          onComplete();
+          onCompleteRef.current();
         }
       }
-    }, 40);
+    }, 35);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, sceneIndex, scene.durationMs, scene.narration.length, muted, onComplete]);
+  }, [isOpen, sceneIndex]);
 
-  // Keyboard shortcuts (Space/Enter = next scene, Escape = skip)
+  // Keyboard shortcuts (Space/Enter = finish typing or next scene, Escape = skip)
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      const activeScene = INTRO_SCENES[sceneIndex] || INTRO_SCENES[0];
       if (e.code === 'Escape') {
         e.preventDefault();
-        onComplete();
+        onCompleteRef.current();
       } else if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
-        if (typedChars < scene.narration.length) {
-          setTypedChars(scene.narration.length);
+        if (typedCharsRef.current < activeScene.narration.length) {
+          setTypedChars(activeScene.narration.length);
         } else if (sceneIndex < INTRO_SCENES.length - 1) {
           setSceneIndex((prev) => prev + 1);
         } else {
-          onComplete();
+          onCompleteRef.current();
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, sceneIndex, typedChars, scene.narration.length, onComplete]);
+  }, [isOpen, sceneIndex]);
 
   // 60FPS 2D Pixel-Art Animated Cinematic Canvas Renderer
   useEffect(() => {
@@ -459,30 +468,38 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
     <div
       data-testid="story-intro-cinematic"
       data-scene-index={sceneIndex}
-      className="fixed inset-0 z-[95] bg-[#050706] flex flex-col items-center justify-center p-3 sm:p-6 select-none text-[#f4f4f0]"
+      className="fixed inset-0 z-[95] bg-[#050706] flex flex-col items-center justify-center p-2 sm:p-5 select-none text-[#f4f4f0]"
     >
-      <div className="w-full max-w-4xl bg-[#0b0f0d] border border-[#2a362e] rounded-lg overflow-hidden shadow-2xl afterfall-modal-in flex flex-col max-h-[94dvh]">
-        {/* Top Bar: Scene Progress Bars + Audio & Skip */}
-        <div className="px-3 sm:px-4 py-2.5 bg-[#101613] border-b border-[#222d26] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 flex-1 max-w-md">
-            {INTRO_SCENES.map((sc, idx) => (
-              <button
-                key={sc.id}
-                type="button"
-                aria-label={`Scene ${idx + 1}`}
-                onClick={() => setSceneIndex(idx)}
-                className="flex-1 h-1.5 rounded-full bg-[#1e2822] overflow-hidden cursor-pointer"
-              >
-                <div
-                  className="h-full transition-all duration-75"
-                  style={{
-                    backgroundColor: sc.accent,
-                    width:
-                      idx < sceneIndex ? '100%' : idx === sceneIndex ? `${progressPct}%` : '0%',
-                  }}
-                />
-              </button>
-            ))}
+      <div className="w-full max-w-5xl h-full max-h-[96dvh] bg-[#0b0f0d] border border-[#2a362e] rounded-lg overflow-hidden shadow-2xl afterfall-modal-in flex flex-col">
+        {/* Top Bar: Scene Progress Bars + Era Tag + Audio & Skip */}
+        <div className="px-3 sm:px-4 py-2 bg-[#101613] border-b border-[#222d26] flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-1 max-w-xs">
+              {INTRO_SCENES.map((sc, idx) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  aria-label={`Scene ${idx + 1}`}
+                  onClick={() => setSceneIndex(idx)}
+                  className="flex-1 h-1.5 rounded-full bg-[#1e2822] overflow-hidden cursor-pointer"
+                >
+                  <div
+                    className="h-full transition-all duration-75"
+                    style={{
+                      backgroundColor: sc.accent,
+                      width:
+                        idx < sceneIndex ? '100%' : idx === sceneIndex ? `${progressPct}%` : '0%',
+                    }}
+                  />
+                </button>
+              ))}
+            </div>
+            <span
+              className="hidden md:inline-block px-2 py-0.5 rounded bg-[#0a0e0c] border border-white/10 text-[10px] font-mono font-bold tracking-wider uppercase truncate"
+              style={{ color: scene.accent }}
+            >
+              {scene.eraTag}
+            </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -500,7 +517,7 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
             <button
               type="button"
               data-testid="story-intro-skip-btn"
-              onClick={onComplete}
+              onClick={() => onCompleteRef.current()}
               className="h-8 px-3 rounded bg-[#1b221e] hover:bg-[#29352e] border border-[#36463c] flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-[#e2e8f0] cursor-pointer"
             >
               <FastForward className="w-3.5 h-3.5 text-[#fde047]" />
@@ -509,8 +526,8 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           </div>
         </div>
 
-        {/* Animated Cinematic Stage: raea GPU-rendered 720p video with seamless 2D pixel canvas fallback */}
-        <div className="relative bg-black flex items-center justify-center overflow-hidden aspect-video max-h-[54dvh]">
+        {/* Animated Cinematic Stage: flex-1 min-h-0 guarantees bottom subtitle box NEVER clips on desktop or mobile landscape! */}
+        <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
           {!videoFailed && (
             <video
               ref={videoRef}
@@ -534,36 +551,51 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
               ref={canvasRef}
               width={480}
               height={240}
-              className="w-full h-auto max-h-[48dvh] sm:max-h-[54dvh] object-contain"
+              className="w-full h-full object-contain"
               style={{ imageRendering: 'pixelated' }}
             />
           )}
-          <div className="absolute top-2.5 left-3 px-2.5 py-1 rounded bg-black/75 border border-white/15 text-[10px] font-mono font-bold tracking-widest uppercase" style={{ color: scene.accent }}>
-            {scene.eraTag}
-          </div>
-          {videoReady && !videoFailed && (
-            <div className="absolute top-2.5 right-3 px-2 py-0.5 rounded bg-black/75 border border-[#f59e0b]/40 text-[9px] font-mono font-bold tracking-widest uppercase text-[#fde047]">
-              RAEA CINEMATIC
+          {(videoFailed || !videoReady) && (
+            <div
+              className="absolute top-2.5 left-3 px-2.5 py-1 rounded bg-black/75 border border-white/15 text-[10px] font-mono font-bold tracking-widest uppercase"
+              style={{ color: scene.accent }}
+            >
+              {scene.eraTag}
             </div>
           )}
           {isLastScene && (
-            <div className="absolute bottom-2.5 right-3 px-2.5 py-1 rounded bg-black/75 border border-[#4ade80]/50 text-[10px] font-mono text-[#bbf7d0]">
+            <div className="absolute bottom-2 right-3 px-2.5 py-1 rounded bg-black/80 border border-[#4ade80]/50 text-[10px] font-mono text-[#bbf7d0]">
               PENYINTAS: <strong className="text-white">{characterName || 'Survivor'}</strong>
             </div>
           )}
         </div>
 
-        {/* Subtitle / Typewriter Narration + Controls */}
-        <div className="p-4 sm:p-5 bg-[#0e1310] border-t border-[#222d26] flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div className="space-y-1.5 min-w-0 flex-1">
-            <h2
-              data-testid="story-intro-scene-title"
-              className="text-lg sm:text-2xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider"
-              style={{ color: scene.accent }}
+        {/* Subtitle / Typewriter Narration + Controls (Guaranteed unclipped, smooth typewriter, tap to reveal) */}
+        <div
+          onClick={() => {
+            if (typedChars < scene.narration.length) {
+              setTypedChars(scene.narration.length);
+            }
+          }}
+          className="px-3.5 py-3 sm:px-5 sm:py-4 bg-[#0e1310] border-t border-[#222d26] flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 sm:gap-4 shrink-0"
+        >
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2
+                data-testid="story-intro-scene-title"
+                className="text-base sm:text-2xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider leading-tight"
+                style={{ color: scene.accent }}
+              >
+                {scene.title}
+              </h2>
+              <span className="md:hidden text-[9px] font-mono text-[#94a3b8] uppercase">
+                {scene.eraTag}
+              </span>
+            </div>
+            <p
+              data-testid="story-intro-narration-text"
+              className="text-xs sm:text-sm font-mono text-[#e2e8f0] leading-relaxed min-h-[2.8rem] sm:min-h-[3.5rem] break-words whitespace-normal"
             >
-              {scene.title}
-            </h2>
-            <p className="text-xs sm:text-sm font-mono text-[#e2e8f0] leading-relaxed min-h-[3.2rem]">
               {shownText}
               {typedChars < scene.narration.length && (
                 <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-[#fde047] animate-pulse align-middle" />
@@ -574,15 +606,16 @@ export const StoryIntroCinematic: React.FC<StoryIntroCinematicProps> = ({
           <button
             type="button"
             data-testid="story-intro-next-btn"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               if (!isLastScene) {
                 setSceneIndex((prev) => prev + 1);
                 if (!muted) soundEngine.playButtonClick();
               } else {
-                onComplete();
+                onCompleteRef.current();
               }
             }}
-            className="h-10 px-4 rounded bg-[#d97706] hover:bg-[#f59e0b] text-[#090c0a] font-mono font-black text-xs uppercase flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-lg"
+            className="h-9 sm:h-10 px-4 rounded bg-[#d97706] hover:bg-[#f59e0b] text-[#090c0a] font-mono font-black text-xs uppercase flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-lg"
           >
             {isLastScene ? (
               <>

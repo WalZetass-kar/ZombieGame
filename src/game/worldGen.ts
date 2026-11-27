@@ -946,6 +946,38 @@ export function generateInitialBuildings(): WorldBuilding[] {
       health: 1300,
       maxHealth: 1300,
     },
+    // === 30 SPARSE OPEN-WORLD POIs SPREAD ACROSS ENTIRE +-192 MAP (Hospitals, Minimarkets, Gas Stations, Houses, Schools, Police, Clinics, Warehouses) ===
+    // Every coordinate strictly clears [-5, 5] road corridors & stays >=30m away from Markas Utama (-14,-12)
+    { id: 'b_ext_minimarket_utara', name: 'Minimarket IndoNusa 24J (Utara)', zone: 'Minimarket', buildingStyle: 'city_office', x: 26, z: -78, width: 10, depth: 8, height: 4.8, wallColor: '#dbeafe', roofColor: '#1d4ed8', roofType: 'beton', doorOpen: false, doorX: 26, doorZ: -74 },
+    { id: 'b_ext_rs_utara', name: 'RSUD Cabang Wanasurya Utara', zone: 'Rumah Sakit', buildingStyle: 'hospital', x: 68, z: -96, width: 14, depth: 10, height: 5.8, wallColor: '#f1f5f9', roofColor: '#0f766e', roofType: 'beton', doorOpen: true, doorX: 68, doorZ: -91, health: 1800, maxHealth: 1800 },
+    { id: 'b_ext_apotek_timur', name: 'Apotek Sehat 24 Jam (Timur)', zone: 'Puskesmas', buildingStyle: 'hospital', x: 118, z: -64, width: 9, depth: 7, height: 4.5, wallColor: '#dcfce7', roofColor: '#15803d', roofType: 'beton', doorOpen: false, doorX: 118, doorZ: -60.5 },
+    { id: 'b_ext_minimarket_timur', name: 'Minimarket AlfaNusa Express (Timur)', zone: 'Minimarket', buildingStyle: 'city_office', x: 146, z: -26, width: 10, depth: 8, height: 4.8, wallColor: '#fee2e2', roofColor: '#b91c1c', roofType: 'beton', doorOpen: true, doorX: 141, doorZ: -26 },
+    { id: 'b_ext_spbu_timur', name: 'SPBU Lintas Timur Km.14', zone: 'SPBU', buildingStyle: 'city_office', x: 152, z: 32, width: 11, depth: 9, height: 5.4, wallColor: '#ef4444', roofColor: '#f8fafc', roofType: 'kanopi', doorOpen: true, doorX: 146.5, doorZ: 32 },
+    { id: 'b_ext_rumah_timur_1', name: 'Rumah Warga Kebun Timur', zone: 'Perumahan Warga', buildingStyle: 'residential', x: 138, z: 82, width: 9, depth: 8, height: 4.2, wallColor: '#d97706', roofColor: '#9a3412', roofType: 'genteng', doorOpen: false, doorX: 138, doorZ: 78 },
+    { id: 'b_ext_gudang_tenggara', name: 'Gudang Ekspedisi & Logistik Tenggara', zone: 'Gudang Logistik', buildingStyle: 'industrial', x: 112, z: 128, width: 13, depth: 9, height: 5.2, wallColor: '#64748b', roofColor: '#334155', roofType: 'seng', doorOpen: true, doorX: 112, doorZ: 123.5, health: 1500, maxHealth: 1500 },
+    { id: 'b_ext_klinik_selatan', name: 'Klinik Bersalin & IGD Desa Selatan', zone: 'Puskesmas', buildingStyle: 'hospital', x: 56, z: 132, width: 11, depth: 8, height: 4.7, wallColor: '#e2e8f0', roofColor: '#047857', roofType: 'genteng', doorOpen: true, doorX: 56, doorZ: 128 },
+    { id: 'b_ext_minimarket_selatan', name: 'Minimarket Mart24 Simpang Selatan', zone: 'Minimarket', buildingStyle: 'city_office', x: 24, z: 96, width: 10, depth: 8, height: 4.8, wallColor: '#e0f2fe', roofColor: '#1e40af', roofType: 'beton', doorOpen: false, doorX: 24, doorZ: 92 },
+    { id: 'b_ext_sekolah_selatan', name: 'SD Negeri 02 Mekar Jaya', zone: 'Sekolah', buildingStyle: 'city_office', x: 78, z: 74, width: 12, depth: 8, height: 4.6, wallColor: '#fef9c3', roofColor: '#b45309', roofType: 'genteng', doorOpen: false, doorX: 78, doorZ: 70 },
+    { id: 'b_ext_bengkel_selatan', name: 'Bengkel Mobil & Las Mandiri', zone: 'Bengkel', buildingStyle: 'industrial', x: -24, z: 108, width: 10, depth: 8, height: 4.6, wallColor: '#78716c', roofColor: '#44403c', roofType: 'seng', doorOpen: true, doorX: -24, doorZ: 104 },
+    { id: 'b_ext_polsek_selatan', name: 'Pos Polisi Lalu Lintas Selatan', zone: 'Pos Keamanan', buildingStyle: 'military', x: -64, z: 124, width: 9, depth: 8, height: 4.5, wallColor: '#475569', roofColor: '#1e293b', roofType: 'beton', doorOpen: true, doorX: -64, doorZ: 120, health: 1400, maxHealth: 1400 },
+    { id: 'b_ext_rumah_selatan_1', name: 'Rumah Kayu Pinggir Sawah', zone: 'Perumahan Warga', buildingStyle: 'farmhouse', x: -108, z: 112, width: 9, depth: 7, height: 4.1, wallColor: '#a16207', roofColor: '#7c2d12', roofType: 'genteng', doorOpen: false, doorX: -108, doorZ: 108.5 },
+    { id: 'b_ext_rs_barat', name: 'Rumah Sakit Darurat Sektor Barat', zone: 'Rumah Sakit', buildingStyle: 'hospital', x: -136, z: 74, width: 14, depth: 10, height: 5.6, wallColor: '#f8fafc', roofColor: '#0e7490', roofType: 'beton', doorOpen: true, doorX: -129, doorZ: 74, health: 1850, maxHealth: 1850 },
+    { id: 'b_ext_minimarket_barat', name: 'Minimarket Rimba Mart 24J', zone: 'Minimarket', buildingStyle: 'shop', x: -96, z: 32, width: 10, depth: 8, height: 4.6, wallColor: '#e2e8f0', roofColor: '#1d4ed8', roofType: 'beton', doorOpen: false, doorX: -91, doorZ: 32 },
+    { id: 'b_ext_pos_hutan_barat', name: 'Pos Penjaga Hutan & Menara Pantau', zone: 'Pos Keamanan', buildingStyle: 'farmhouse', x: -148, z: -24, width: 8, depth: 7, height: 4.4, wallColor: '#713f12', roofColor: '#365314', roofType: 'seng', doorOpen: true, doorX: -144, doorZ: -24 },
+    { id: 'b_ext_pondok_rimba', name: 'Pondok Pemburu Rimba Barat', zone: 'Perkebunan', buildingStyle: 'farmhouse', x: -124, z: -76, width: 8, depth: 7, height: 4.0, wallColor: '#92400e', roofColor: '#78350f', roofType: 'genteng', doorOpen: true, doorX: -120, doorZ: -76 },
+    { id: 'b_ext_rumah_barat_utara', name: 'Rumah Kebun Kopi Lembah Utara', zone: 'Perumahan Warga', buildingStyle: 'residential', x: -86, z: -112, width: 9, depth: 8, height: 4.2, wallColor: '#c2410c', roofColor: '#7c2d12', roofType: 'genteng', doorOpen: false, doorX: -86, doorZ: -108 },
+    { id: 'b_ext_balai_desa_utara', name: 'Balai Desa & Posko Warga Utara', zone: 'Kantor Pemerintahan', buildingStyle: 'city_office', x: -34, z: -126, width: 11, depth: 8, height: 4.8, wallColor: '#e7e5e4', roofColor: '#9a3412', roofType: 'genteng', doorOpen: true, doorX: -34, doorZ: -122 },
+    { id: 'b_ext_masjid_utara', name: 'Musholla & Tempat Singgah Desa', zone: 'Kantor Pemerintahan', buildingStyle: 'residential', x: 24, z: -136, width: 10, depth: 9, height: 5.0, wallColor: '#f5f5f4', roofColor: '#15803d', roofType: 'genteng', doorOpen: true, doorX: 24, doorZ: -131.5 },
+    { id: 'b_ext_spbu_utara', name: 'SPBU Jalur Utara & Minimarket', zone: 'SPBU', buildingStyle: 'city_office', x: 84, z: -146, width: 11, depth: 9, height: 5.4, wallColor: '#dc2626', roofColor: '#f1f5f9', roofType: 'kanopi', doorOpen: true, doorX: 84, doorZ: -141.5 },
+    { id: 'b_ext_gudang_timur_utara', name: 'Gudang Pabrik Baja Timur Laut', zone: 'Area Industri', buildingStyle: 'industrial', x: 148, z: -116, width: 13, depth: 9, height: 5.3, wallColor: '#57534e', roofColor: '#292524', roofType: 'seng', doorOpen: false, doorX: 141.5, doorZ: -116, health: 1600, maxHealth: 1600 },
+    { id: 'b_ext_rumah_utara_jauh', name: 'Rumah Peternak Bukit Utara', zone: 'Perumahan Warga', buildingStyle: 'farmhouse', x: -134, z: -148, width: 9, depth: 8, height: 4.2, wallColor: '#b45309', roofColor: '#78350f', roofType: 'genteng', doorOpen: false, doorX: -134, doorZ: -144 },
+    { id: 'b_ext_bengkel_timur_jauh', name: 'Bengkel Truk & Suku Cadang Timur', zone: 'Bengkel', buildingStyle: 'industrial', x: 166, z: -68, width: 10, depth: 8, height: 4.7, wallColor: '#78716c', roofColor: '#3f3f46', roofType: 'seng', doorOpen: true, doorX: 161, doorZ: -68 },
+    { id: 'b_ext_rumah_tenggara_jauh', name: 'Rumah Pinggir Sungai Tenggara', zone: 'Perumahan Warga', buildingStyle: 'residential', x: 158, z: 148, width: 9, depth: 8, height: 4.2, wallColor: '#ca8a04', roofColor: '#7c2d12', roofType: 'genteng', doorOpen: false, doorX: 158, doorZ: 144 },
+    { id: 'b_ext_gudang_barat_daya', name: 'Gudang Cadangan Militer Barat Daya', zone: 'Pos Keamanan', buildingStyle: 'military', x: -154, z: 144, width: 12, depth: 9, height: 5.2, wallColor: '#3f4f3c', roofColor: '#1c241b', roofType: 'beton', doorOpen: false, doorX: -148, doorZ: 144, health: 2000, maxHealth: 2000 },
+    { id: 'b_ext_warung_selatan_jauh', name: 'Warung Kopi & Kelontong Lintas Selatan', zone: 'Warung Kelontong', buildingStyle: 'shop', x: -18, z: 158, width: 8, depth: 7, height: 4.2, wallColor: '#c2410c', roofColor: '#7c2d12', roofType: 'genteng', doorOpen: true, doorX: -18, doorZ: 154.5 },
+    { id: 'b_ext_rumah_timur_2', name: 'Rumah Warga Perbukitan Timur', zone: 'Perumahan Warga', buildingStyle: 'residential', x: 164, z: 14, width: 9, depth: 8, height: 4.2, wallColor: '#b45309', roofColor: '#9a3412', roofType: 'genteng', doorOpen: false, doorX: 159.5, doorZ: 14 },
+    { id: 'b_ext_rumah_barat_2', name: 'Rumah Penebang Kayu Hutan Dalam', zone: 'Perumahan Warga', buildingStyle: 'farmhouse', x: -164, z: 24, width: 9, depth: 8, height: 4.1, wallColor: '#92400e', roofColor: '#44403c', roofType: 'seng', doorOpen: true, doorX: -159.5, doorZ: 24 },
+    { id: 'b_ext_klinik_utara_jauh', name: 'Posko Medis PMI Perbatasan Utara', zone: 'Puskesmas', buildingStyle: 'hospital', x: -64, z: -162, width: 10, depth: 8, height: 4.6, wallColor: '#f1f5f9', roofColor: '#dc2626', roofType: 'beton', doorOpen: true, doorX: -64, doorZ: -158 },
   ];
 
   const inferBuildingStyle = (b: WorldBuilding): WorldBuilding['buildingStyle'] => {
@@ -1434,6 +1466,92 @@ export function generateInitialContainers(): WorldContainer[] {
         { id: 'loot_ls3', itemCode: 'kayu_papan', quantity: 10, slotIndex: 2, durability: 100, isEquipped: false },
       ],
     },
+    // === AUTOMATIC THEMED LOOT CONTAINERS INSIDE ALL 30 SPARSE OPEN-WORLD POIs ===
+    ...generateInitialBuildings()
+      .filter((b) => b.id.startsWith('b_ext_'))
+      .map((b): WorldContainer => {
+        const prefix = `ext_loot_${b.id}`;
+        if (b.zone === 'Rumah Sakit' || b.zone === 'Puskesmas') {
+          return {
+            id: `c_${b.id}`,
+            name: `Lemari Medis ${b.name}`,
+            type: 'Medical box',
+            zone: b.zone,
+            x: b.x,
+            z: b.z,
+            isSearched: false,
+            items: [
+              { id: `${prefix}_1`, itemCode: 'perban_steril', quantity: 4, slotIndex: 0, durability: 100, isEquipped: false },
+              { id: `${prefix}_2`, itemCode: 'medkit_taktis', quantity: 1, slotIndex: 1, durability: 100, isEquipped: false },
+              { id: `${prefix}_3`, itemCode: 'obat_antibiotik', quantity: 2, slotIndex: 2, durability: 100, isEquipped: false },
+            ],
+          };
+        }
+        if (b.zone === 'Minimarket' || b.zone === 'Warung Kelontong') {
+          return {
+            id: `c_${b.id}`,
+            name: `Rak Logistik ${b.name}`,
+            type: 'Cabinet',
+            zone: b.zone,
+            x: b.x,
+            z: b.z,
+            isSearched: false,
+            items: [
+              { id: `${prefix}_1`, itemCode: 'mi_instan', quantity: 4, slotIndex: 0, durability: 100, isEquipped: false },
+              { id: `${prefix}_2`, itemCode: 'air_mineral', quantity: 4, slotIndex: 1, durability: 100, isEquipped: false },
+              { id: `${prefix}_3`, itemCode: 'sarden_kaleng', quantity: 2, slotIndex: 2, durability: 100, isEquipped: false },
+              { id: `${prefix}_4`, itemCode: 'baterai_aa', quantity: 2, slotIndex: 3, durability: 100, isEquipped: false },
+            ],
+          };
+        }
+        if (b.zone === 'SPBU' || b.zone === 'Bengkel') {
+          return {
+            id: `c_${b.id}`,
+            name: `Gudang BBM & Bengkel ${b.name}`,
+            type: 'Warehouse storage',
+            zone: b.zone,
+            x: b.x,
+            z: b.z,
+            isSearched: false,
+            items: [
+              { id: `${prefix}_1`, itemCode: 'jeriken_bensin', quantity: 2, slotIndex: 0, durability: 100, isEquipped: false },
+              { id: `${prefix}_2`, itemCode: 'kit_perbaikan_kendaraan', quantity: 1, slotIndex: 1, durability: 100, isEquipped: false },
+              { id: `${prefix}_3`, itemCode: 'besi_logam', quantity: 5, slotIndex: 2, durability: 100, isEquipped: false },
+            ],
+          };
+        }
+        if (b.zone === 'Pos Keamanan') {
+          return {
+            id: `c_${b.id}`,
+            name: `Loker Taktis ${b.name}`,
+            type: 'Storage box',
+            zone: b.zone,
+            x: b.x,
+            z: b.z,
+            isSearched: false,
+            items: [
+              { id: `${prefix}_1`, itemCode: 'amunisi_9mm', quantity: 24, slotIndex: 0, durability: 100, isEquipped: false },
+              { id: `${prefix}_2`, itemCode: 'granat_tangan', quantity: 2, slotIndex: 1, durability: 100, isEquipped: false },
+              { id: `${prefix}_3`, itemCode: 'besi_logam', quantity: 4, slotIndex: 2, durability: 100, isEquipped: false },
+            ],
+          };
+        }
+        return {
+          id: `c_${b.id}`,
+          name: `Peti Persediaan ${b.name}`,
+          type: 'Storage box',
+          zone: b.zone,
+          x: b.x,
+          z: b.z,
+          isSearched: false,
+          items: [
+            { id: `${prefix}_1`, itemCode: 'kayu_papan', quantity: 6, slotIndex: 0, durability: 100, isEquipped: false },
+            { id: `${prefix}_2`, itemCode: 'batu_bata', quantity: 5, slotIndex: 1, durability: 100, isEquipped: false },
+            { id: `${prefix}_3`, itemCode: 'kain_perca', quantity: 4, slotIndex: 2, durability: 100, isEquipped: false },
+            { id: `${prefix}_4`, itemCode: 'komponen_elektronik', quantity: 2, slotIndex: 3, durability: 100, isEquipped: false },
+          ],
+        };
+      }),
   ];
 }
 

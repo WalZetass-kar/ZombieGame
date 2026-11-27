@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Gift, RefreshCw, Trophy, UploadCloud } from 'lucide-react';
+import { Gift, RefreshCw, Trophy, UploadCloud, Sparkles, CheckCircle2 } from 'lucide-react';
 import { INDONESIAN_ITEMS } from '../game/itemsData';
 import {
   DAILY_REWARD_TIERS,
@@ -9,12 +9,17 @@ import {
 import { DailyRewardState, LeaderboardEntry } from '../game/types';
 import { getApiUrl } from '../lib/endpoints';
 import { fetchGlobalLeaderboardFromCloud } from '../lib/firebaseSync';
-import { GameButton, GameModal, GameTabs } from './ui/GameUI';
+import { MainMenuTabBar, MainMenuTabId } from './MainMenuTabBar';
+import { GameButton, GameTabs } from './ui/GameUI';
 
 interface LeaderboardDailyModalProps {
   isOpen: boolean;
   initialTab?: 'leaderboard' | 'daily';
   onClose: () => void;
+  onSwitchMainTab?: (tab: MainMenuTabId) => void;
+  coins?: number;
+  squadMemberCount?: number;
+  pendingSocialCount?: number;
   currentUid: string;
   currentDisplayName: string;
   dailyReward: DailyRewardState;
@@ -26,6 +31,10 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
   isOpen,
   initialTab = 'leaderboard',
   onClose,
+  onSwitchMainTab,
+  coins,
+  squadMemberCount,
+  pendingSocialCount,
   currentUid,
   currentDisplayName,
   dailyReward,
@@ -83,215 +92,314 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
     }
   }, [isOpen, tab, loadLeaderboard]);
 
+  if (!isOpen) return null;
+
   const claimable = canClaimDailyReward(dailyReward);
   const nextTier = getNextDailyRewardTier(dailyReward);
+  const total7DayKpn = DAILY_REWARD_TIERS.reduce((sum, t) => sum + t.currency, 0);
 
   return (
-    <GameModal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Papan Peringkat Global & Hadiah Harian"
-      icon={<Trophy className="w-4 h-4 text-[#fde047]" />}
-      maxWidthClass="max-w-3xl"
-      testId="leaderboard-daily-modal"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Hadiah Harian & Papan Peringkat Global"
+      data-testid="leaderboard-daily-modal"
+      className="fixed inset-0 z-50 bg-[#080b09]/98 flex flex-col text-[#e7e5df] pointer-events-auto overflow-hidden"
     >
-      <div className="p-3.5 sm:p-4 space-y-4 overflow-y-auto">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <GameTabs
-            active={tab}
-            onChange={(id) => setTab(id as 'leaderboard' | 'daily')}
-            tabs={[
-              { id: 'leaderboard', label: 'Leaderboard Global' },
-              {
-                id: 'daily',
-                label: claimable ? 'Hadiah Harian (SIAP KLAIM!)' : 'Hadiah Harian',
-              },
-            ]}
-          />
+      <MainMenuTabBar
+        activeTab="daily"
+        onSelectTab={onSwitchMainTab}
+        onBack={onClose}
+        title="HADIAH HARIAN & LEADERBOARD"
+        subtitle="STREAK 7 HARI · PERINGKAT GLOBAL"
+        coins={coins}
+        dailyClaimable={claimable}
+        squadMemberCount={squadMemberCount}
+        pendingSocialCount={pendingSocialCount}
+      />
 
-          {tab === 'leaderboard' && (
-            <div className="flex items-center gap-1.5">
-              <GameButton
-                size="sm"
-                variant="primary"
-                data-testid="sync-my-leaderboard-btn"
-                disabled={syncing}
-                onClick={async () => {
-                  setSyncing(true);
-                  try {
-                    await onSyncMyScore();
-                    await loadLeaderboard();
-                  } finally {
-                    setSyncing(false);
-                  }
-                }}
-                icon={<UploadCloud className="w-3.5 h-3.5" />}
-              >
-                {syncing ? 'Mengirim...' : 'Kirim Skor Saya'}
-              </GameButton>
-              <GameButton
-                size="sm"
-                variant="secondary"
-                onClick={() => void loadLeaderboard()}
-                icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-              >
-                Muat
-              </GameButton>
-            </div>
-          )}
-        </div>
+      <div className="px-4 sm:px-6 pt-3 pb-2 bg-[#0c110e] border-b border-[#232e26] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <GameTabs
+          active={tab}
+          onChange={(id) => setTab(id as 'leaderboard' | 'daily')}
+          tabs={[
+            {
+              id: 'daily',
+              label: claimable ? 'Hadiah Harian (SIAP KLAIM!)' : 'Hadiah Harian 7 Hari',
+              icon: <Gift className="w-3.5 h-3.5 text-[#4ade80]" />,
+            },
+            {
+              id: 'leaderboard',
+              label: 'Leaderboard Global',
+              icon: <Trophy className="w-3.5 h-3.5 text-[#fde047]" />,
+            },
+          ]}
+        />
 
-        {tab === 'leaderboard' ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: 'survivorLevel', label: 'Level Tertinggi' },
-                  { id: 'zombieKills', label: 'Total Kill' },
-                  { id: 'survivalDays', label: 'Hari Bertahan' },
-                  { id: 'stageClearedLevel', label: 'Stage Defense' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSortBy(opt.id)}
-                  className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold uppercase cursor-pointer border ${
-                    sortBy === opt.id
-                      ? 'bg-[#d97706] border-[#fde047] text-[#090c0a]'
-                      : 'bg-[#171e1a] border-[#2d3a31] text-[#cbd5e1]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            {entries.length === 0 ? (
-              <div
-                data-testid="leaderboard-empty-state"
-                className="p-6 text-center bg-[#121714] border border-dashed border-[#2d3a31] rounded space-y-2"
-              >
-                <Trophy className="w-7 h-7 text-[#64748b] mx-auto" />
-                <div className="text-xs font-mono font-bold text-[#e2e8f0]">
-                  Belum ada catatan peringkat pemain
-                </div>
-                <p className="text-[11px] text-[#94a3b8]">
-                  Klik <strong className="text-[#fde047]">Kirim Skor Saya</strong> atau mainkan AFTERFALL untuk mendaftarkan catatan bertahan hidupmu secara real-time!
-                </p>
-              </div>
-            ) : (
-              <div className="max-h-[46vh] overflow-y-auto border border-[#26322b] rounded bg-[#0f1411]">
-                <table className="w-full text-left font-mono text-[11px]">
-                  <thead className="bg-[#18201c] text-[#94a3b8] uppercase text-[10px] sticky top-0">
-                    <tr>
-                      <th className="px-3 py-2">#</th>
-                      <th className="px-3 py-2">Penyintas</th>
-                      <th className="px-2 py-2 text-right">Level</th>
-                      <th className="px-2 py-2 text-right">Kills</th>
-                      <th className="px-2 py-2 text-right">Hari</th>
-                      <th className="px-2 py-2 text-right">Stage</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#1f2923]">
-                    {entries.map((row, i) => {
-                      const isMe =
-                        (currentUid && row.uid === currentUid) ||
-                        row.displayName.toLowerCase() === currentDisplayName.toLowerCase();
-                      return (
-                        <tr
-                          key={row.uid}
-                          className={isMe ? 'bg-[#422006]/40 text-[#fef3c7]' : 'text-[#e2e8f0]'}
-                        >
-                          <td className="px-3 py-2 font-bold text-[#fde047]">#{i + 1}</td>
-                          <td className="px-3 py-2">
-                            <div className="font-bold flex items-center gap-1.5">
-                              <span>{row.displayName}</span>
-                              {row.evacuated && (
-                                <span className="px-1 py-0.5 rounded bg-[#14532d] text-[#86efac] text-[9px]">
-                                  EVAC
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[9px] text-[#94a3b8]">{row.profession}</div>
-                          </td>
-                          <td className="px-2 py-2 text-right font-bold text-[#fde047]">
-                            Lv.{row.survivorLevel}
-                          </td>
-                          <td className="px-2 py-2 text-right text-[#f87171]">{row.zombieKills}</td>
-                          <td className="px-2 py-2 text-right text-[#38bdf8]">D{row.survivalDays}</td>
-                          <td className="px-2 py-2 text-right text-[#4ade80]">
-                            S{row.stageClearedLevel}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="p-3 bg-[#141a16] border border-[#2d3a31] rounded flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Gift className="w-5 h-5 text-[#fde047]" />
-                <div>
-                  <div className="text-xs font-mono font-bold text-[#f4f4f0]">
-                    STREAK LOGIN HARIAN: {dailyReward.streakDays} / 7 HARI
-                  </div>
-                  <div className="text-[11px] text-[#94a3b8]">
-                    {claimable
-                      ? `Hadiah berikutnya siap diklaim: ${nextTier.title} (+${nextTier.currency} KPN, +${nextTier.xp} XP)`
-                      : 'Hadiah hari ini sudah diklaim. Kembali besok untuk lanjut streak!'}
-                  </div>
-                </div>
-              </div>
-              <GameButton
-                size="sm"
-                variant={claimable ? 'primary' : 'secondary'}
-                disabled={!claimable}
-                data-testid="claim-daily-reward-btn"
-                onClick={onClaimDailyReward}
-              >
-                {claimable ? `Klaim Hari ${nextTier.day}` : 'Sudah Diklaim'}
-              </GameButton>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {DAILY_REWARD_TIERS.map((tier) => {
-                const isClaimed = tier.day <= dailyReward.streakDays;
-                const isNext = claimable && tier.day === nextTier.day;
-                const itemDef = INDONESIAN_ITEMS[tier.itemCode];
-                return (
-                  <div
-                    key={tier.day}
-                    className={`p-2.5 rounded border font-mono ${
-                      isNext
-                        ? 'bg-[#2a1f0a] border-[#fde047] ring-1 ring-[#fde047]/40'
-                        : isClaimed
-                        ? 'bg-[#102016] border-[#22c55e]/60'
-                        : 'bg-[#121614] border-[#26312a]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase">
-                      <span className="text-[#fde047]">Hari {tier.day}</span>
-                      {isClaimed && <span className="text-[#4ade80]">✓</span>}
-                    </div>
-                    <div className="text-lg my-1">{itemDef?.icon || '📦'}</div>
-                    <div className="text-[11px] font-bold text-[#f4f4f0] truncate">
-                      {tier.itemQty}x {itemDef?.name || tier.itemCode}
-                    </div>
-                    <div className="text-[10px] text-[#94a3b8] mt-1">
-                      +{tier.currency} KPN · +{tier.xp} XP
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        {tab === 'leaderboard' && (
+          <div className="flex items-center gap-1.5">
+            <GameButton
+              size="sm"
+              variant="primary"
+              data-testid="sync-my-leaderboard-btn"
+              disabled={syncing}
+              onClick={async () => {
+                setSyncing(true);
+                try {
+                  await onSyncMyScore();
+                  await loadLeaderboard();
+                } finally {
+                  setSyncing(false);
+                }
+              }}
+              icon={<UploadCloud className="w-3.5 h-3.5" />}
+            >
+              {syncing ? 'Mengirim...' : 'Kirim Skor Saya'}
+            </GameButton>
+            <GameButton
+              size="sm"
+              variant="secondary"
+              onClick={() => void loadLeaderboard()}
+              icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            >
+              Muat
+            </GameButton>
           </div>
         )}
       </div>
-    </GameModal>
+
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-h-0">
+        <div className="max-w-5xl mx-auto">
+          {tab === 'daily' ? (
+            <div className="space-y-4">
+              {/* Hero Claim Banner */}
+              <div className="p-4 sm:p-5 bg-gradient-to-r from-[#131d16] via-[#1a2216] to-[#261c0a] border border-[#d97706]/60 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-lg bg-[#2a1f0a] border border-[#eab308] flex items-center justify-center shrink-0">
+                    <Gift className="w-6 h-6 text-[#fde047]" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm sm:text-base font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
+                        STREAK LOGIN HARIAN: {dailyReward.streakDays} / 7 HARI
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#14532d]/80 border border-[#4ade80]/50 text-[10px] font-mono text-[#bbf7d0] font-bold">
+                        Total 7 Hari: {total7DayKpn.toLocaleString('id-ID')} KPN + Senjata & Armor!
+                      </span>
+                    </div>
+                    <p className="text-xs font-mono text-[#cbd5e1]">
+                      {claimable
+                        ? `Hadiah Hari ${nextTier.day} siap diklaim: ${nextTier.title} (+${nextTier.currency} KPN langsung masuk saldo Shop & Tas, +${nextTier.xp} XP, +${1 + nextTier.bonusItems.length} Paket Item!)`
+                        : 'Hadiah hari ini sudah diklaim. Kembali besok untuk melanjutkan streak menuju Jackpot Hari 7!'}
+                    </p>
+                    {/* 7-pip streak progress bar */}
+                    <div className="flex gap-1 pt-1 max-w-md">
+                      {DAILY_REWARD_TIERS.map((t) => (
+                        <div
+                          key={t.day}
+                          className={`h-1.5 flex-1 rounded-full ${
+                            t.day <= dailyReward.streakDays
+                              ? 'bg-[#4ade80]'
+                              : claimable && t.day === nextTier.day
+                              ? 'bg-[#fde047] animate-pulse'
+                              : 'bg-[#1f2923]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <GameButton
+                  size="lg"
+                  variant={claimable ? 'amber' : 'secondary'}
+                  disabled={!claimable}
+                  data-testid="claim-daily-reward-btn"
+                  icon={claimable ? <Sparkles className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                  onClick={onClaimDailyReward}
+                  className="shrink-0"
+                >
+                  {claimable ? `Klaim Hari ${nextTier.day} (+${nextTier.currency} KPN)` : 'Sudah Diklaim Hari Ini'}
+                </GameButton>
+              </div>
+
+              {/* 7-Day Generous Multi-Item Bundle Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {DAILY_REWARD_TIERS.map((tier) => {
+                  const isClaimed = tier.day <= dailyReward.streakDays;
+                  const isNext = claimable && tier.day === nextTier.day;
+                  const isJackpot = tier.day === 7;
+                  const mainItem = INDONESIAN_ITEMS[tier.itemCode];
+
+                  return (
+                    <div
+                      key={tier.day}
+                      data-testid={`daily-tier-card-${tier.day}`}
+                      className={`p-3.5 rounded-lg border font-mono flex flex-col justify-between gap-2.5 transition-colors ${
+                        isJackpot ? 'sm:col-span-2 lg:col-span-2' : ''
+                      } ${
+                        isNext
+                          ? 'bg-[#2a1f0a] border-[#fde047] ring-1 ring-[#fde047]/50 shadow-lg'
+                          : isClaimed
+                          ? 'bg-[#102016] border-[#22c55e]/60'
+                          : isJackpot
+                          ? 'bg-[#1b1409] border-[#d97706]/80'
+                          : 'bg-[#121714] border-[#26312a]'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-black/50 border border-[#fde047]/40 text-[10px] font-bold uppercase text-[#fde047]">
+                              Hari {tier.day}
+                            </span>
+                            {tier.badge && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#7f1d1d] text-[#fef08a] text-[9px] font-bold uppercase">
+                                {tier.badge}
+                              </span>
+                            )}
+                          </div>
+                          {isClaimed ? (
+                            <span className="text-[10px] font-bold text-[#4ade80]">✓ DIKLAIM</span>
+                          ) : isNext ? (
+                            <span className="text-[10px] font-bold text-[#fde047] animate-pulse">SIAP!</span>
+                          ) : null}
+                        </div>
+
+                        <div className="text-sm font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
+                          {tier.title}
+                        </div>
+
+                        {/* Primary Coin & XP Pills */}
+                        <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded bg-[#2e2208] border border-[#d97706] text-[#fde047]">
+                            🪙 +{tier.currency} KPN
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-[#132234] border border-[#0284c7] text-[#7dd3fc]">
+                            ⭐ +{tier.xp} XP
+                          </span>
+                        </div>
+
+                        {/* Multi-Item Bundle List */}
+                        <div className="space-y-1 pt-1 border-t border-white/10">
+                          <div className="flex items-center gap-1.5 text-[11px] text-white font-bold">
+                            <span className="text-base">{mainItem?.icon || '📦'}</span>
+                            <span className="truncate">
+                              {tier.itemQty}x {mainItem?.name || tier.itemCode}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {tier.bonusItems.map((b) => {
+                              const bDef = INDONESIAN_ITEMS[b.itemCode];
+                              return (
+                                <span
+                                  key={b.itemCode}
+                                  className="px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[10px] text-[#cbd5e1]"
+                                >
+                                  {bDef?.icon || '🎁'} {b.qty}x {bDef?.name || b.itemCode}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'survivorLevel', label: 'Level Tertinggi' },
+                    { id: 'zombieKills', label: 'Total Kill' },
+                    { id: 'survivalDays', label: 'Hari Bertahan' },
+                    { id: 'stageClearedLevel', label: 'Stage Defense' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSortBy(opt.id)}
+                    className={`px-3 py-1.5 rounded text-[11px] font-mono font-bold uppercase cursor-pointer border ${
+                      sortBy === opt.id
+                        ? 'bg-[#d97706] border-[#fde047] text-[#090c0a]'
+                        : 'bg-[#171e1a] border-[#2d3a31] text-[#cbd5e1]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {entries.length === 0 ? (
+                <div
+                  data-testid="leaderboard-empty-state"
+                  className="p-8 text-center bg-[#121714] border border-dashed border-[#2d3a31] rounded-lg space-y-2"
+                >
+                  <Trophy className="w-8 h-8 text-[#64748b] mx-auto" />
+                  <div className="text-sm font-mono font-bold text-[#e2e8f0]">
+                    Belum ada catatan peringkat pemain
+                  </div>
+                  <p className="text-xs text-[#94a3b8]">
+                    Klik <strong className="text-[#fde047]">Kirim Skor Saya</strong> atau mainkan AFTERFALL untuk mendaftarkan catatan bertahan hidupmu secara real-time!
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-[#26322b] rounded-lg bg-[#0f1411]">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead className="bg-[#18201c] text-[#94a3b8] uppercase text-[10px] sticky top-0">
+                      <tr>
+                        <th className="px-4 py-2.5">#</th>
+                        <th className="px-4 py-2.5">Penyintas</th>
+                        <th className="px-3 py-2.5 text-right">Level</th>
+                        <th className="px-3 py-2.5 text-right">Kills</th>
+                        <th className="px-3 py-2.5 text-right">Hari</th>
+                        <th className="px-3 py-2.5 text-right">Stage</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1f2923]">
+                      {entries.map((row, i) => {
+                        const isMe =
+                          (currentUid && row.uid === currentUid) ||
+                          row.displayName.toLowerCase() === currentDisplayName.toLowerCase();
+                        return (
+                          <tr
+                            key={row.uid}
+                            className={isMe ? 'bg-[#422006]/40 text-[#fef3c7]' : 'text-[#e2e8f0]'}
+                          >
+                            <td className="px-4 py-2.5 font-bold text-[#fde047]">#{i + 1}</td>
+                            <td className="px-4 py-2.5">
+                              <div className="font-bold flex items-center gap-1.5">
+                                <span>{row.displayName}</span>
+                                {row.evacuated && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#14532d] text-[#86efac] text-[9px]">
+                                    EVAC
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-[#94a3b8]">{row.profession}</div>
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-bold text-[#fde047]">
+                              Lv.{row.survivorLevel}
+                            </td>
+                            <td className="px-3 py-2.5 text-right text-[#f87171]">{row.zombieKills}</td>
+                            <td className="px-3 py-2.5 text-right text-[#38bdf8]">D{row.survivalDays}</td>
+                            <td className="px-3 py-2.5 text-right text-[#4ade80]">
+                              S{row.stageClearedLevel}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
   );
 };

@@ -257,14 +257,14 @@ export const GameModeSelectScreen: React.FC<{
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wide text-[#fde047]">
-                👑 Kampanye Level 1–8 (Boss Unlock)
+                👑 Kampanye 30 Level (5 Chapter · Boss Unlock)
               </span>
               <span className="px-2 py-0.5 text-[9px] font-mono font-bold uppercase rounded border text-[#fde047] bg-[#362608] border-[#eab308]/70">
-                TERBUKA: LV.1–{unlockedCampaignLevel}
+                TERBUKA: LV.1–{unlockedCampaignLevel} / 30
               </span>
             </div>
             <p className="text-xs font-mono text-[#d6d3cd]">
-              Pilih Level 1 s/d 8 · Pertahankan Markas dari serangan horde berkala, capai target zombie & kalahkan Boss Zombie untuk membuka level berikutnya + dapat Koin KPN!
+              Pilih Level 1 s/d 30 across 5 Chapter · Pertahankan Markas dari serangan horde berkala, capai target zombie & kalahkan Boss Zombie untuk membuka level berikutnya + dapat Koin KPN!
             </p>
           </div>
           <div className="flex items-center gap-1 text-xs font-mono font-bold text-[#fde047] shrink-0">

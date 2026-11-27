@@ -5,7 +5,6 @@ import {
   drawSpriteGenEntity,
   getSpriteAtlasMode,
   preloadCoreSpriteAtlases,
-  resolveEntitySpriteAtlasId,
 } from '../game/spriteAtlasLoader';
 import { CharacterAppearance, CompassDirection8 } from '../game/types';
 
@@ -282,31 +281,12 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       const walkSpeed = pose === 'run' ? 0.011 : pose === 'walk' ? 0.0075 : 0.004;
       const animCycle = (now * 0.0018) % 1;
       const targetBodyPx = Math.min(h * 0.72, w * 0.52);
-      const atlasScale = Math.max(1.2, targetBodyPx / 32);
       const procScale = Math.max(1.2, targetBodyPx / 42);
 
-      // In Main Menu diorama, show crisp high-res sprite-gen HD atlas when enabled; in Character Setup studio,
-      // keep live custom procedural pieces visible so every haircut/shirt/jacket/shoes tweak shows full-body!
-      const drewHeroAtlas =
-        variant === 'diorama' &&
-        getSpriteAtlasMode() === 'atlas_hd' &&
-        drawSpriteGenEntity(ctx, charX, charY, atlasScale, {
-          atlasId: resolveEntitySpriteAtlasId({
-            isZombie: false,
-            isPlayer: true,
-            gender: appearance.gender,
-            shirtColor: appearance.shirtColor,
-            jacketColor: appearance.jacketColor,
-          }),
-          compassDir,
-          animState,
-          timeSec: now * 0.001,
-          animProgress: animCycle,
-          hitFlash: pose === 'hurt' && animCycle < 0.28,
-        });
-
-      if (!drewHeroAtlas) {
-        drawAnatomicalPixelCharacter(ctx, charX, charY, procScale, {
+      // Always render the player hero via articulated custom pixel survivor so EVERY customize tweak
+      // (hair, skin, shirt, jacket, pants, shoes, backpack color, accessories) AND live weapon preview
+      // (Parang, Pistol, SMG, Shotgun, Sniper, Katana, Bow, etc.) reflects 100% accurately!
+      drawAnatomicalPixelCharacter(ctx, charX, charY, procScale, {
         isZombie: false,
         isPlayer: true,
         appearance,
@@ -336,11 +316,16 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
         animProgress: animCycle,
         hitFlash: pose === 'hurt' && animCycle < 0.28,
         equippedWeaponCode:
-          pose === 'shoot' && !equippedWeaponCode.includes('pistol') && !equippedWeaponCode.includes('senapan')
+          pose === 'shoot' &&
+          !equippedWeaponCode.includes('pistol') &&
+          !equippedWeaponCode.includes('senapan') &&
+          !equippedWeaponCode.includes('shotgun') &&
+          !equippedWeaponCode.includes('smg') &&
+          !equippedWeaponCode.includes('sniper') &&
+          !equippedWeaponCode.includes('busur')
             ? 'pistol_g2'
             : equippedWeaponCode,
-        });
-      }
+      });
 
       // 10. Subtle Drifting Ash & Sparks
       const emberCount = variant === 'studio' ? 6 : 16;

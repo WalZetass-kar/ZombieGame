@@ -108,6 +108,7 @@ export const MobileLandscapeHUD: React.FC<MobileLandscapeHUDProps> = ({
   onZoomChange,
 }) => {
   const [dismissedPortrait, setDismissedPortrait] = useState(false);
+  const [quickTrayOpen, setQuickTrayOpen] = useState(false);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [joystickActive, setJoystickActive] = useState(false);
   const joystickPointerId = useRef<number | null>(null);
@@ -290,109 +291,108 @@ export const MobileLandscapeHUD: React.FC<MobileLandscapeHUDProps> = ({
         style={{ opacity: hudSettings.hudOpacity }}
         className="fixed inset-0 z-20 pointer-events-none select-none touch-none"
       >
-        {/* QUICK UTILITY STRIP (Top-Center on Wide Landscape; Below Top-Right Pause/Menu on Compact Phones <740px to guarantee zero overlap with Clock/Weather) */}
+        {/* CLEAN COMPACT BOTTOM-CENTER UTILITY DOCK (Zero top-screen clutter — pinch-to-zoom replaces +/- buttons!) */}
         <div
-          className={`fixed flex items-center gap-1 pointer-events-auto ${
-            isVeryNarrowPortrait || viewportW < 740
-              ? 'top-13 right-2.5'
-              : 'top-2.5 left-1/2 -translate-x-1/2'
-          } ${isEditingHud ? 'opacity-40 pointer-events-none' : ''}`}
+          className={`fixed bottom-[max(10px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-auto ${
+            isEditingHud ? 'opacity-40 pointer-events-none' : ''
+          }`}
         >
-          <button
-            type="button"
-            data-testid="mobile-inventory-btn"
-            onClick={() => !isEditingHud && onOpenInventory()}
-            className="h-9 w-9 sm:h-8 sm:w-8 flex items-center justify-center rounded border bg-[#0e1210]/92 active:bg-[#1e2821] border-[#334036] text-[#fde047]"
-            aria-label="Inventory"
-          >
-            <Backpack className="w-4 h-4" />
-          </button>
-
-          {onOpenMarkasUpgrade && (
-            <button
-              type="button"
-              data-testid="mobile-base-house-btn"
-              onClick={() => !isEditingHud && onOpenMarkasUpgrade()}
-              className="h-9 w-9 sm:h-8 sm:w-8 flex items-center justify-center rounded border bg-[#291f0c]/95 active:bg-[#3f2f12] border-[#d97706] text-[#fde047]"
-              aria-label="Upgrade Rumah Markas"
+          {/* Collapsible 6-Slot Quick Bar (Opens ONLY when player taps Quick-Tray so ~80% of phone screen stays completely open!) */}
+          {hudSettings.showQuickSlots && (quickTrayOpen || isEditingHud) && (
+            <div
+              data-testid="mobile-quick-slots-bar"
+              onPointerDown={(e) => {
+                if (!isEditingHud) return;
+                e.stopPropagation();
+                onSelectHudElement?.('quickSlots');
+              }}
+              className={`flex gap-1 bg-[#0c0f0d]/92 border border-[#2a332d] rounded-md p-1 max-w-[calc(100vw-24px)] shadow-xl ${
+                isEditingHud
+                  ? selectedHudElement === 'quickSlots'
+                    ? 'ring-2 ring-[#f59e0b]'
+                    : 'ring-1 ring-dashed ring-[#64748b]'
+                  : ''
+              }`}
             >
-              <Home className="w-4 h-4" />
-            </button>
+              {quickSlots.map((qs) => {
+                const def = qs.itemCode ? INDONESIAN_ITEMS[qs.itemCode] : null;
+                const liveQty = qs.itemCode
+                  ? sim.inventory.filter((i) => i.itemCode === qs.itemCode).reduce((s, i) => s + i.quantity, 0)
+                  : 0;
+                const isEq = Boolean(
+                  qs.itemCode && sim.inventory.some((i) => i.itemCode === qs.itemCode && i.isEquipped)
+                );
+                const cdEnds = sim.quickSlotCooldowns?.[qs.slotIndex] || 0;
+                const cdPct = cdEnds > Date.now() ? Math.min(100, Math.round(((cdEnds - Date.now()) / 900) * 100)) : 0;
+                return (
+                  <button
+                    key={qs.slotIndex}
+                    type="button"
+                    data-testid={`mobile-quickslot-${qs.slotIndex + 1}`}
+                    onClick={() => !isEditingHud && onActivateQuickSlot?.(qs.slotIndex)}
+                    className={`relative overflow-hidden h-8 ${isCompactWidth ? 'min-w-[32px] px-1' : 'min-w-[36px] px-1.5'} rounded border flex items-center justify-center gap-0.5 text-[10px] font-mono ${
+                      isEq
+                        ? 'bg-[#1c281f] border-[#d97706] text-white'
+                        : liveQty > 0
+                        ? 'bg-[#131815]/95 active:bg-[#243128] border-[#334036] text-white'
+                        : 'bg-[#0d100e]/70 border-[#212923] text-[#555e57]'
+                    }`}
+                  >
+                    {cdPct > 0 && (
+                      <div
+                        className="absolute inset-x-0 bottom-0 bg-[#d97706]/35 pointer-events-none"
+                        style={{ height: `${cdPct}%` }}
+                      />
+                    )}
+                    <span className="relative z-10">{def?.icon || `${qs.slotIndex + 1}`}</span>
+                    {def && <span className="relative z-10 tabular-nums font-bold">{liveQty}</span>}
+                  </button>
+                );
+              })}
+            </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => !isEditingHud && onZoomChange(-0.12)}
-            className="h-9 w-9 sm:h-8 sm:w-8 flex items-center justify-center rounded border bg-[#0e1210]/92 active:bg-[#1e2821] border-[#334036] text-[#a8a29e]"
-            aria-label="Zoom out"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => !isEditingHud && onZoomChange(0.12)}
-            className="h-9 w-9 sm:h-8 sm:w-8 flex items-center justify-center rounded border bg-[#0e1210]/92 active:bg-[#1e2821] border-[#334036] text-[#a8a29e]"
-            aria-label="Zoom in"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* CUSTOM 6-SLOT QUICK ACCESS TOUCH BAR */}
-        {hudSettings.showQuickSlots && (
-          <div
-            data-testid="mobile-quick-slots-bar"
-            onPointerDown={(e) => {
-              if (!isEditingHud) return;
-              e.stopPropagation();
-              onSelectHudElement?.('quickSlots');
-            }}
-            className={`fixed pointer-events-auto flex gap-1 bg-[#0c0f0d]/90 border border-[#2a332d] rounded p-1 max-w-[calc(100vw-16px)] ${quickBarPositionClass} ${
-              isEditingHud
-                ? selectedHudElement === 'quickSlots'
-                  ? 'ring-2 ring-[#f59e0b]'
-                  : 'ring-1 ring-dashed ring-[#64748b]'
-                : ''
-            }`}
-          >
-            {quickSlots.map((qs) => {
-              const def = qs.itemCode ? INDONESIAN_ITEMS[qs.itemCode] : null;
-              const liveQty = qs.itemCode
-                ? sim.inventory.filter((i) => i.itemCode === qs.itemCode).reduce((s, i) => s + i.quantity, 0)
-                : 0;
-              const isEq = Boolean(
-                qs.itemCode && sim.inventory.some((i) => i.itemCode === qs.itemCode && i.isEquipped)
-              );
-              const cdEnds = sim.quickSlotCooldowns?.[qs.slotIndex] || 0;
-              const cdPct = cdEnds > Date.now() ? Math.min(100, Math.round(((cdEnds - Date.now()) / 900) * 100)) : 0;
-              return (
-                <button
-                  key={qs.slotIndex}
-                  type="button"
-                  data-testid={`mobile-quickslot-${qs.slotIndex + 1}`}
-                  onClick={() => !isEditingHud && onActivateQuickSlot?.(qs.slotIndex)}
-                  className={`relative overflow-hidden h-9 ${isCompactWidth ? 'min-w-[34px] px-1' : 'min-w-[38px] px-1.5'} rounded border flex items-center justify-center gap-0.5 text-[10px] font-mono ${
-                    isEq
-                      ? 'bg-[#1c281f] border-[#d97706] text-white'
-                      : liveQty > 0
-                      ? 'bg-[#131815]/95 active:bg-[#243128] border-[#334036] text-white'
-                      : 'bg-[#0d100e]/70 border-[#212923] text-[#555e57]'
-                  }`}
-                >
-                  {cdPct > 0 && (
-                    <div
-                      className="absolute inset-x-0 bottom-0 bg-[#d97706]/35 pointer-events-none"
-                      style={{ height: `${cdPct}%` }}
-                    />
-                  )}
-                  <span className="relative z-10">{def?.icon || `${qs.slotIndex + 1}`}</span>
-                  {def && <span className="relative z-10 tabular-nums font-bold">{liveQty}</span>}
-                </button>
-              );
-            })}
+          {/* Slim 3-Button Mini Pill: Quick-Slots Toggle · Inventory · Base Upgrade */}
+          <div className="flex items-center gap-1 bg-[#0b0f0d]/78 border border-[#2a342d]/80 rounded-full px-1.5 py-1 backdrop-blur-[2px]">
+            {hudSettings.showQuickSlots && (
+              <button
+                type="button"
+                data-testid="mobile-quicktray-toggle"
+                onClick={() => {
+                  soundEngine.playButtonClick();
+                  setQuickTrayOpen((v) => !v);
+                }}
+                className={`h-7 px-2.5 rounded-full text-[10px] font-mono font-bold transition-colors ${
+                  quickTrayOpen
+                    ? 'bg-[#ca8a04] text-[#090c0a]'
+                    : 'bg-[#151c17]/90 text-[#d6d3cd]'
+                }`}
+              >
+                {quickTrayOpen ? 'Tutup Slot' : 'Slot 1-6'}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="mobile-inventory-btn"
+              onClick={() => !isEditingHud && onOpenInventory()}
+              className="h-7 w-7 flex items-center justify-center rounded-full bg-[#151c17]/90 active:bg-[#1e2821] text-[#fde047]"
+              aria-label="Inventory"
+            >
+              <Backpack className="w-3.5 h-3.5" />
+            </button>
+            {onOpenMarkasUpgrade && (
+              <button
+                type="button"
+                data-testid="mobile-base-house-btn"
+                onClick={() => !isEditingHud && onOpenMarkasUpgrade()}
+                className="h-7 w-7 flex items-center justify-center rounded-full bg-[#291f0c]/90 active:bg-[#3f2f12] text-[#fde047]"
+                aria-label="Upgrade Rumah Markas"
+              >
+                <Home className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-        )}
+        </div>
 
         {/* BOTTOM-LEFT: 360° VIRTUAL ANALOG JOYSTICK (Draggable in Edit HUD Mode!) */}
         <div
@@ -559,41 +559,38 @@ export const MobileLandscapeHUD: React.FC<MobileLandscapeHUDProps> = ({
           </div>
           )}
 
-          {/* Ergonomic Arc Cluster around Main Attack Button */}
-          <div className="relative w-44 h-36">
-            {/* AIM / TARGET LOCK (Top-Right) */}
+          {/* Ergonomic Arc Cluster around Main Attack Button — clean & minimal! */}
+          <div className="relative w-40 h-32">
+            {/* AIM / TARGET LOCK (Compact Top-Right) */}
             <button
               type="button"
               data-testid="mobile-aim-btn"
               onClick={onToggleLockTarget}
-              className={`absolute top-0 right-1 w-12 h-12 rounded-full border-2 flex flex-col items-center justify-center transition-colors ${
+              className={`absolute top-0 right-1 w-10 h-10 rounded-full border flex flex-col items-center justify-center transition-colors ${
                 sim.lockedTargetZombieId
                   ? 'bg-[#ca8a04] border-[#fef08a] text-[#090c0a]'
-                  : 'bg-[#121714]/88 active:bg-[#222d26] border-[#3c4a3f] text-[#e7e5df]'
+                  : 'bg-[#121714]/70 active:bg-[#222d26] border-[#3c4a3f]/80 text-[#e7e5df]'
               }`}
               aria-label="Lock Target"
             >
-              <Crosshair className="w-4 h-4" />
-              <span className="text-[8px] font-mono font-bold leading-none mt-0.5">
-                {sim.lockedTargetZombieId ? 'LOCKED' : 'LOCK'}
-              </span>
+              <Crosshair className="w-3.5 h-3.5" />
             </button>
 
-            {/* INTERACT (Mid-Left above Dodge) */}
+            {/* CONTEXTUAL INTERACT — Visible ONLY when near an interactable object (car, loot, door, NPC, base!) */}
             <button
               type="button"
               data-testid="mobile-interact-btn"
               disabled={!cleanInteractLabel}
               onClick={onInteract}
-              className={`absolute top-3 left-4 w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center transition-all ${
+              className={`absolute top-2 left-3 w-13 h-13 rounded-full border-2 flex flex-col items-center justify-center transition-all ${
                 cleanInteractLabel
-                  ? 'bg-[#ca8a04] active:bg-[#eab308] border-[#fef08a] text-[#090c0a] scale-105'
-                  : 'bg-[#101411]/65 border-[#2c362e] text-[#5e6860]'
+                  ? 'bg-[#ca8a04] active:bg-[#eab308] border-[#fef08a] text-[#090c0a] scale-105 opacity-100 shadow-lg'
+                  : 'opacity-0 pointer-events-none scale-90'
               }`}
               aria-label="Interact"
             >
               <Hand className="w-4 h-4" />
-              <span className="text-[8px] font-mono font-bold leading-tight max-w-[46px] truncate mt-0.5">
+              <span className="text-[8px] font-mono font-bold leading-tight max-w-[44px] truncate mt-0.5">
                 {cleanInteractLabel || 'USE'}
               </span>
             </button>
@@ -604,15 +601,15 @@ export const MobileLandscapeHUD: React.FC<MobileLandscapeHUDProps> = ({
               data-testid="mobile-dodge-btn"
               disabled={dodgeCd > 0}
               onClick={onDodge}
-              className={`absolute bottom-0 left-0 w-13 h-13 rounded-full border-2 flex flex-col items-center justify-center transition-colors ${
+              className={`absolute bottom-0 left-1 w-12 h-12 rounded-full border flex flex-col items-center justify-center transition-colors ${
                 dodgeCd > 0
-                  ? 'bg-[#111512]/70 border-[#2a332c] text-[#606a62]'
-                  : 'bg-[#152028]/90 active:bg-[#0284c7] border-[#38bdf8]/70 text-[#bae6fd]'
+                  ? 'bg-[#111512]/55 border-[#2a332c] text-[#606a62]'
+                  : 'bg-[#152028]/78 active:bg-[#0284c7] border-[#38bdf8]/70 text-[#bae6fd]'
               }`}
               aria-label="Dodge Roll"
             >
               <Wind className="w-4 h-4" />
-              <span className="text-[8px] font-mono font-bold leading-none mt-0.5">ROLL</span>
+              <span className="text-[7px] font-mono font-bold leading-none mt-0.5">ROLL</span>
             </button>
 
             {/* MAIN ATTACK BUTTON (Bottom-Right, Large & Holdable) */}
@@ -635,7 +632,7 @@ export const MobileLandscapeHUD: React.FC<MobileLandscapeHUDProps> = ({
                 attackPointerId.current = null;
                 onAttackEnd();
               }}
-              className="absolute bottom-0 right-0 w-[72px] h-[72px] rounded-full bg-[#991b1b]/95 active:bg-[#dc2626] border-2 border-[#fca5a5] text-white flex flex-col items-center justify-center shadow-lg overflow-hidden"
+              className="absolute bottom-0 right-0 w-[68px] h-[68px] rounded-full bg-[#991b1b]/90 active:bg-[#dc2626] border-2 border-[#fca5a5] text-white flex flex-col items-center justify-center shadow-lg overflow-hidden"
               aria-label="Attack"
             >
               {atkCd > 0.05 && (
@@ -644,8 +641,8 @@ export const MobileLandscapeHUD: React.FC<MobileLandscapeHUDProps> = ({
                   style={{ height: `${Math.round(atkCd * 100)}%` }}
                 />
               )}
-              <Swords className="w-6 h-6 relative z-10" />
-              <span className="text-[9px] font-mono font-bold relative z-10 mt-0.5">ATTACK</span>
+              <Swords className="w-5 h-5 relative z-10" />
+              <span className="text-[8px] font-mono font-bold relative z-10 mt-0.5">ATTACK</span>
             </button>
           </div>
           </div>

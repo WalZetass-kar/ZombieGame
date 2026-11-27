@@ -1,8 +1,10 @@
 import {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   User,
@@ -26,6 +28,7 @@ export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'local_fallback';
 export interface FirebaseAuthResult {
   ok: boolean;
   fallbackToLocal?: boolean;
+  redirected?: boolean;
   error?: string;
   user?: {
     uid: string;
@@ -185,7 +188,58 @@ export async function loginWithFirebaseEmail(
   }
 }
 
+function isMobileOrInAppBrowser(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+  return coarse || /Android|iPhone|iPad|iPod|Mobile|WebView|FBAN|FBAV|Instagram|Line/i.test(ua);
+}
+
+export async function completeFirebaseRedirectSignIn(): Promise<FirebaseAuthResult | null> {
+  try {
+    const cred = await getRedirectResult(auth);
+    if (!cred?.user) return null;
+    const fbUser = cred.user;
+    void setDoc(
+      doc(db, 'users', fbUser.uid),
+      {
+        uid: fbUser.uid,
+        email: fbUser.email || '',
+        displayName: fbUser.displayName || 'Survivor',
+        photoURL: fbUser.photoURL || null,
+        lastLoginAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {});
+    return {
+      ok: true,
+      user: {
+        uid: fbUser.uid,
+        email: fbUser.email || 'survivor@afterfall.my.id',
+        displayName: fbUser.displayName || 'Survivor',
+        role: (fbUser.email || '').includes('admin') ? 'super_admin' : 'survivor',
+        provider: 'firebase_google',
+      },
+    };
+  } catch (err) {
+    const { message, fallbackToLocal } = classifyFirebaseAuthError(err);
+    return { ok: false, error: message, fallbackToLocal };
+  }
+}
+
 export async function loginWithFirebaseGoogle(): Promise<FirebaseAuthResult> {
+  // On mobile/touch/in-app browsers, signInWithRedirect is far more reliable than popup
+  // (avoids browser popup blockers & cross-origin popup teardown!)
+  if (isMobileOrInAppBrowser()) {
+    try {
+      await signInWithRedirect(auth, googleProvider);
+      return { ok: true, redirected: true };
+    } catch (err) {
+      const { message, fallbackToLocal } = classifyFirebaseAuthError(err);
+      return { ok: false, error: message, fallbackToLocal };
+    }
+  }
+
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     const fbUser = cred.user;
@@ -205,13 +259,31 @@ export async function loginWithFirebaseGoogle(): Promise<FirebaseAuthResult> {
       ok: true,
       user: {
         uid: fbUser.uid,
-        email: fbUser.email || 'survivor@afterfall.id',
+        email: fbUser.email || 'survivor@afterfall.my.id',
         displayName: fbUser.displayName || 'Survivor',
         role: (fbUser.email || '').includes('admin') ? 'super_admin' : 'survivor',
         provider: 'firebase_google',
       },
     };
   } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    // Automatic graceful fallback to Redirect whenever popup is blocked/interrupted by COOP or browser rules
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return { ok: true, redirected: true };
+      } catch (redirErr) {
+        const { message, fallbackToLocal } = classifyFirebaseAuthError(redirErr);
+        return { ok: false, error: message, fallbackToLocal };
+      }
+    }
     const { message, fallbackToLocal } = classifyFirebaseAuthError(err);
     return { ok: false, error: message, fallbackToLocal };
   }

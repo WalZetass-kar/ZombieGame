@@ -446,7 +446,10 @@ export function drawPixelCharacterSprite(
   }
 
   const mode = getSpriteAtlasMode();
-  const useAtlas = mode === 'atlas_hd';
+  // Keep Zombies & Bosses on crisp Sprite-Gen HD atlases, while Player Survivors always render via
+  // the live articulated pixel character so custom hair/clothes/backpack colors & live weapon swaps
+  // (Pistol, SMG, Shotgun, Sniper, Katana, etc.) update immediately in real time!
+  const useAtlas = mode === 'atlas_hd' && opts.isZombie;
   if (useAtlas) {
     const atlasId = resolveEntitySpriteAtlasId({
       isZombie: opts.isZombie,
@@ -810,6 +813,45 @@ export function drawPixelBuildingBackAndInterior2D(
     wallBase,
     wallShade
   );
+
+  // 2A-0. Authentic Nusantara Exterior Architectural Trim on Back Walls (Framed Glass Windows, Terracotta Eaves Lip & Siding Lines)
+  if (b.width >= 4 && b.depth >= 4) {
+    // Terracotta / Steel Roof Eaves Trim Lip along top of North & West cutaway walls
+    const eavesCol =
+      b.isMainBase && wallPartLevel >= 4
+        ? '#facc15'
+        : b.isMainBase && wallPartLevel === 3
+        ? '#38bdf8'
+        : b.zone === 'Puskesmas' || b.zone === 'Rumah Sakit'
+        ? '#059669'
+        : b.zone === 'Minimarket'
+        ? '#dc2626'
+        : '#9a3412';
+    const eavesShade = b.zone === 'Puskesmas' || b.zone === 'Rumah Sakit' ? '#065f46' : '#7c2d12';
+    drawIsoBox(ctx, minX - 0.14, minZ - 0.14, maxX + 0.12, minZ + wallThickness + 0.12, wallH, wallH + 0.16, camX, camZ, bufferW, bufferH, zoom, eavesCol, eavesShade, '#1c1917');
+    drawIsoBox(ctx, minX - 0.14, minZ - 0.14, minX + wallThickness + 0.12, maxZ + 0.12, wallH, wallH + 0.16, camX, camZ, bufferW, bufferH, zoom, eavesCol, eavesShade, '#1c1917');
+
+    // Framed Glass Windows with dark mullions & soft sky reflection along North back wall
+    const winCount = Math.max(1, Math.min(3, Math.floor(b.width / 3.4)));
+    for (let wi = 0; wi < winCount; wi++) {
+      const wx = minX + ((wi + 0.5) / winCount) * (b.width - 1.2) + 0.6;
+      const wPt = worldToIsoPixel(wx, wallH * 0.54, minZ + wallThickness + 0.02, camX, camZ, bufferW, bufferH, zoom);
+      const ww = Math.max(4, Math.round(5.5 * zoom));
+      const wh = Math.max(4, Math.round(4.8 * zoom));
+      fillPixelRect(ctx, wPt.px - Math.floor(ww / 2), wPt.py - Math.floor(wh / 2), ww, wh, '#1e3a5f', '#292524');
+      // Sky glint & window cross mullion
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(Math.round(wPt.px - ww * 0.35), Math.round(wPt.py - wh * 0.32), Math.max(1, Math.round(ww * 0.32)), Math.max(1, Math.round(wh * 0.28)));
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(Math.round(wPt.px), Math.round(wPt.py - wh / 2), 1, wh);
+      ctx.fillRect(Math.round(wPt.px - ww / 2), Math.round(wPt.py), ww, 1);
+    }
+
+    // Small AC condenser box / exterior pipe on modern shops/hospitals/houses
+    if (b.zone === 'Minimarket' || b.zone === 'Puskesmas' || b.zone === 'Rumah Sakit' || b.buildingStyle === 'city_office' || b.buildingStyle === 'hospital') {
+      drawIsoBox(ctx, minX - 0.36, minZ + 1.1, minX, minZ + 1.9, 0.55, 1.05, camX, camZ, bufferW, bufferH, zoom, '#e2e8f0', '#94a3b8', '#475569');
+    }
+  }
 
   // 2A. Tier-Distinct Architectural Details on Back Walls (Wood Beams -> Stone Pillars -> Iron Bastions -> Gold Steel Citadel!)
   if (b.isMainBase) {
@@ -1451,10 +1493,10 @@ export function drawPixelBuildingFrontAndRoof2D(
     ctx.restore();
   }
 
-  // Pixel Door at (b.doorX, b.doorZ) — Reflects Pintu tier (Kayu, Batu, Besi) or breached state
+  // Sculpted Framed Door with Side Pillars, Canopy Awning & Brass Handle at (b.doorX, b.doorZ)
   const doorBreached = b.parts?.pintu ? b.parts.pintu.health <= 0 : false;
   const doorTier = b.parts?.pintu?.tier || 'Kayu';
-  const doorHeight = doorBreached ? 0.14 : playerInFootprint ? 0.48 : 0.95;
+  const doorHeight = doorBreached ? 0.14 : playerInFootprint ? 0.48 : 1.02;
   const doorColor = doorBreached
     ? '#dc2626'
     : b.doorOpen
@@ -1465,12 +1507,17 @@ export function drawPixelBuildingFrontAndRoof2D(
     ? '#94a3b8'
     : '#7c2d12';
 
+  // Door jamb pillars flanking entry
+  drawIsoBox(ctx, b.doorX - 0.68, b.doorZ - 0.22, b.doorX - 0.48, b.doorZ + 0.22, 0, doorHeight + 0.14, camX, camZ, bufferW, bufferH, zoom, '#d6d3d1', '#78716c', '#292524');
+  drawIsoBox(ctx, b.doorX + 0.48, b.doorZ - 0.22, b.doorX + 0.68, b.doorZ + 0.22, 0, doorHeight + 0.14, camX, camZ, bufferW, bufferH, zoom, '#d6d3d1', '#78716c', '#292524');
+
+  // Door leaf
   drawIsoBox(
     ctx,
-    b.doorX - 0.5,
-    b.doorZ - 0.35,
-    b.doorX + 0.5,
-    b.doorZ + 0.35,
+    b.doorX - 0.48,
+    b.doorZ - 0.18,
+    b.doorX + 0.48,
+    b.doorZ + 0.18,
     0,
     doorHeight,
     camX,
@@ -1482,6 +1529,52 @@ export function drawPixelBuildingFrontAndRoof2D(
     doorColor,
     '#1c1917'
   );
+
+  // Brass doorknob & overhead sloped awning canopy (when not standing directly inside)
+  if (!doorBreached && !playerInFootprint) {
+    const knobPt = worldToIsoPixel(b.doorX + 0.26, doorHeight * 0.48, b.doorZ + 0.22, camX, camZ, bufferW, bufferH, zoom);
+    fillPixelRect(ctx, knobPt.px, knobPt.py, Math.max(1, Math.round(1.5 * zoom)), Math.max(1, Math.round(1.5 * zoom)), '#fde047');
+
+    // Striped shop/house canopy awning over entrance
+    const awningColor =
+      b.zone === 'Puskesmas' || b.zone === 'Rumah Sakit'
+        ? '#059669'
+        : b.zone === 'Minimarket'
+        ? '#dc2626'
+        : b.zone === 'Warung Kelontong' || b.zone === 'Pasar Tradisional'
+        ? '#ea580c'
+        : '#9a3412';
+    drawIsoBox(
+      ctx,
+      b.doorX - 0.88,
+      b.doorZ - 0.08,
+      b.doorX + 0.88,
+      b.doorZ + 0.66,
+      doorHeight + 0.06,
+      doorHeight + 0.2,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      awningColor,
+      '#e2e8f0',
+      '#1c1917'
+    );
+
+    // Potted tropical plant by doorway for authentic Indonesian home/shop feel
+    const potPt = worldToIsoPixel(b.doorX - 0.98, 0.04, b.doorZ + 0.45, camX, camZ, bufferW, bufferH, zoom);
+    const ps = Math.max(0.7, zoom);
+    fillPixelRect(ctx, potPt.px - 2 * ps, potPt.py - 2.5 * ps, 4 * ps, 2.5 * ps, '#9a3412', '#1c1917');
+    ctx.fillStyle = '#15803d';
+    ctx.beginPath();
+    ctx.arc(potPt.px, potPt.py - 4 * ps, 2.6 * ps, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.arc(potPt.px - 0.8 * ps, potPt.py - 4.8 * ps, 1.3 * ps, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // 4B. Animated Rotating Automated Defense Turrets + Front Corner Bastion Pillar
   if (b.isMainBase && bLevel >= 2 && !isWallBreached) {
@@ -1735,7 +1828,9 @@ export function drawPixelBuildingFrontAndRoof2D(
 }
 
 /**
- * Draws a 2D Isometric Pixel Art Indonesian Vehicle (Bajaj, Motor Bebek, Angkot, Pickup, Mobil Polisi, Ambulans).
+ * Draws a sculpted, detailed 2D Isometric Pixel Art Indonesian Vehicle
+ * (Sepeda, Motor Bebek, Bajaj, Mobil Sedan/Angkot, Pickup/Truk, Mobil Polisi, Ambulans)
+ * with rounded wheel arches, alloy hubs, sloped glass windshields, headlights, taillights, bumpers & roof gear.
  */
 function drawPixelVehicle2D(
   ctx: CanvasRenderingContext2D,
@@ -1747,104 +1842,159 @@ function drawPixelVehicle2D(
   bufferH: number,
   zoom: number
 ): void {
-  let vxHalf = 1.15;
-  let vzHalf = 0.75;
-  let bodyH = 1.05;
-  let topColor = '#3b82f6';
-  let leftColor = '#2563eb';
-  let rightColor = '#1d4ed8';
+  const s = Math.max(0.65, zoom);
+  const outline = isNearby ? '#86efac' : '#090c0a';
+  const centerGround = worldToIsoPixel(v.x, 0, v.z, camX, camZ, bufferW, bufferH, zoom);
   const nameLower = v.name.toLowerCase();
   const isBajaj = nameLower.includes('bajaj');
   const isAmbulans = nameLower.includes('ambulans') || v.type === 'van';
   const isPolisi = nameLower.includes('polisi') || nameLower.includes('patroli');
+  const isPickup = v.type === 'pickup' || v.type === 'truk';
+
+  // Helper: rounded rubber tire with metallic hubcap rim
+  const drawWheel = (wx: number, wy: number, r: number) => {
+    ctx.save();
+    ctx.fillStyle = '#090c0a';
+    ctx.beginPath();
+    ctx.ellipse(wx, wy, r * 1.18, r * 0.96, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#27272a';
+    ctx.beginPath();
+    ctx.ellipse(wx, wy, r * 0.92, r * 0.74, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.ellipse(wx, wy, r * 0.42, r * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
 
   if (v.type === 'bicycle') {
-    const centerGround = worldToIsoPixel(v.x, 0, v.z, camX, camZ, bufferW, bufferH, zoom);
-    const s = Math.max(1, Math.round(zoom));
-    const outline = isNearby ? '#86efac' : '#090c0a';
-    drawIsoDiamond(ctx, centerGround.px, centerGround.py, 6 * s, 3 * s, 'rgba(0,0,0,0.35)');
-    // Front & rear bicycle wheels
-    fillPixelRect(ctx, centerGround.px - 6 * s, centerGround.py - 3 * s, 3 * s, 3 * s, '#18181b', outline);
-    fillPixelRect(ctx, centerGround.px + 3 * s, centerGround.py - 3 * s, 3 * s, 3 * s, '#18181b', outline);
-    // Green steel frame & handlebars + basket
-    fillPixelRect(ctx, centerGround.px - 4 * s, centerGround.py - 6 * s, 8 * s, 2 * s, '#16a34a', outline);
-    fillPixelRect(ctx, centerGround.px + 2 * s, centerGround.py - 9 * s, 2 * s, 4 * s, '#d6d3d1', outline);
-    fillPixelRect(ctx, centerGround.px - 3 * s, centerGround.py - 8 * s, 3 * s, 2 * s, '#78350f', outline);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(centerGround.px, centerGround.py + 1 * s, 9 * s, 3.5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawWheel(centerGround.px - 5.5 * s, centerGround.py - 2 * s, 2.8 * s);
+    drawWheel(centerGround.px + 5.5 * s, centerGround.py - 2 * s, 2.8 * s);
+    ctx.save();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(2, 2.2 * s);
+    ctx.beginPath();
+    ctx.moveTo(centerGround.px - 5.5 * s, centerGround.py - 2 * s);
+    ctx.lineTo(centerGround.px - 1 * s, centerGround.py - 7 * s);
+    ctx.lineTo(centerGround.px + 4 * s, centerGround.py - 7 * s);
+    ctx.lineTo(centerGround.px + 5.5 * s, centerGround.py - 2 * s);
+    ctx.stroke();
+    ctx.strokeStyle = '#16a34a';
+    ctx.lineWidth = Math.max(1.2, 1.4 * s);
+    ctx.stroke();
+    // Seat & Handlebars
+    fillPixelRect(ctx, centerGround.px - 3 * s, centerGround.py - 8.5 * s, 3.2 * s, 1.4 * s, '#292524', '#090c0a');
+    fillPixelRect(ctx, centerGround.px + 2.8 * s, centerGround.py - 10 * s, 3.4 * s, 1.2 * s, '#e2e8f0', '#090c0a');
+    ctx.restore();
     return;
   }
 
+  if (v.type === 'motor') {
+    // Sleek sculpted Indonesian Motor Bebek / Trail Bike
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(centerGround.px, centerGround.py + 1 * s, 10 * s, 4 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawWheel(centerGround.px - 6.5 * s, centerGround.py - 2.2 * s, 3.2 * s);
+    drawWheel(centerGround.px + 6.5 * s, centerGround.py - 2.2 * s, 3.2 * s);
+    // Chrome exhaust + engine block
+    fillPixelRect(ctx, centerGround.px - 7 * s, centerGround.py - 3.5 * s, 7 * s, 1.8 * s, '#94a3b8', '#090c0a');
+    fillPixelRect(ctx, centerGround.px - 2 * s, centerGround.py - 5.5 * s, 5 * s, 3.5 * s, '#3f3f46', '#090c0a');
+    // Curved red chassis fairing + padded leather seat + front fork + headlight
+    ctx.save();
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(1, 1.1 * s);
+    ctx.beginPath();
+    ctx.moveTo(centerGround.px - 7.5 * s, centerGround.py - 6.5 * s);
+    ctx.lineTo(centerGround.px + 2 * s, centerGround.py - 7 * s);
+    ctx.lineTo(centerGround.px + 7.5 * s, centerGround.py - 9.5 * s);
+    ctx.lineTo(centerGround.px + 8.5 * s, centerGround.py - 5 * s);
+    ctx.lineTo(centerGround.px - 4 * s, centerGround.py - 4.5 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    fillPixelRect(ctx, centerGround.px - 6.5 * s, centerGround.py - 8.2 * s, 6.5 * s, 2.2 * s, '#18181b', '#090c0a');
+    fillPixelRect(ctx, centerGround.px + 4.5 * s, centerGround.py - 11.2 * s, 3.2 * s, 1.5 * s, '#cbd5e1', '#090c0a');
+    fillPixelRect(ctx, centerGround.px + 7.8 * s, centerGround.py - 8.5 * s, 2.2 * s, 2 * s, '#fef08a', '#090c0a');
+    return;
+  }
+
+  let vxHalf = 1.25;
+  let vzHalf = 0.78;
+  let bodyH = 1.05;
+  let topColor = '#3b82f6';
+  let leftColor = '#2563eb';
+  let rightColor = '#1d4ed8';
+  let stripeColor = '#93c5fd';
+
   if (isBajaj) {
-    vxHalf = 0.85;
+    vxHalf = 0.9;
     vzHalf = 0.65;
-    bodyH = 1.0;
+    bodyH = 1.08;
     topColor = '#f97316';
     leftColor = '#ea580c';
     rightColor = '#c2410c';
-  } else if (v.type === 'motor') {
-    vxHalf = 0.7;
-    vzHalf = 0.35;
-    bodyH = 0.72;
-    topColor = '#dc2626';
-    leftColor = '#b91c1c';
-    rightColor = '#991b1b';
-  } else if (v.type === 'mobil') {
-    vxHalf = 1.25;
-    vzHalf = 0.78;
-    bodyH = 1.02;
-    topColor = '#3b82f6';
-    leftColor = '#2563eb';
-    rightColor = '#1d4ed8';
-  } else if (v.type === 'pickup' || v.type === 'truk') {
-    vxHalf = 1.35;
+    stripeColor = '#fed7aa';
+  } else if (isPickup) {
+    vxHalf = 1.4;
     vzHalf = 0.82;
-    bodyH = 1.0;
+    bodyH = 1.06;
     topColor = '#52525b';
     leftColor = '#3f3f46';
     rightColor = '#27272a';
+    stripeColor = '#a1a1aa';
   } else if (isPolisi) {
-    topColor = '#e2e8f0';
-    leftColor = '#334155';
-    rightColor = '#1e293b';
+    vxHalf = 1.3;
+    vzHalf = 0.78;
+    bodyH = 1.02;
+    topColor = '#f8fafc';
+    leftColor = '#1e293b';
+    rightColor = '#0f172a';
+    stripeColor = '#eab308';
   } else if (isAmbulans) {
-    vxHalf = 1.4;
+    vxHalf = 1.45;
     vzHalf = 0.85;
-    bodyH = 1.25;
+    bodyH = 1.28;
     topColor = '#f8fafc';
     leftColor = '#e2e8f0';
     rightColor = '#cbd5e1';
+    stripeColor = '#dc2626';
   }
 
-  const outline = isNearby ? '#86efac' : '#090c0a';
-
-  // Ground shadow under vehicle
-  const centerGround = worldToIsoPixel(v.x, 0, v.z, camX, camZ, bufferW, bufferH, zoom);
-  drawIsoDiamond(
-    ctx,
+  // Soft rounded elliptical ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.beginPath();
+  ctx.ellipse(
     centerGround.px,
-    centerGround.py,
-    Math.round(vxHalf * ISO_TILE_W * 0.55 * zoom),
-    Math.round(vzHalf * ISO_TILE_H * 0.65 * zoom),
-    'rgba(0,0,0,0.38)'
+    centerGround.py + 1.5 * s,
+    Math.round(vxHalf * ISO_TILE_W * 0.56 * zoom),
+    Math.round(vzHalf * ISO_TILE_H * 0.66 * zoom),
+    0,
+    0,
+    Math.PI * 2
   );
+  ctx.fill();
 
-  // Wheels tucked neatly under chassis corners
-  const w1 = worldToIsoPixel(v.x - vxHalf * 0.6, 0.1, v.z + vzHalf * 0.88, camX, camZ, bufferW, bufferH, zoom);
-  const w2 = worldToIsoPixel(v.x + vxHalf * 0.6, 0.1, v.z + vzHalf * 0.88, camX, camZ, bufferW, bufferH, zoom);
-  const w3 = worldToIsoPixel(v.x + vxHalf * 0.88, 0.1, v.z - vzHalf * 0.55, camX, camZ, bufferW, bufferH, zoom);
-  const wheelR = Math.max(2, Math.round(2.5 * zoom));
-  fillPixelRect(ctx, w1.px - wheelR, w1.py - wheelR, wheelR * 2, wheelR * 2, '#18181b', '#090c0a');
-  fillPixelRect(ctx, w2.px - wheelR, w2.py - wheelR, wheelR * 2, wheelR * 2, '#18181b', '#090c0a');
-  fillPixelRect(ctx, w3.px - wheelR, w3.py - wheelR, wheelR * 2, wheelR * 2, '#18181b', '#090c0a');
+  // Metallic dark bumpers (front & rear overhang)
+  drawIsoBox(ctx, v.x - vxHalf - 0.08, v.z - vzHalf + 0.04, v.x + vxHalf + 0.08, v.z + vzHalf - 0.04, 0.14, 0.28, camX, camZ, bufferW, bufferH, zoom, '#334155', '#1e293b', '#090c0a');
 
-  // Lower Chassis
+  // Lower sculpted car body chassis
   drawIsoBox(
     ctx,
     v.x - vxHalf,
     v.z - vzHalf,
     v.x + vxHalf,
     v.z + vzHalf,
-    0.16,
-    bodyH * 0.58,
+    0.22,
+    bodyH * 0.56,
     camX,
     camZ,
     bufferW,
@@ -1856,42 +2006,121 @@ function drawPixelVehicle2D(
     outline
   );
 
-  // Upper Cabin / Windshield
-  if (v.type !== 'motor') {
-    drawIsoBox(
-      ctx,
-      v.x - vxHalf * 0.55,
-      v.z - vzHalf * 0.82,
-      v.x + vxHalf * 0.42,
-      v.z + vzHalf * 0.82,
-      bodyH * 0.58,
-      bodyH,
-      camX,
-      camZ,
-      bufferW,
-      bufferH,
-      zoom,
-      topColor,
-      '#1e3a5f',
-      '#172554',
-      outline
-    );
+  // Side accent trim stripe (Ambulance red band / Police gold stripe / Civilian body molding)
+  drawIsoBox(
+    ctx,
+    v.x - vxHalf - 0.01,
+    v.z - vzHalf - 0.01,
+    v.x + vxHalf + 0.01,
+    v.z + vzHalf + 0.01,
+    bodyH * 0.34,
+    bodyH * 0.43,
+    camX,
+    camZ,
+    bufferW,
+    bufferH,
+    zoom,
+    topColor,
+    stripeColor,
+    stripeColor
+  );
+
+  // Upper Cabin / Greenhouse (different profile for Pickup vs Ambulance vs Bajaj vs Sedan!)
+  if (isPickup) {
+    // Front cab + recessed open cargo bed in rear
+    drawIsoBox(ctx, v.x - vxHalf * 0.12, v.z - vzHalf * 0.84, v.x + vxHalf * 0.58, v.z + vzHalf * 0.84, bodyH * 0.56, bodyH * 1.02, camX, camZ, bufferW, bufferH, zoom, topColor, '#1e3a5f', '#0f2544', outline);
+    // Open truck bed floor + spare supply crate inside
+    drawIsoBox(ctx, v.x - vxHalf * 0.92, v.z - vzHalf * 0.72, v.x - vxHalf * 0.18, v.z + vzHalf * 0.72, bodyH * 0.44, bodyH * 0.58, camX, camZ, bufferW, bufferH, zoom, '#18181b', '#27272a', '#090c0a');
+    drawIsoBox(ctx, v.x - vxHalf * 0.78, v.z - vzHalf * 0.45, v.x - vxHalf * 0.32, v.z + vzHalf * 0.35, bodyH * 0.56, bodyH * 0.82, camX, camZ, bufferW, bufferH, zoom, '#92400e', '#78350f', '#451a03');
+  } else if (isAmbulans) {
+    // Full high-roof ambulance box + beveled cab windshield
+    drawIsoBox(ctx, v.x - vxHalf * 0.92, v.z - vzHalf * 0.86, v.x + vxHalf * 0.64, v.z + vzHalf * 0.86, bodyH * 0.56, bodyH * 1.06, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#cbd5e1', '#94a3b8', outline);
+    // Tinted front windshield panel
+    drawIsoBox(ctx, v.x + vxHalf * 0.35, v.z - vzHalf * 0.78, v.x + vxHalf * 0.67, v.z + vzHalf * 0.78, bodyH * 0.62, bodyH * 0.96, camX, camZ, bufferW, bufferH, zoom, '#1e3a5f', '#38bdf8', '#0c4a6e');
+  } else if (isBajaj) {
+    // Iconic dark canvas roof canopy over orange cab
+    drawIsoBox(ctx, v.x - vxHalf * 0.75, v.z - vzHalf * 0.82, v.x + vxHalf * 0.55, v.z + vzHalf * 0.82, bodyH * 0.56, bodyH * 1.0, camX, camZ, bufferW, bufferH, zoom, '#27272a', '#1e3a5f', '#18181b', outline);
+  } else {
+    // Sleek Sedan / Police Cabin with glass greenhouse & sky reflection highlight
+    drawIsoBox(ctx, v.x - vxHalf * 0.56, v.z - vzHalf * 0.82, v.x + vxHalf * 0.46, v.z + vzHalf * 0.82, bodyH * 0.56, bodyH * 0.98, camX, camZ, bufferW, bufferH, zoom, topColor, '#1e3a5f', '#172554', outline);
+    const glassGlint = worldToIsoPixel(v.x + vxHalf * 0.25, bodyH * 0.82, v.z + vzHalf * 0.6, camX, camZ, bufferW, bufferH, zoom);
+    fillPixelRect(ctx, glassGlint.px - 2 * s, glassGlint.py - 1 * s, 4 * s, 1.5 * s, 'rgba(186, 230, 253, 0.75)');
   }
 
-  // Ambulance Red Cross or Police Siren Bar
-  const roofCenter = worldToIsoPixel(v.x, bodyH + 0.08, v.z, camX, camZ, bufferW, bufferH, zoom);
+  // Sculpted Round Wheels with Silver Alloy Hubs drawn cleanly at lower fender arches
+  const wFront = worldToIsoPixel(v.x + vxHalf * 0.58, 0.14, v.z + vzHalf * 0.86, camX, camZ, bufferW, bufferH, zoom);
+  const wRear = worldToIsoPixel(v.x - vxHalf * 0.58, 0.14, v.z + vzHalf * 0.86, camX, camZ, bufferW, bufferH, zoom);
+  const wFarFront = worldToIsoPixel(v.x + vxHalf * 0.86, 0.14, v.z - vzHalf * 0.52, camX, camZ, bufferW, bufferH, zoom);
+  const wheelR = Math.max(2.4, 3.1 * s);
+  drawWheel(wFarFront.px, wFarFront.py, wheelR * 0.9);
+  drawWheel(wRear.px, wRear.py, wheelR);
+  drawWheel(wFront.px, wFront.py, wheelR);
+
+  // Dual Glowing Front Headlights & Front Grille
+  const hl1 = worldToIsoPixel(v.x + vxHalf + 0.02, bodyH * 0.4, v.z - vzHalf * 0.52, camX, camZ, bufferW, bufferH, zoom);
+  const hl2 = worldToIsoPixel(v.x + vxHalf + 0.02, bodyH * 0.4, v.z + vzHalf * 0.52, camX, camZ, bufferW, bufferH, zoom);
+  fillPixelRect(ctx, hl1.px - 1 * s, hl1.py - 1 * s, 2.2 * s, 1.8 * s, '#fef08a', '#090c0a');
+  fillPixelRect(ctx, hl2.px - 1 * s, hl2.py - 1 * s, 2.2 * s, 1.8 * s, '#fef08a', '#090c0a');
+
+  // Dual Rear Crimson Taillights
+  const tl1 = worldToIsoPixel(v.x - vxHalf - 0.02, bodyH * 0.42, v.z + vzHalf * 0.58, camX, camZ, bufferW, bufferH, zoom);
+  fillPixelRect(ctx, tl1.px - 1 * s, tl1.py - 1 * s, 2.2 * s, 1.8 * s, '#ef4444', '#090c0a');
+
+  // Roof Details: Ambulance Red Cross & Siren Lightbar OR Police Siren Bar
+  const roofCenter = worldToIsoPixel(v.x, bodyH * 1.06 + 0.06, v.z, camX, camZ, bufferW, bufferH, zoom);
   if (isAmbulans) {
-    fillPixelRect(ctx, roofCenter.px - 2, roofCenter.py - 1, 5, 2, '#dc2626');
-    fillPixelRect(ctx, roofCenter.px - 1, roofCenter.py - 2, 2, 5, '#dc2626');
+    fillPixelRect(ctx, roofCenter.px - 3 * s, roofCenter.py - 1 * s, 6 * s, 2 * s, '#dc2626');
+    fillPixelRect(ctx, roofCenter.px - 1 * s, roofCenter.py - 3 * s, 2 * s, 6 * s, '#dc2626');
+    const barPt = worldToIsoPixel(v.x + vxHalf * 0.3, bodyH * 1.1, v.z, camX, camZ, bufferW, bufferH, zoom);
+    fillPixelRect(ctx, barPt.px - 2.5 * s, barPt.py - 1 * s, 2.5 * s, 2 * s, '#ef4444', '#090c0a');
+    fillPixelRect(ctx, barPt.px, barPt.py - 1 * s, 2.5 * s, 2 * s, '#38bdf8', '#090c0a');
   } else if (isPolisi) {
-    fillPixelRect(ctx, roofCenter.px - 2, roofCenter.py - 1, 2, 2, '#ef4444');
-    fillPixelRect(ctx, roofCenter.px, roofCenter.py - 1, 2, 2, '#3b82f6');
+    fillPixelRect(ctx, roofCenter.px - 3 * s, roofCenter.py - 1 * s, 3 * s, 2.2 * s, '#ef4444', '#090c0a');
+    fillPixelRect(ctx, roofCenter.px, roofCenter.py - 1 * s, 3 * s, 2.2 * s, '#3b82f6', '#090c0a');
   }
 }
 
 /**
- * Draws a 2D Isometric Pixel Art Tropical Tree (Pohon Pisang, Kelapa, Beringin)
- * or Indonesian Street Prop (Tiang Listrik PLN, Tong Bakar).
+ * Helper: draws an organic multi-lobe pixel foliage tuft (never a flat rectangle!).
+ */
+function drawOrganicCanopyPuff(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  darkCol: string,
+  midCol: string,
+  hiCol: string,
+  outline = '#090c0a'
+): void {
+  ctx.save();
+  // Crisp silhouette rim
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx + 1, ry + 1, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Deep shaded underside
+  ctx.fillStyle = darkCol;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Mid foliage lobe shifted slightly up-left
+  ctx.fillStyle = midCol;
+  ctx.beginPath();
+  ctx.ellipse(cx - rx * 0.08, cy - ry * 0.14, rx * 0.86, ry * 0.78, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Sunlit upper-left leaf crown highlights
+  ctx.fillStyle = hiCol;
+  ctx.beginPath();
+  ctx.ellipse(cx - rx * 0.22, cy - ry * 0.34, rx * 0.45, ry * 0.36, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draws an organic sculpted 2D Isometric Pixel Art Tropical Tree (Pohon Pisang, Kelapa, Beringin)
+ * or Indonesian Street Prop (Tiang Listrik PLN + Lampu Jalan, Tong Bakar).
  */
 function drawPixelTreeOrProp2D(
   ctx: CanvasRenderingContext2D,
@@ -1909,51 +2138,158 @@ function drawPixelTreeOrProp2D(
   if (base.px < -60 || base.px > bufferW + 60 || base.py < -60 || base.py > bufferH + 60) return;
   const s = Math.max(0.58, zoom);
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-  ctx.fillRect(base.px - 5 * s, base.py - 2 * s, 10 * s, 3 * s);
+  // Soft elliptical ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(base.px, base.py + 0.5 * s, (kind === 'banyan' ? 9.5 : 6.5) * s, (kind === 'banyan' ? 3.8 : 2.6) * s, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   if (kind === 'pole') {
-    fillPixelRect(ctx, base.px - s, base.py - 24 * s, 2 * s, 24 * s, '#78716c', '#1c1917');
-    fillPixelRect(ctx, base.px - 5 * s, base.py - 22 * s, 10 * s, 2 * s, '#57534e', '#1c1917');
+    // Tapered Indonesian Concrete Utility Pole + Curved Streetlamp Arm + Ceramic Insulators
+    ctx.save();
+    ctx.fillStyle = '#090c0a';
+    ctx.fillRect(Math.round(base.px - 1.7 * s), Math.round(base.py - 26 * s), Math.max(3, Math.round(3.4 * s)), Math.round(26 * s));
+    ctx.fillStyle = '#78716c';
+    ctx.fillRect(Math.round(base.px - 1.1 * s), Math.round(base.py - 25.5 * s), Math.max(2, Math.round(2.2 * s)), Math.round(25 * s));
+    ctx.fillStyle = '#a8a29e';
+    ctx.fillRect(Math.round(base.px - 1.1 * s), Math.round(base.py - 25.5 * s), Math.max(1, Math.round(0.9 * s)), Math.round(25 * s));
+    // Warning stripe near base
+    fillPixelRect(ctx, base.px - 1.2 * s, base.py - 6 * s, 2.4 * s, 1.5 * s, '#eab308');
+    // Cross-arm & insulators
+    fillPixelRect(ctx, base.px - 5 * s, base.py - 22.5 * s, 10 * s, 1.6 * s, '#57534e', '#1c1917');
+    fillPixelRect(ctx, base.px - 4.5 * s, base.py - 24 * s, 1.4 * s, 1.5 * s, '#cbd5e1');
+    fillPixelRect(ctx, base.px + 3.2 * s, base.py - 24 * s, 1.4 * s, 1.5 * s, '#cbd5e1');
+    // Angled streetlamp hood & warm glowing bulb
+    fillPixelRect(ctx, base.px + 1 * s, base.py - 26 * s, 5.5 * s, 1.5 * s, '#334155', '#090c0a');
+    fillPixelRect(ctx, base.px + 4.8 * s, base.py - 24.5 * s, 2.2 * s, 1.4 * s, '#fef08a');
+    ctx.restore();
     return;
   }
 
   if (kind === 'drum') {
-    fillPixelRect(ctx, base.px - 3 * s, base.py - 8 * s, 6 * s, 8 * s, '#44403c', '#090c0a');
-    const flicker = Math.round(Math.sin(now * 0.015 + wx) * s);
-    fillPixelRect(ctx, base.px - 2 * s, base.py - (11 + flicker) * s, 4 * s, 3 * s, '#ea580c');
-    fillPixelRect(ctx, base.px - s, base.py - (10 + flicker) * s, 2 * s, 2 * s, '#fef08a');
+    // Cylindrical ribbed steel burning barrel with rust & dancing pixel fire
+    fillPixelRect(ctx, base.px - 3.5 * s, base.py - 8.5 * s, 7 * s, 8.5 * s, '#44403c', '#090c0a');
+    fillPixelRect(ctx, base.px - 3.5 * s, base.py - 6 * s, 7 * s, 1 * s, '#78716c');
+    fillPixelRect(ctx, base.px - 3.5 * s, base.py - 3 * s, 7 * s, 1 * s, '#78716c');
+    fillPixelRect(ctx, base.px - 2.2 * s, base.py - 7.5 * s, 2 * s, 5 * s, '#7c2d12'); // rust streak
+    const f1 = Math.sin(now * 0.016 + wx) * 1.6 * s;
+    const f2 = Math.cos(now * 0.022 + wz) * 1.2 * s;
+    ctx.fillStyle = '#ea580c';
+    ctx.beginPath();
+    ctx.moveTo(base.px - 3 * s, base.py - 8.5 * s);
+    ctx.lineTo(base.px + f2 * 0.5, base.py - 14.5 * s - f1);
+    ctx.lineTo(base.px + 3 * s, base.py - 8.5 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(base.px - 1.8 * s, base.py - 8.5 * s);
+    ctx.lineTo(base.px - f2 * 0.3, base.py - 12.2 * s - f1 * 0.7);
+    ctx.lineTo(base.px + 1.8 * s, base.py - 8.5 * s);
+    ctx.closePath();
+    ctx.fill();
     return;
   }
 
-  const trunkH = kind === 'coconut' ? 16 * s : kind === 'banyan' ? 12 * s : 9 * s;
-  const trunkW = kind === 'banyan' ? 3 * s : 2 * s;
-  // Living Wind-Sway Animation on Tree Canopy
-  const sway = Math.round(Math.sin(now * 0.0024 + wx * 0.55 + wz * 0.35) * 1.45 * s);
-  fillPixelRect(
-    ctx,
-    base.px - Math.floor(trunkW / 2),
-    base.py - trunkH,
-    trunkW,
-    trunkH,
-    kind === 'banana' ? '#4d7c0f' : '#5c3a21',
-    '#090c0a'
-  );
+  const sway = Math.sin(now * 0.0024 + wx * 0.55 + wz * 0.35) * 1.5 * s;
 
-  const topY = base.py - trunkH;
-  if (kind === 'banana') {
-    fillPixelRect(ctx, base.px - 8 * s + sway, topY - 3 * s, 16 * s, 4 * s, '#3f6212', '#090c0a');
-    fillPixelRect(ctx, base.px - 5 * s + sway, topY - 6 * s, 10 * s, 4 * s, '#65a30d', '#090c0a');
-  } else if (kind === 'coconut') {
-    fillPixelRect(ctx, base.px - 9 * s + sway, topY - 3 * s, 18 * s, 3 * s, '#15803d', '#090c0a');
-    fillPixelRect(ctx, base.px - 3 * s + sway, topY - 7 * s, 6 * s, 7 * s, '#16a34a', '#090c0a');
-    fillPixelRect(ctx, base.px - 2 * s + Math.round(sway * 0.5), topY, 2 * s, 2 * s, '#78350f');
-    fillPixelRect(ctx, base.px + s + Math.round(sway * 0.5), topY, 2 * s, 2 * s, '#78350f');
-  } else {
-    fillPixelRect(ctx, base.px - 10 * s + sway, topY - 4 * s, 20 * s, 6 * s, '#1e3a1e', '#090c0a');
-    fillPixelRect(ctx, base.px - 7 * s + sway, topY - 8 * s, 14 * s, 5 * s, '#274e27', '#090c0a');
-    fillPixelRect(ctx, base.px - 4 * s + sway, topY - 11 * s, 8 * s, 4 * s, '#346632', '#090c0a');
+  if (kind === 'coconut') {
+    // Curved segmented palm trunk arching gently + 6 radiating arched drooping palm fronds + coconuts!
+    const segs = 7;
+    let tipX = base.px;
+    let tipY = base.py;
+    for (let i = 0; i < segs; i++) {
+      const t = i / segs;
+      const nx = base.px + Math.sin(t * 1.15) * 3.6 * s + sway * t * 0.55;
+      const ny = base.py - (i + 1) * 2.5 * s;
+      const w = (2.8 - t * 0.9) * s;
+      fillPixelRect(ctx, nx - w / 2, ny, w, 2.7 * s, i % 2 === 0 ? '#6b4423' : '#57361b', '#090c0a');
+      tipX = nx;
+      tipY = ny;
+    }
+    // 6 graceful arched palm fronds radiating from crown
+    const frondAngles = [-2.75, -2.1, -1.2, -0.4, 0.25, 0.85];
+    ctx.save();
+    for (const ang of frondAngles) {
+      const len = 10.5 * s;
+      const ex = tipX + Math.cos(ang) * len + sway * 0.6;
+      const ey = tipY + Math.sin(ang) * len * 0.52 + 2.8 * s;
+      const ctrlX = (tipX + ex) * 0.5;
+      const ctrlY = Math.min(tipY, ey) - 3.6 * s;
+      ctx.strokeStyle = '#090c0a';
+      ctx.lineWidth = Math.max(2.6, 3.2 * s);
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, ex, ey);
+      ctx.stroke();
+      ctx.strokeStyle = ang < -1.0 ? '#16a34a' : '#15803d';
+      ctx.lineWidth = Math.max(1.6, 2.1 * s);
+      ctx.stroke();
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = Math.max(0.8, 0.9 * s);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Cluster of 3 brown coconuts tucked under fronds
+    fillPixelRect(ctx, tipX - 2.2 * s, tipY + 0.5 * s, 2.1 * s, 2.1 * s, '#78350f', '#090c0a');
+    fillPixelRect(ctx, tipX + 0.4 * s, tipY + 0.8 * s, 2.1 * s, 2.1 * s, '#92400e', '#090c0a');
+    fillPixelRect(ctx, tipX - 0.8 * s, tipY + 2 * s, 2 * s, 2 * s, '#78350f', '#090c0a');
+    return;
   }
+
+  if (kind === 'banana') {
+    // Tapered lush green banana stem + 5 broad curved arching leaves + yellow banana bunch!
+    fillPixelRect(ctx, base.px - 1.5 * s, base.py - 10 * s, 3 * s, 10 * s, '#4d7c0f', '#090c0a');
+    fillPixelRect(ctx, base.px - 0.6 * s, base.py - 9.5 * s, 1 * s, 9 * s, '#84cc16');
+    const topY = base.py - 10 * s;
+    const leafDirs = [-1, -0.55, 0, 0.55, 1];
+    ctx.save();
+    for (const d of leafDirs) {
+      const lx = base.px + d * 9 * s + sway * 0.7;
+      const ly = topY - (1 - Math.abs(d)) * 4.5 * s + Math.abs(d) * 2.5 * s;
+      ctx.fillStyle = d < 0 ? '#65a30d' : '#4d7c0f';
+      ctx.strokeStyle = '#090c0a';
+      ctx.lineWidth = Math.max(1, 1 * s);
+      ctx.beginPath();
+      ctx.ellipse((base.px + lx) * 0.5, (topY + ly) * 0.5 - 1.2 * s, 5.2 * s, 2.2 * s, d * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Hanging yellow banana cluster
+    fillPixelRect(ctx, base.px + 1.5 * s, topY + 1 * s, 2.6 * s, 3.2 * s, '#eab308', '#090c0a');
+    fillPixelRect(ctx, base.px + 2 * s, topY + 4 * s, 1.5 * s, 1.8 * s, '#881337');
+    return;
+  }
+
+  // Organic Banyan / Tropical Shade Tree: flared roots + textured bark trunk + 7 multi-lobe foliage puffs!
+  ctx.save();
+  ctx.fillStyle = '#5c3a21';
+  ctx.strokeStyle = '#090c0a';
+  ctx.lineWidth = Math.max(1, 1.1 * s);
+  ctx.beginPath();
+  ctx.moveTo(base.px - 4.4 * s, base.py + 0.5 * s);
+  ctx.lineTo(base.px - 2.1 * s, base.py - 5 * s);
+  ctx.lineTo(base.px - 2.4 * s, base.py - 13 * s);
+  ctx.lineTo(base.px + 2.4 * s, base.py - 13 * s);
+  ctx.lineTo(base.px + 2.1 * s, base.py - 5 * s);
+  ctx.lineTo(base.px + 4.4 * s, base.py + 0.5 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Bark highlight
+  ctx.fillStyle = '#855834';
+  ctx.fillRect(Math.round(base.px - 1.4 * s), Math.round(base.py - 12 * s), Math.max(1, Math.round(1.1 * s)), Math.round(11 * s));
+  ctx.restore();
+
+  const cy = base.py - 15 * s;
+  const cx = base.px + sway;
+  drawOrganicCanopyPuff(ctx, cx - 6.8 * s, cy + 1.4 * s, 5.4 * s, 4.1 * s, '#142b16', '#1e4220', '#2f632e');
+  drawOrganicCanopyPuff(ctx, cx + 6.8 * s, cy + 1.6 * s, 5.2 * s, 4.0 * s, '#142b16', '#1b3b1d', '#2b592a');
+  drawOrganicCanopyPuff(ctx, cx, cy + 2.2 * s, 6.8 * s, 4.5 * s, '#142b16', '#214822', '#336b32');
+  drawOrganicCanopyPuff(ctx, cx - 4.2 * s, cy - 2.8 * s, 5.6 * s, 4.2 * s, '#1a381b', '#275728', '#3f7f3c');
+  drawOrganicCanopyPuff(ctx, cx + 4.2 * s, cy - 2.5 * s, 5.2 * s, 4.0 * s, '#1a381b', '#244f25', '#397336');
+  drawOrganicCanopyPuff(ctx, cx, cy - 5.4 * s, 5.8 * s, 4.3 * s, '#1e4220', '#2e632d', '#4d8f44');
 }
 
 const STATIC_PIXEL_PROPS: Array<{
@@ -2074,79 +2410,219 @@ function drawPixelResourceNode2D(
     fillPixelRect(ctx, base.px - 3 * s + hop, base.py - 1 * s, 1.5 * s, 2 * s, '#291a0e');
     fillPixelRect(ctx, base.px + 1 * s + hop, base.py - 1 * s, 1.5 * s, 2 * s, '#291a0e');
   } else if (node.kind === 'rock_stone' || node.kind === 'rock_iron') {
+    // Sculpted Multi-Faceted Natural Rock / Iron Ore Boulder (NEVER a flat rectangle!)
     const isIron = node.kind === 'rock_iron';
     if (node.depleted) {
-      fillPixelRect(ctx, base.px - 3 * s, base.py - 2 * s, 6 * s, 2 * s, '#44403c', '#090c0a');
+      ctx.save();
+      ctx.fillStyle = '#44403c';
+      ctx.strokeStyle = '#090c0a';
+      ctx.lineWidth = Math.max(1, 0.9 * s);
+      ctx.beginPath();
+      ctx.ellipse(base.px - 2 * s, base.py - 0.5 * s, 2.6 * s, 1.4 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(base.px + 2.2 * s, base.py, 2.1 * s, 1.1 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
       return;
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.38)';
-    ctx.fillRect(base.px - 5 * s, base.py - 1 * s, 10 * s, 3 * s);
-    fillPixelRect(
-      ctx,
-      base.px - 5 * s,
-      base.py - 5 * s,
-      10 * s,
-      5 * s,
-      flash ? '#ffffff' : isIron ? '#475569' : '#78716c',
-      outline
-    );
-    fillPixelRect(
-      ctx,
-      base.px - 3 * s,
-      base.py - 8 * s,
-      7 * s,
-      4 * s,
-      flash ? '#e2e8f0' : isIron ? '#64748b' : '#a8a29e',
-      outline
-    );
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.36)';
+    ctx.beginPath();
+    ctx.ellipse(base.px, base.py + 0.8 * s, 7.6 * s, 2.9 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    // Main angular boulder silhouette
+    ctx.beginPath();
+    ctx.moveTo(base.px - 6.8 * s, base.py);
+    ctx.lineTo(base.px - 5.8 * s, base.py - 5.2 * s);
+    ctx.lineTo(base.px - 1.6 * s, base.py - 9.2 * s);
+    ctx.lineTo(base.px + 3.2 * s, base.py - 7.8 * s);
+    ctx.lineTo(base.px + 6.6 * s, base.py - 3.6 * s);
+    ctx.lineTo(base.px + 5.8 * s, base.py + 0.6 * s);
+    ctx.lineTo(base.px - 1.5 * s, base.py + 1.4 * s);
+    ctx.closePath();
+    ctx.fillStyle = flash ? '#ffffff' : isIron ? '#334155' : '#57534e';
+    ctx.fill();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(1, 1.15 * s);
+    ctx.stroke();
+
+    // Lit upper-left beveled rock facet
+    ctx.beginPath();
+    ctx.moveTo(base.px - 5.8 * s, base.py - 5.2 * s);
+    ctx.lineTo(base.px - 1.6 * s, base.py - 9.2 * s);
+    ctx.lineTo(base.px + 3.2 * s, base.py - 7.8 * s);
+    ctx.lineTo(base.px + 0.6 * s, base.py - 4.0 * s);
+    ctx.lineTo(base.px - 3.2 * s, base.py - 3.2 * s);
+    ctx.closePath();
+    ctx.fillStyle = flash ? '#f1f5f9' : isIron ? '#64748b' : '#a8a29e';
+    ctx.fill();
+
+    // Mid slope facet
+    ctx.beginPath();
+    ctx.moveTo(base.px - 5.8 * s, base.py - 5.2 * s);
+    ctx.lineTo(base.px - 3.2 * s, base.py - 3.2 * s);
+    ctx.lineTo(base.px + 0.6 * s, base.py - 4.0 * s);
+    ctx.lineTo(base.px - 1.5 * s, base.py + 1.0 * s);
+    ctx.lineTo(base.px - 6.4 * s, base.py - 0.2 * s);
+    ctx.closePath();
+    ctx.fillStyle = flash ? '#e2e8f0' : isIron ? '#475569' : '#78716c';
+    ctx.fill();
+
+    // Crevice crack & subtle moss tuft at foot
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = Math.max(0.8, 0.85 * s);
+    ctx.beginPath();
+    ctx.moveTo(base.px + 0.6 * s, base.py - 4.0 * s);
+    ctx.lineTo(base.px + 2.8 * s, base.py - 1.2 * s);
+    ctx.stroke();
+
     if (isIron) {
-      ctx.fillStyle = '#7dd3fc';
-      ctx.fillRect(Math.round(base.px - 2 * s), Math.round(base.py - 6 * s), Math.max(1, Math.round(2 * s)), Math.max(1, Math.round(s)));
-      ctx.fillRect(Math.round(base.px + 1 * s), Math.round(base.py - 4 * s), Math.max(1, Math.round(2 * s)), Math.max(1, Math.round(s)));
+      // Shimmering metallic ore veins & specular glint
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(Math.round(base.px - 2.6 * s), Math.round(base.py - 6.8 * s), Math.max(2, Math.round(2.6 * s)), Math.max(1, Math.round(1.4 * s)));
+      ctx.fillRect(Math.round(base.px + 1.2 * s), Math.round(base.py - 5.2 * s), Math.max(2, Math.round(2.4 * s)), Math.max(1, Math.round(1.3 * s)));
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(Math.round(base.px - 2.2 * s), Math.round(base.py - 6.8 * s), Math.max(1, Math.round(1.1 * s)), Math.max(1, Math.round(1 * s)));
+    } else {
+      // Small green moss patch on stone
+      ctx.fillStyle = '#3f6212';
+      ctx.fillRect(Math.round(base.px - 5.4 * s), Math.round(base.py - 1.5 * s), Math.max(2, Math.round(2.6 * s)), Math.max(1, Math.round(1.2 * s)));
     }
+    ctx.restore();
   } else if (node.kind === 'bush_berry' || node.kind === 'bush_herb') {
+    // Organic Multi-Lobe Berry / Medicinal Herb Bush
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(base.px - 4 * s, base.py - 1 * s, 8 * s, 2 * s);
-    fillPixelRect(
-      ctx,
-      base.px - 5 * s,
-      base.py - 5 * s,
-      10 * s,
-      5 * s,
-      flash ? '#ffffff' : node.depleted ? '#3f4a2e' : '#254d23',
-      outline
-    );
+    ctx.beginPath();
+    ctx.ellipse(base.px, base.py + 0.5 * s, 6.4 * s, 2.4 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const dark = flash ? '#cbd5e1' : node.depleted ? '#2e3823' : '#143318';
+    const mid = flash ? '#f1f5f9' : node.depleted ? '#3f4a2e' : '#1f5425';
+    const hi = flash ? '#ffffff' : node.depleted ? '#52603d' : '#357a38';
+    drawOrganicCanopyPuff(ctx, base.px - 3.6 * s, base.py - 2.8 * s, 3.6 * s, 2.8 * s, dark, mid, hi, outline);
+    drawOrganicCanopyPuff(ctx, base.px + 3.6 * s, base.py - 2.6 * s, 3.4 * s, 2.7 * s, dark, mid, hi, outline);
+    drawOrganicCanopyPuff(ctx, base.px, base.py - 4.4 * s, 4.2 * s, 3.2 * s, dark, mid, hi, outline);
     if (!node.depleted) {
       const dotColor = node.kind === 'bush_herb' ? '#34d399' : '#ef4444';
-      ctx.fillStyle = dotColor;
-      ctx.fillRect(Math.round(base.px - 3 * s), Math.round(base.py - 4 * s), Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.5 * s)));
-      ctx.fillRect(Math.round(base.px + 1 * s), Math.round(base.py - 3 * s), Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.5 * s)));
-      ctx.fillRect(Math.round(base.px - 1 * s), Math.round(base.py - 2 * s), Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.5 * s)));
+      const dotHi = node.kind === 'bush_herb' ? '#a7f3d0' : '#fca5a5';
+      const spots: [number, number][] = [[-3.2, -3.5], [1.6, -4.6], [-0.4, -2.4], [3.1, -2.5]];
+      for (const [dx, dy] of spots) {
+        fillPixelRect(ctx, base.px + dx * s, base.py + dy * s, 1.8 * s, 1.8 * s, dotColor);
+        ctx.fillStyle = dotHi;
+        ctx.fillRect(Math.round(base.px + dx * s), Math.round(base.py + dy * s), 1, 1);
+      }
     }
   } else {
-    // Choppable Tree (tree_wood, tree_bamboo, tree_coconut) with Wind Sway & Chop Shake!
+    // Organic Sculpted Choppable Trees (tree_wood, tree_bamboo, tree_coconut) with Wind Sway & Chop Shake!
     if (node.depleted) {
-      fillPixelRect(ctx, base.px - 2 * s, base.py - 3 * s, 4 * s, 3 * s, '#6b4423', '#090c0a');
-      fillPixelRect(ctx, base.px - 2 * s, base.py - 3 * s, 4 * s, s, '#b08968');
+      // Detailed wood stump with concentric ring top & roots
+      ctx.save();
+      ctx.fillStyle = '#5c3a21';
+      ctx.strokeStyle = '#090c0a';
+      ctx.lineWidth = Math.max(1, 0.9 * s);
+      ctx.beginPath();
+      ctx.moveTo(base.px - 3.2 * s, base.py + 0.5 * s);
+      ctx.lineTo(base.px - 2.2 * s, base.py - 3.4 * s);
+      ctx.lineTo(base.px + 2.2 * s, base.py - 3.4 * s);
+      ctx.lineTo(base.px + 3.2 * s, base.py + 0.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#c69c6d';
+      ctx.beginPath();
+      ctx.ellipse(base.px, base.py - 3.4 * s, 2.3 * s, 1.1 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
       return;
     }
-    const shake = flash ? Math.round(Math.sin(now * 0.09) * 2.5 * s) : 0;
-    const windSway = Math.round(Math.sin(now * 0.0026 + node.x * 0.4 + node.z * 0.3) * 1.4 * s) + shake;
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(base.px - 5 * s, base.py - 2 * s, 10 * s, 3 * s);
+    const shake = flash ? Math.sin(now * 0.09) * 2.5 * s : 0;
+    const windSway = Math.sin(now * 0.0026 + node.x * 0.4 + node.z * 0.3) * 1.4 * s + shake;
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(base.px, base.py + 0.8 * s, 7.6 * s, 3.0 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     if (node.kind === 'tree_bamboo') {
-      fillPixelRect(ctx, base.px - 2.5 * s + shake, base.py - 14 * s, 1.5 * s, 14 * s, flash ? '#ffffff' : '#65a30d', outline);
-      fillPixelRect(ctx, base.px + 0.5 * s + shake, base.py - 16 * s, 1.5 * s, 16 * s, flash ? '#ffffff' : '#4d7c0f', outline);
-      fillPixelRect(ctx, base.px - 6 * s + windSway, base.py - 17 * s, 12 * s, 4 * s, '#3f6212', outline);
+      // 4 Segmented Tropical Bamboo Culms with Ivory Node Rings + Feathery Leaf Sprays
+      const stalks: [number, number, string][] = [
+        [-3.2, 16, '#4d7c0f'],
+        [-1.0, 19, '#65a30d'],
+        [1.2, 17, '#4d7c0f'],
+        [3.1, 14, '#3f6212'],
+      ];
+      for (const [ox, h, col] of stalks) {
+        const sx = base.px + ox * s + shake * 0.6;
+        fillPixelRect(ctx, sx - 0.8 * s, base.py - h * s, 1.6 * s, h * s, flash ? '#ffffff' : col, outline);
+        for (let ny = 4; ny < h - 2; ny += 4) {
+          fillPixelRect(ctx, sx - 0.9 * s, base.py - ny * s, 1.8 * s, 0.7 * s, '#d9f99d');
+        }
+      }
+      drawOrganicCanopyPuff(ctx, base.px - 3.8 * s + windSway, base.py - 17.5 * s, 4.6 * s, 2.5 * s, '#2f4f12', '#4d7c0f', '#84cc16', outline);
+      drawOrganicCanopyPuff(ctx, base.px + 3.2 * s + windSway, base.py - 18.8 * s, 4.4 * s, 2.4 * s, '#2f4f12', '#65a30d', '#a3e635', outline);
     } else if (node.kind === 'tree_coconut') {
-      fillPixelRect(ctx, base.px - s + shake, base.py - 15 * s, 2 * s, 15 * s, flash ? '#ffffff' : '#5c3a21', outline);
-      fillPixelRect(ctx, base.px - 8 * s + windSway, base.py - 18 * s, 16 * s, 3 * s, '#15803d', outline);
-      fillPixelRect(ctx, base.px - 3 * s + windSway, base.py - 21 * s, 6 * s, 5 * s, '#16a34a', outline);
+      // Curved Ringed Coconut Palm + Arched Fronds + Coconuts
+      let tipX = base.px;
+      let tipY = base.py;
+      for (let i = 0; i < 6; i++) {
+        const t = i / 6;
+        const nx = base.px + Math.sin(t * 1.1) * 3.0 * s + shake * (0.4 + t * 0.6);
+        const ny = base.py - (i + 1) * 2.6 * s;
+        const w = (2.5 - t * 0.8) * s;
+        fillPixelRect(ctx, nx - w / 2, ny, w, 2.8 * s, flash ? '#ffffff' : i % 2 === 0 ? '#6b4423' : '#57361b', outline);
+        tipX = nx;
+        tipY = ny;
+      }
+      const frondAngles = [-2.7, -1.9, -1.0, -0.25, 0.45];
+      ctx.save();
+      for (const ang of frondAngles) {
+        const len = 9.5 * s;
+        const ex = tipX + Math.cos(ang) * len + windSway * 0.55;
+        const ey = tipY + Math.sin(ang) * len * 0.5 + 2.4 * s;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = Math.max(2.4, 3.0 * s);
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.quadraticCurveTo((tipX + ex) * 0.5, Math.min(tipY, ey) - 3.2 * s, ex, ey);
+        ctx.stroke();
+        ctx.strokeStyle = '#16a34a';
+        ctx.lineWidth = Math.max(1.4, 1.9 * s);
+        ctx.stroke();
+      }
+      ctx.restore();
+      fillPixelRect(ctx, tipX - 1.8 * s, tipY + 0.5 * s, 1.8 * s, 1.8 * s, '#78350f', '#090c0a');
+      fillPixelRect(ctx, tipX + 0.4 * s, tipY + 0.7 * s, 1.8 * s, 1.8 * s, '#92400e', '#090c0a');
     } else {
-      fillPixelRect(ctx, base.px - 1.5 * s + shake, base.py - 11 * s, 3 * s, 11 * s, flash ? '#ffffff' : '#5c3a21', outline);
-      fillPixelRect(ctx, base.px - 8 * s + windSway, base.py - 15 * s, 16 * s, 5 * s, flash ? '#bbf7d0' : '#1e3a1e', outline);
-      fillPixelRect(ctx, base.px - 6 * s + windSway, base.py - 19 * s, 12 * s, 5 * s, '#274e27', outline);
-      fillPixelRect(ctx, base.px - 3 * s + windSway, base.py - 22 * s, 6 * s, 3 * s, '#346632', outline);
+      // Sculpted Tropical Timber Tree: flared roots + shaded trunk + 5 overlapping rounded canopy lobes!
+      ctx.save();
+      ctx.fillStyle = flash ? '#ffffff' : '#5c3a21';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = Math.max(1, 1.05 * s);
+      ctx.beginPath();
+      ctx.moveTo(base.px - 3.8 * s + shake * 0.2, base.py + 0.4 * s);
+      ctx.lineTo(base.px - 1.8 * s + shake * 0.5, base.py - 4.5 * s);
+      ctx.lineTo(base.px - 2.0 * s + shake, base.py - 12.5 * s);
+      ctx.lineTo(base.px + 2.0 * s + shake, base.py - 12.5 * s);
+      ctx.lineTo(base.px + 1.8 * s + shake * 0.5, base.py - 4.5 * s);
+      ctx.lineTo(base.px + 3.8 * s + shake * 0.2, base.py + 0.4 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#855834';
+      ctx.fillRect(Math.round(base.px - 1.1 * s + shake * 0.6), Math.round(base.py - 11.5 * s), Math.max(1, Math.round(1 * s)), Math.round(10 * s));
+      ctx.restore();
+
+      const cy = base.py - 14.5 * s;
+      const cx = base.px + windSway;
+      const dC = flash ? '#86efac' : '#142b16';
+      const mC = flash ? '#bbf7d0' : '#214c22';
+      const hC = flash ? '#ffffff' : '#3a7a37';
+      drawOrganicCanopyPuff(ctx, cx - 5.4 * s, cy + 1.2 * s, 4.6 * s, 3.6 * s, dC, mC, hC, outline);
+      drawOrganicCanopyPuff(ctx, cx + 5.4 * s, cy + 1.4 * s, 4.5 * s, 3.5 * s, dC, mC, hC, outline);
+      drawOrganicCanopyPuff(ctx, cx, cy + 1.6 * s, 5.6 * s, 3.9 * s, dC, mC, hC, outline);
+      drawOrganicCanopyPuff(ctx, cx - 2.6 * s, cy - 2.8 * s, 4.8 * s, 3.7 * s, dC, '#295e2a', '#488d42', outline);
+      drawOrganicCanopyPuff(ctx, cx + 2.6 * s, cy - 2.4 * s, 4.6 * s, 3.5 * s, dC, '#265727', '#42833d', outline);
     }
   }
 
@@ -2859,6 +3335,25 @@ export function renderPixel2DWorld(
           sim.nearbyNpcId === npc.id ? '#facc15' : isStranded ? '#fb923c' : '#38bdf8'
         );
 
+        const npcAnimState =
+          npc.state === 'Fleeing'
+            ? 'Running'
+            : npc.state === 'Patrolling' || npc.state === 'Working'
+            ? 'Walking'
+            : npc.state === 'Combat'
+            ? npc.job === 'Guard' || npc.role === 'Petugas Keamanan'
+              ? 'Shooting'
+              : 'Attacking'
+            : 'Idle';
+        const npcWeapon =
+          npc.job === 'Guard' || npc.role === 'Petugas Keamanan'
+            ? 'pistol_g2'
+            : npc.job === 'Woodcutter'
+            ? 'kapak_sederhana'
+            : npc.job === 'Miner' || npc.job === 'Technician'
+            ? 'palu_besi'
+            : 'parang_baja';
+
         drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
           isZombie: false,
           isNpc: true,
@@ -2866,26 +3361,36 @@ export function renderPixel2DWorld(
           shirtColor: npc.shirtColor,
           pantsColor: npc.pantsColor,
           hairColor: npc.hairColor || '#18181b',
+          backpackStyle: npc.job === 'Scavenger' ? 'Ransel Taktis' : npc.role === 'Dokter' ? 'Tas Medis' : 'Tas Harian',
+          backpackColor: npc.role === 'Dokter' ? '#991b1b' : '#4c3e2c',
           compassDir: getCompassDirection8(npc.rotation),
-          animState: npc.state,
-          walkPhase: now * 0.008 + npc.spawnX,
-          equippedWeaponCode: npc.job === 'Guard' || npc.role === 'Petugas Keamanan' ? 'pistol_g2' : 'parang_baja',
+          animState: npcAnimState,
+          walkPhase: now * (npc.state === 'Fleeing' ? 0.014 : 0.0085) + npc.spawnX,
+          equippedWeaponCode: npcWeapon,
           npcRole: npc.role,
         });
 
+        const hpRatio = npc.health / Math.max(1, npc.maxHealth);
+        const isUnderAttack = npc.state === 'Fleeing' || npc.actionLabel?.includes('Diserang');
         const barW = 14;
         const bx = pt.px - Math.floor(barW / 2);
         const by = pt.py - Math.round(21 * zoom);
-        fillPixelRect(ctx, bx, by, barW, 2, '#090c0a', '#090c0a');
+        fillPixelRect(ctx, bx, by, barW, 2, '#090c0a', isUnderAttack ? '#ef4444' : '#090c0a');
         fillPixelRect(
           ctx,
           bx,
           by,
-          Math.max(1, Math.round((npc.health / Math.max(1, npc.maxHealth)) * barW)),
+          Math.max(1, Math.round(hpRatio * barW)),
           2,
-          '#22c55e'
+          hpRatio > 0.55 ? '#22c55e' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444'
         );
-        if (isStranded) {
+        if (isUnderAttack) {
+          // Pulsing red SOS badge when zombie attacks this NPC!
+          fillPixelRect(ctx, pt.px - 3, by - 8, 6, 6, Math.floor(now / 220) % 2 === 0 ? '#dc2626' : '#f97316', '#090c0a');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(pt.px, by - 7, 1, 3);
+          ctx.fillRect(pt.px, by - 3, 1, 1);
+        } else if (isStranded) {
           fillPixelRect(ctx, pt.px - 3, by - 8, 6, 6, '#d97706', '#090c0a');
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(pt.px, by - 7, 1, 3);

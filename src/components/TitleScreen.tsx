@@ -147,6 +147,10 @@ interface TitleScreenProps {
   metaProfile?: PersistentMetaProfile;
   onOpenShop?: () => void;
   onOpenLevelSelect?: () => void;
+  onOpenSquadLobby?: () => void;
+  onOpenSettings?: () => void;
+  squadMemberCount?: number;
+  pendingSocialNotifCount?: number;
 }
 
 const PROFESSIONS = [
@@ -257,6 +261,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   metaProfile,
   onOpenShop,
   onOpenLevelSelect,
+  onOpenSquadLobby,
+  onOpenSettings,
+  squadMemberCount = 1,
+  pendingSocialNotifCount = 0,
 }) => {
   const [screen, setScreen] = useState<
     'landing' | 'main_menu' | 'game_mode' | 'world_select' | 'world_config' | 'character_setup'
@@ -712,9 +720,36 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     }}
                     className="justify-start px-4 min-h-11"
                   >
-                    <span className="flex-1 text-left">Level Kampanye</span>
+                    <span className="flex-1 text-left">Kampanye (30 Lv)</span>
                     <span className="text-[10px] font-mono bg-[#0b1f13] px-1.5 py-0.5 rounded border border-[#4ade80]/50 text-[#bbf7d0]">
                       Lv.1–{metaProfile?.unlockedLevel || 1}
+                    </span>
+                  </GameButton>
+                )}
+
+                {onOpenSquadLobby && (
+                  <GameButton
+                    variant="secondary"
+                    size="md"
+                    fullWidth
+                    icon={<Users className="w-4 h-4 text-[#38bdf8]" />}
+                    data-testid="menu-squad-lobby-btn"
+                    onClick={() => {
+                      soundEngine.playButtonClick();
+                      onOpenSquadLobby();
+                    }}
+                    className="justify-start px-4 min-h-11 border-[#38bdf8]/50 hover:border-[#7dd3fc]"
+                  >
+                    <span className="flex-1 text-left">Squad & Teman</span>
+                    <span className="text-[10px] font-mono flex items-center gap-1">
+                      <span className="px-1.5 py-0.5 rounded bg-[#0c2130] border border-[#38bdf8]/50 text-[#7dd3fc]">
+                        {squadMemberCount}/4
+                      </span>
+                      {pendingSocialNotifCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#dc2626] text-white font-bold">
+                          +{pendingSocialNotifCount}
+                        </span>
+                      )}
                     </span>
                   </GameButton>
                 )}
@@ -746,7 +781,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   fullWidth
                   icon={<Settings className="w-4 h-4 text-[#a8a29e]" />}
                   data-testid="menu-settings"
-                  onClick={() => setActiveSubModal('settings')}
+                  onClick={() => {
+                    soundEngine.playButtonClick();
+                    if (onOpenSettings) onOpenSettings();
+                    else setActiveSubModal('settings');
+                  }}
                   className="justify-start px-4 min-h-11"
                 >
                   Settings

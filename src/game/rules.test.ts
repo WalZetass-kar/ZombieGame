@@ -2147,17 +2147,20 @@ test('AFTERFALL Progression: Survivor Level 1-50 XP, 12-Perk Tree, Stage Defense
   assert.equal(wave5.some((z) => z.archetype === 'boss'), true, 'Stage 5 must include Commander Boss');
   assert.ok(getStageLevelSpec(5).rewardXp > getStageLevelSpec(1).rewardXp);
 
-  // Daily Login 7-Day Streak blocks double claim on same calendar day, allows next day
+  // Daily Login 7-Day Streak blocks double claim on same calendar day, allows next day, and awards generous multi-item bundles
   const dr0 = createInitialDailyRewardState();
   assert.equal(canClaimDailyReward(dr0, '2026-11-25'), true);
   const claim1 = claimDailyRewardState(dr0, '2026-11-25');
   assert.equal(claim1.ok, true);
   assert.equal(claim1.tier?.day, 1);
+  assert.ok((claim1.tier?.currency || 0) >= 200, 'Day 1 daily coin reward should be >= 200 KPN');
+  assert.ok((claim1.tier?.bonusItems?.length || 0) >= 2, 'Day 1 daily reward should include multi-item bundle');
   assert.equal(claim1.next.streakDays, 1);
   assert.equal(canClaimDailyReward(claim1.next, '2026-11-25'), false, 'Same day must not double-claim');
   const claim2 = claimDailyRewardState(claim1.next, '2026-11-26');
   assert.equal(claim2.ok, true);
   assert.equal(claim2.tier?.day, 2);
+  assert.ok((claim2.tier?.currency || 0) >= 300, 'Day 2 daily coin reward should escalate generously');
   assert.equal(claim2.next.streakDays, 2);
 });
 
@@ -3202,10 +3205,13 @@ test('Gameplay Polish Overhaul: 3x3 Minecraft Grid Craft, Toroidal Wrap-Around, 
   const heavySpeed = calculatePlayerMovementSpeed(5.0, testAttrs, testSkills, true, false, 18, 20);
   assert.ok(heavySpeed < lightSpeed * 0.88, 'Heavy backpack (>=85%) must noticeably slow sprint speed');
 
-  // 7. Campaign Level 1-8 Boss Scaling & Unlock Progression
-  assert.equal(CAMPAIGN_LEVELS.length, 8);
-  assert.ok(getCampaignLevelSpec(8).bossHp > getCampaignLevelSpec(1).bossHp * 4);
-  assert.ok(getCampaignLevelSpec(8).zombieTarget > getCampaignLevelSpec(1).zombieTarget * 4);
+  // 7. Campaign Level 1-30 (5 Chapters) Boss Scaling & Unlock Progression + Sparse Open-World POIs
+  assert.equal(CAMPAIGN_LEVELS.length, 30);
+  assert.ok(buildings.length >= 60, `Expected >=60 sparse open-world POIs across map, got ${buildings.length}`);
+  assert.ok(getCampaignLevelSpec(30).bossHp > getCampaignLevelSpec(1).bossHp * 10);
+  assert.ok(getCampaignLevelSpec(30).zombieTarget > getCampaignLevelSpec(1).zombieTarget * 8);
+  assert.equal(getCampaignLevelSpec(1).chapter, 1);
+  assert.equal(getCampaignLevelSpec(30).chapter, 5);
   const p0 = createDefaultMetaProfile();
   assert.equal(p0.unlockedLevel, 1);
   const p1 = unlockNextCampaignLevel(p0, 1);

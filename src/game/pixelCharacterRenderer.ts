@@ -351,8 +351,24 @@ function rasterizeDeathPose(
   drawLimbSegment(CX + 10 * f, FOOT_Y - 6.2 - lift * 0.96, CX + 11.5 * f, FOOT_Y - 5.2 - lift, 1.8, 1.6, hairR, -f);
 }
 
+function isRangedWeaponCode(weaponCode: string): boolean {
+  const wep = (weaponCode || '').toLowerCase();
+  return (
+    wep.includes('pistol') ||
+    wep.includes('smg') ||
+    wep.includes('shotgun') ||
+    wep.includes('senapan') ||
+    wep.includes('rifle') ||
+    wep.includes('sniper') ||
+    wep.includes('plasma') ||
+    wep.includes('busur')
+  );
+}
+
 /**
  * Draws detailed held pixel-art weapon at the character's hand position.
+ * Distinct silhouettes for ALL 19 weapons: Pistol, SMG, Shotgun, Assault Rifle, Sniper,
+ * Plasma Rifle, Composite Bow, Katana, Spear, Sledgehammer, Axe, Knife, Club, Wrench, Parang.
  */
 function rasterizeWeapon(
   weaponCode: string,
@@ -365,93 +381,229 @@ function rasterizeWeapon(
   isGathering: boolean,
   swingPhase: number
 ): void {
-  const wep = weaponCode || 'parang_baja';
+  const wep = (weaponCode || 'parang_baja').toLowerCase();
   const f = flipX;
+  const PLASMA_GLOW = packRGBA(56, 189, 248, 255);
+  const PLASMA_CORE = packRGBA(224, 242, 254, 255);
+  const GOLD_COL = packRGBA(234, 179, 8, 255);
 
   if (wep.includes('pistol')) {
     const recoil = isShooting ? Math.sin(swingPhase * Math.PI) * 2.2 : 0;
     const gx = handX - recoil * f;
     const gy = handY - 1;
-    // Grip & receiver & slide
+    // Crisp tactical handgun grip + receiver + silver top slide
     px(gx, gy + 1, METAL_DARK);
     px(gx, gy + 2, METAL_DARK);
-    for (let i = 0; i <= 4; i++) {
-      px(gx + i * f, gy, i < 3 ? METAL_MID : METAL_HI);
-      px(gx + i * f, gy + 1, METAL_DARK);
+    px(gx + f, gy + 2, BELT_DARK); // trigger guard
+    for (let i = 0; i <= 5; i++) {
+      px(gx + i * f, gy - 1, i >= 1 ? METAL_HI : METAL_MID);
+      px(gx + i * f, gy, i < 2 ? METAL_MID : METAL_DARK);
     }
     if (isShooting && swingPhase < 0.55) {
-      const fx = gx + 6 * f;
-      pxFx(fx, gy, packRGBA(254, 240, 138, 255));
-      pxFx(fx + f, gy, packRGBA(250, 204, 21, 255));
-      pxFx(fx + 2 * f, gy, packRGBA(234, 88, 12, 230));
-      pxFx(fx + f, gy - 1, packRGBA(251, 146, 60, 220));
-      pxFx(fx + f, gy + 1, packRGBA(251, 146, 60, 220));
+      const fx = gx + 7 * f;
+      pxFx(fx, gy - 1, packRGBA(254, 240, 138, 255));
+      pxFx(fx + f, gy - 1, packRGBA(250, 204, 21, 255));
+      pxFx(fx + 2 * f, gy - 1, packRGBA(234, 88, 12, 230));
+      pxFx(fx + f, gy - 2, packRGBA(251, 146, 60, 220));
+      pxFx(fx + f, gy, packRGBA(251, 146, 60, 220));
     }
     return;
   }
 
-  if (wep.includes('senapan') || wep.includes('rifle') || wep.includes('shotgun')) {
-    const recoil = isShooting ? Math.sin(swingPhase * Math.PI) * 2.5 : 0;
+  if (wep.includes('smg')) {
+    const recoil = isShooting ? Math.sin(swingPhase * Math.PI) * 1.8 : 0;
     const gx = handX - recoil * f;
     const gy = handY - 1;
-    // Wooden/tactical stock behind hand
+    // Compact SMG receiver + stock + curved extended mag + short barrel
+    for (let i = -2; i <= 6; i++) {
+      px(gx + i * f, gy, i % 2 === 0 ? METAL_DARK : METAL_MID);
+      if (i >= 0 && i <= 4) px(gx + i * f, gy + 1, METAL_DARK);
+    }
+    // Extended curved magazine sticking down
+    px(gx + 3 * f, gy + 2, METAL_DARK);
+    px(gx + 3 * f, gy + 3, METAL_MID);
+    px(gx + 4 * f, gy + 4, METAL_DARK);
+    // Red-dot optic
+    px(gx + 1 * f, gy - 1, METAL_HI);
+    px(gx + 2 * f, gy - 1, packRGBA(239, 68, 68, 255));
+    if (isShooting && swingPhase < 0.65) {
+      const fx = gx + 8 * f;
+      pxFx(fx, gy, packRGBA(254, 249, 195, 255));
+      pxFx(fx + f, gy, packRGBA(250, 204, 21, 240));
+      pxFx(fx + f, gy - 1, packRGBA(249, 115, 22, 210));
+      pxFx(fx + f, gy + 1, packRGBA(249, 115, 22, 210));
+    }
+    return;
+  }
+
+  if (wep.includes('plasma')) {
+    const recoil = isShooting ? Math.sin(swingPhase * Math.PI) * 2.2 : 0;
+    const gx = handX - recoil * f;
+    const gy = handY - 1;
+    // Sci-fi heavy chassis + glowing cyan plasma coils
+    for (let i = -3; i <= 8; i++) {
+      px(gx + i * f, gy, METAL_DARK);
+      if (i >= -1 && i <= 6) px(gx + i * f, gy + 1, METAL_MID);
+      if (i >= 1 && i <= 5) px(gx + i * f, gy - 1, i % 2 === 0 ? PLASMA_GLOW : METAL_DARK);
+    }
+    px(gx + 3 * f, gy, PLASMA_CORE);
+    px(gx + 5 * f, gy, PLASMA_GLOW);
+    px(gx + 8 * f, gy, PLASMA_CORE);
+    if (isShooting && swingPhase < 0.7) {
+      const fx = gx + 10 * f;
+      for (let d = 0; d < 5; d++) {
+        pxFx(fx + d * f, gy, d < 2 ? PLASMA_CORE : PLASMA_GLOW);
+      }
+      pxFx(fx + f, gy - 1, PLASMA_GLOW);
+      pxFx(fx + f, gy + 1, PLASMA_GLOW);
+    }
+    return;
+  }
+
+  if (wep.includes('sniper')) {
+    const recoil = isShooting ? Math.sin(swingPhase * Math.PI) * 3.0 : 0;
+    const gx = handX - recoil * f;
+    const gy = handY - 1;
+    // Heavy precision sniper stock + extra-long fluted barrel + elevated scope + bipod
+    for (let i = -4; i <= 11; i++) {
+      px(gx + i * f, gy, i > 6 ? METAL_HI : METAL_DARK);
+      if (i <= 3) px(gx + i * f, gy + 1, i < 0 ? WOOD_DARK : METAL_MID);
+    }
+    // Elevated optical scope
+    px(gx + 0 * f, gy - 2, METAL_DARK);
+    px(gx + 1 * f, gy - 2, METAL_HI);
+    px(gx + 2 * f, gy - 2, METAL_HI);
+    px(gx + 3 * f, gy - 2, METAL_DARK);
+    px(gx + 1 * f, gy - 1, METAL_MID);
+    px(gx + 2 * f, gy - 1, METAL_MID);
+    // Muzzle brake + front bipod
+    px(gx + 12 * f, gy, METAL_DARK);
+    px(gx + 8 * f, gy + 1, METAL_DARK);
+    px(gx + 9 * f, gy + 2, METAL_DARK);
+    if (isShooting && swingPhase < 0.65) {
+      const fx = gx + 13 * f;
+      for (let d = 0; d < 5; d++) {
+        pxFx(fx + d * f, gy, d < 2 ? packRGBA(254, 249, 195, 255) : packRGBA(249, 115, 22, 230));
+      }
+      pxFx(fx + f, gy - 1, packRGBA(250, 204, 21, 240));
+      pxFx(fx + f, gy + 1, packRGBA(250, 204, 21, 240));
+    }
+    return;
+  }
+
+  if (wep.includes('shotgun')) {
+    const recoil = isShooting ? Math.sin(swingPhase * Math.PI) * 2.8 : 0;
+    const gx = handX - recoil * f;
+    const gy = handY - 1;
+    // Thick tactical pump-action shotgun: wooden stock + chunky double-line barrel + pump grip
     for (let i = -3; i <= 0; i++) {
-      px(gx + i * f, gy + 1, i === -3 ? WOOD_DARK : WOOD_MID);
+      px(gx + i * f, gy + 1, WOOD_MID);
       if (i <= -1) px(gx + i * f, gy + 2, WOOD_DARK);
     }
-    // Receiver + optic scope + long barrel
     for (let i = 0; i <= 8; i++) {
-      px(gx + i * f, gy, i % 2 === 0 ? METAL_DARK : METAL_MID);
-      if (i <= 4) px(gx + i * f, gy + 1, METAL_DARK);
+      px(gx + i * f, gy, METAL_DARK);
+      px(gx + i * f, gy + 1, i >= 3 && i <= 6 ? WOOD_HI : METAL_MID); // pump handle
     }
-    // Scope rail
+    if (isShooting && swingPhase < 0.65) {
+      const fx = gx + 10 * f;
+      for (let d = 0; d < 4; d++) {
+        pxFx(fx + d * f, gy, d < 2 ? packRGBA(254, 249, 195, 255) : packRGBA(234, 88, 12, 240));
+        pxFx(fx + d * f, gy - Math.min(2, d), packRGBA(251, 146, 60, 210));
+        pxFx(fx + d * f, gy + Math.min(2, d), packRGBA(251, 146, 60, 210));
+      }
+    }
+    return;
+  }
+
+  if (wep.includes('senapan') || wep.includes('rifle')) {
+    const recoil = isShooting ? Math.sin(swingPhase * Math.PI) * 2.4 : 0;
+    const gx = handX - recoil * f;
+    const gy = handY - 1;
+    // Assault / Hunting Rifle: stock + curved magazine + optic rail + long barrel
+    const isAssault = wep.includes('ss2') || wep.includes('serbu');
+    for (let i = -3; i <= 0; i++) {
+      px(gx + i * f, gy + 1, isAssault ? METAL_DARK : WOOD_MID);
+      if (i <= -1) px(gx + i * f, gy + 2, isAssault ? BELT_DARK : WOOD_DARK);
+    }
+    for (let i = 0; i <= 9; i++) {
+      px(gx + i * f, gy, i % 2 === 0 ? METAL_DARK : METAL_MID);
+      if (i <= 5) px(gx + i * f, gy + 1, METAL_DARK);
+    }
+    if (isAssault) {
+      px(gx + 2 * f, gy + 2, METAL_DARK);
+      px(gx + 3 * f, gy + 3, METAL_MID);
+    }
     px(gx + 1 * f, gy - 1, METAL_MID);
     px(gx + 2 * f, gy - 1, METAL_HI);
     px(gx + 3 * f, gy - 1, METAL_DARK);
     if (isShooting && swingPhase < 0.6) {
-      const fx = gx + 10 * f;
+      const fx = gx + 11 * f;
       for (let d = 0; d < 4; d++) {
         pxFx(fx + d * f, gy, d < 2 ? packRGBA(254, 249, 195, 255) : packRGBA(234, 88, 12, 220));
       }
       pxFx(fx + f, gy - 1, packRGBA(250, 204, 21, 240));
       pxFx(fx + f, gy + 1, packRGBA(250, 204, 21, 240));
-      pxFx(fx + 2 * f, gy - 2, packRGBA(249, 115, 22, 180));
-      pxFx(fx + 2 * f, gy + 2, packRGBA(249, 115, 22, 180));
     }
     return;
   }
 
-  // Melee weapons (Parang, Pisau, Tombak Bambu, Kapak, Palu)
+  if (wep.includes('busur')) {
+    // Recurve Tactical Composite Bow + Bowstring + Notched Arrow
+    const bx = handX + 2 * f;
+    const by = handY - 1;
+    drawPixelLine(bx - 1 * f, by - 5, bx + 1 * f, by - 2, WOOD_HI);
+    drawPixelLine(bx + 1 * f, by - 2, bx + 1 * f, by + 2, METAL_DARK);
+    drawPixelLine(bx + 1 * f, by + 2, bx - 1 * f, by + 5, WOOD_HI);
+    // String
+    const pull = isShooting ? Math.sin(swingPhase * Math.PI) * 2.5 : 0;
+    drawPixelLine(bx - 1 * f, by - 5, bx - (1 + pull) * f, by, METAL_HI);
+    drawPixelLine(bx - (1 + pull) * f, by, bx - 1 * f, by + 5, METAL_HI);
+    // Arrow
+    drawPixelLine(bx - (1 + pull) * f, by, bx + 5 * f, by, WOOD_MID);
+    px(bx + 6 * f, by, METAL_HI);
+    return;
+  }
+
+  // Melee weapons (Katana, Tombak, Kapak, Palu, Pisau, Tongkat, Perkakas, Parang)
+  const isKatana = wep.includes('katana');
   const isSpear = wep.includes('tombak') || wep.includes('bambu');
   const isAxe = wep.includes('kapak');
   const isHammer = wep.includes('palu');
   const isKnife = wep.includes('pisau');
+  const isClub = wep.includes('tongkat');
+  const isWrench = wep.includes('perkakas');
 
   if (isAttacking || isGathering) {
     // Dynamic slash angle sweep
     const baseAngle = isGathering
       ? -1.4 + swingPhase * 2.2
-      : -1.1 + swingPhase * 2.3;
-    const len = isSpear ? 13 : isKnife ? 6 : 9;
+      : -1.15 + swingPhase * 2.35;
+    const len = isSpear ? 14 : isKatana ? 12 : isKnife ? 6 : 9;
     const dirA = f > 0 ? baseAngle : Math.PI - baseAngle;
     const tipX = handX + Math.cos(dirA) * len;
     const tipY = handY + Math.sin(dirA) * len;
 
-    // Handle + Blade
-    const midX = handX + Math.cos(dirA) * (len * 0.35);
-    const midY = handY + Math.sin(dirA) * (len * 0.35);
-    drawPixelLine(handX, handY, midX, midY, isSpear ? WOOD_HI : WOOD_MID);
-    drawPixelLine(midX, midY, tipX, tipY, isSpear ? WOOD_HI : METAL_HI);
-    if (isAxe || isHammer) {
-      const pxPerp = -Math.sin(dirA) * 2.2;
-      const pyPerp = Math.cos(dirA) * 2.2;
+    const midX = handX + Math.cos(dirA) * (len * 0.3);
+    const midY = handY + Math.sin(dirA) * (len * 0.3);
+    drawPixelLine(handX, handY, midX, midY, isKatana ? BELT_DARK : isSpear ? WOOD_HI : WOOD_MID);
+    if (isKatana) {
+      px(midX, midY, GOLD_COL);
+      drawPixelLine(midX, midY, tipX, tipY, WHITE_COL);
+    } else if (isClub) {
+      drawPixelLine(midX, midY, tipX, tipY, WOOD_HI);
+    } else {
+      drawPixelLine(midX, midY, tipX, tipY, isSpear ? WOOD_HI : METAL_HI);
+    }
+    if (isAxe || isHammer || isWrench) {
+      const pxPerp = -Math.sin(dirA) * (isHammer ? 2.8 : 2.2);
+      const pyPerp = Math.cos(dirA) * (isHammer ? 2.8 : 2.2);
       drawPixelLine(tipX - pxPerp, tipY - pyPerp, tipX + pxPerp, tipY + pyPerp, isAxe ? METAL_HI : METAL_MID);
     }
 
     // Crisp pixel slash trail arc during peak melee strike
     if (isAttacking && swingPhase > 0.2 && swingPhase < 0.85) {
-      const arcCol = packRGBA(254, 240, 138, 220);
-      const arcCol2 = packRGBA(226, 232, 240, 170);
+      const arcCol = isKatana ? PLASMA_CORE : packRGBA(254, 240, 138, 220);
+      const arcCol2 = isKatana ? PLASMA_GLOW : packRGBA(226, 232, 240, 170);
       for (let k = -3; k <= 1; k++) {
         const a = dirA - k * 0.24 * f;
         const rx = handX + Math.cos(a) * (len + 1.5);
@@ -464,24 +616,43 @@ function rasterizeWeapon(
 
   // Idle / Walking carried pose
   const angleOffset = isBack ? -0.35 : 0.15;
-  if (isSpear) {
-    drawPixelLine(handX - 2 * f, handY + 5, handX + 5 * f, handY - 9, WOOD_HI);
+  if (isKatana) {
+    // Sleek long silver katana with wrapped black handle + golden tsuba guard
+    px(handX, handY + 2, BELT_DARK);
+    px(handX, handY + 1, BELT_DARK);
+    px(handX + f, handY, GOLD_COL);
+    drawPixelLine(handX + f, handY - 1, handX + 5 * f, handY - 11, WHITE_COL);
+    drawPixelLine(handX + f, handY, handX + 4 * f, handY - 10, METAL_MID);
+  } else if (isSpear) {
+    drawPixelLine(handX - 2 * f, handY + 5, handX + 5 * f, handY - 9, wep.includes('besi') ? METAL_MID : WOOD_HI);
     px(handX + 5 * f, handY - 10, METAL_HI);
-    px(handX + 3 * f, handY - 5, packRGBA(185, 28, 28, 255)); // red cloth wrap
+    px(handX + 6 * f, handY - 11, WHITE_COL);
+    px(handX + 3 * f, handY - 5, packRGBA(185, 28, 28, 255));
   } else if (isAxe) {
     drawPixelLine(handX, handY + 2, handX + 2 * f, handY - 7, WOOD_MID);
     px(handX + 3 * f, handY - 7, METAL_HI);
     px(handX + 4 * f, handY - 6, METAL_HI);
     px(handX + 3 * f, handY - 5, METAL_MID);
   } else if (isHammer) {
-    drawPixelLine(handX, handY + 2, handX + 1 * f, handY - 6, WOOD_MID);
-    for (let h = -1; h <= 2; h++) {
-      px(handX + (1 + h) * f, handY - 6, METAL_MID);
-      px(handX + (1 + h) * f, handY - 7, METAL_HI);
+    const isHeavy = wep.includes('godam') || wep.includes('brute');
+    drawPixelLine(handX, handY + 2, handX + 2 * f, handY - (isHeavy ? 8 : 6), WOOD_MID);
+    const hy = handY - (isHeavy ? 8 : 6);
+    for (let h = -1; h <= (isHeavy ? 3 : 2); h++) {
+      px(handX + (1 + h) * f, hy, METAL_MID);
+      px(handX + (1 + h) * f, hy - 1, METAL_HI);
+      if (isHeavy) px(handX + (1 + h) * f, hy + 1, METAL_DARK);
     }
   } else if (isKnife) {
     px(handX, handY + 1, WOOD_DARK);
     drawPixelLine(handX + f, handY, handX + 3 * f, handY - 3, METAL_HI);
+  } else if (isClub) {
+    drawPixelLine(handX, handY + 1, handX + 3 * f, handY - 7, WOOD_MID);
+    px(handX + 3 * f, handY - 8, WOOD_HI);
+    px(handX + 4 * f, handY - 7, WOOD_HI);
+  } else if (isWrench) {
+    drawPixelLine(handX, handY + 1, handX + 2 * f, handY - 6, METAL_MID);
+    px(handX + 1 * f, handY - 7, METAL_HI);
+    px(handX + 3 * f, handY - 7, METAL_HI);
   } else {
     // Classic curved Indonesian Parang machete
     px(handX, handY + 1, WOOD_DARK);
@@ -509,7 +680,8 @@ function rasterizeBackpack(
   flipX: number,
   isMilitaryEquipped: boolean
 ): void {
-  const effectiveStyle: CharacterBackpackStyle = isMilitaryEquipped ? 'Ransel Taktis' : style;
+  const effectiveStyle: CharacterBackpackStyle =
+    style === 'Tanpa Tas' && isMilitaryEquipped ? 'Ransel Taktis' : style;
   if (effectiveStyle === 'Tanpa Tas') return;
 
   const isBack = view === 'back' || view === 'back_34';
@@ -597,7 +769,7 @@ export function drawAnatomicalPixelCharacter(
   const pantsR = getRamp(opts.hitFlash ? '#fecaca' : opts.pantsColor || '#1e293b');
   const shoesR = getRamp(opts.hitFlash ? '#e2e8f0' : shoesColor);
   const hairR = getRamp(opts.hairColor || '#1c1917');
-  const packR = getRamp(opts.hasBackpack ? '#3b4632' : backpackColor);
+  const packR = getRamp(backpackColor || '#4c3e2c');
   const armorR = getRamp('#334155');
   const helmetR = getRamp('#364a2b');
 
@@ -710,21 +882,24 @@ export function drawAnatomicalPixelCharacter(
 
   const computeFoot = (sign: number) => {
     const s = strideSin * sign;
-    const lift = isMoving ? Math.max(0, strideCos * sign) * (isRunning ? 3.4 : 1.8) : 0;
-    const fxOffset =
-      view === 'front' || view === 'back'
-        ? sign * 0.4
-        : s * strideAmp * flipX;
-    const fyOffset =
-      view === 'front' || view === 'back'
-        ? s * (isRunning ? 2.4 : 1.5) - lift * 0.5
-        : -lift;
+    const lift = isMoving ? Math.max(0, strideCos * sign) * (isRunning ? 3.8 : 2.3) : 0;
+    const isCardinalFB = view === 'front' || view === 'back';
+    const fxOffset = isCardinalFB
+      ? sign * 0.45 + s * 0.4
+      : s * strideAmp * flipX * (isSide ? 1.08 : 0.92);
+    const fyOffset = isCardinalFB
+      ? s * (isRunning ? 3.0 : 2.0) - lift * 0.65
+      : s * (isSide ? 0.45 : 1.05) - lift;
     const fx = (sign < 0 ? leftHipX : rightHipX) + fxOffset;
     const fy = FOOT_Y - 1.5 + fyOffset;
-    // Anatomical knee bends slightly forward in direction of travel/facing
-    const kneeBend = (isCrouch ? 3.0 : isRunning ? 2.2 : 1.1) * (view === 'front' || view === 'back' ? 0 : flipX);
-    const kx = ((sign < 0 ? leftHipX : rightHipX) + fx) * 0.5 + kneeBend + (lift > 0.5 ? 1.2 * flipX : 0);
-    const ky = (hipY + fy) * 0.5 - (isCrouch ? 1.0 : 0) - lift * 0.25;
+    // Anatomical knee bends forward smoothly in direction of travel/facing
+    const kneeBend =
+      (isCrouch ? 3.0 : isRunning ? 2.5 : isMoving ? 1.6 : 0.8) * (isCardinalFB ? 0 : flipX);
+    const kx =
+      ((sign < 0 ? leftHipX : rightHipX) + fx) * 0.5 +
+      kneeBend +
+      (lift > 0.4 ? 1.35 * (isCardinalFB ? 0 : flipX) : 0);
+    const ky = (hipY + fy) * 0.5 - (isCrouch ? 1.0 : 0) - lift * 0.38;
     return { hx: sign < 0 ? leftHipX : rightHipX, hy: hipY, kx, ky, fx, fy };
   };
 
@@ -832,7 +1007,7 @@ export function drawAnatomicalPixelCharacter(
     }
 
     const wep = opts.equippedWeaponCode || 'parang_baja';
-    const isRanged = wep.includes('pistol') || wep.includes('senapan');
+    const isRanged = isRangedWeaponCode(wep);
 
     if (isShooting || (isAttacking && isRanged)) {
       // Braced two-handed / aimed combat shooting stance
@@ -904,24 +1079,90 @@ export function drawAnatomicalPixelCharacter(
       };
     }
 
-    // Natural Idle / Walk / Run arms with crisp elbow flare & waist negative-space silhouette
-    const backArmDir = view === 'front' || view === 'back' ? 0.35 : flipX;
-    const elbowBend = isRunning ? 2.6 : 1.25;
-    const idleFlare = isSide ? 0 : 1.9;
+    // Tactical Combat-Ready Ranged Stance (Idle / Walking / Running while holding Pistol, SMG, Rifle, Shotgun, Sniper, Bow!)
+    if (isRanged && !opts.isZombie) {
+      const gunBobY = isMoving ? Math.abs(strideCos) * (isRunning ? 1.4 : 0.85) : idleSway * 0.7;
+      const gunSwayX = isMoving ? strideSin * (isRunning ? 1.4 : 0.8) * flipX : 0;
+      const aimReach = (isSide ? 5.8 : view === 'front' || view === 'back' ? 2.6 : 4.8) * flipX;
+      const isOneHandPistol = wep.includes('pistol');
+      const freeSwing = isMoving ? -armSwing : 0;
+      const isCardinalFB = view === 'front' || view === 'back';
+      // Support arm swings naturally for pistol while moving, or braces two-handed for rifles/shotguns/SMG/bow!
+      const leftArm = isOneHandPistol && isMoving
+        ? {
+            sx: lShX,
+            sy: shoulderY,
+            ex: lShX + (isCardinalFB ? -1.8 : freeSwing * flipX * 0.55),
+            ey: shoulderY + 4.0 - Math.max(0, freeSwing) * 0.25,
+            hx: lShX + (isCardinalFB ? -1.4 : freeSwing * flipX * 1.05),
+            hy: shoulderY + (isRunning ? 5.8 : 7.6) - freeSwing * (isCardinalFB ? 0.55 : 0.35),
+          }
+        : {
+            sx: lShX,
+            sy: shoulderY,
+            ex: lShX + aimReach * 0.42 + gunSwayX * 0.4,
+            ey: shoulderY + 3.1 + gunBobY * 0.6,
+            hx: torsoCenterX + aimReach * 0.78 + gunSwayX,
+            hy: shoulderY + 2.4 + gunBobY,
+          };
+      return {
+        left: leftArm,
+        right: {
+          sx: rShX,
+          sy: shoulderY,
+          ex: rShX + aimReach * 0.38 + gunSwayX * 0.4,
+          ey: shoulderY + 2.9 + gunBobY * 0.6,
+          hx: torsoCenterX + aimReach + gunSwayX,
+          hy: shoulderY + 2.2 + gunBobY,
+        },
+      };
+    }
+
+    // Natural Articulated Idle / Walk / Run Arm Counter-Swing across ALL 8 DIRECTIONS!
+    // Left arm swings OPPOSITE to Left leg (strideSin < 0), Right arm OPPOSITE to Right leg (strideSin > 0)
+    const isCardinalFB = view === 'front' || view === 'back';
+    const swingXScale = isSide ? 1.15 : isCardinalFB ? 0.22 : 0.88;
+    const swingYScale = isCardinalFB ? 0.62 : 0.36;
+    const idleFlare = isSide ? 0 : 1.75;
+    const lSwing = isMoving ? armSwing : 0; // opposite of leftLeg (-strideSin)
+    const rSwing = isMoving ? -armSwing : 0; // opposite of rightLeg (+strideSin)
+    const elbowBend = isRunning ? 2.5 : isMoving ? 1.55 : 0.85;
+    const backArmDir = isCardinalFB ? 0.35 : flipX;
+
     return {
       left: {
-        sx: lShX, sy: shoulderY,
-        ex: lShX - (isSide ? armSwing * flipX * 0.55 : idleFlare) + (isSide ? -elbowBend * flipX * 0.3 : 0),
-        ey: shoulderY + 4.3 - Math.abs(armSwing) * 0.18 + idleSway,
-        hx: lShX - (isSide ? armSwing * flipX : idleFlare * 0.72) + elbowBend * backArmDir * 0.55,
-        hy: shoulderY + (isRunning ? 6.2 : 8.4) - (isSide ? armSwing * 0.25 : 0) + idleSway,
+        sx: lShX,
+        sy: shoulderY,
+        ex: lShX - idleFlare + lSwing * flipX * swingXScale * 0.58,
+        ey: shoulderY + 4.1 - Math.abs(lSwing) * 0.16 - lSwing * swingYScale * 0.4 + idleSway,
+        hx:
+          lShX -
+          idleFlare * 0.78 +
+          lSwing * flipX * swingXScale * 1.12 +
+          elbowBend * backArmDir * (isMoving ? 0.45 : 0.3),
+        hy:
+          shoulderY +
+          (isRunning ? 5.9 : 8.0) -
+          lSwing * swingYScale -
+          Math.max(0, lSwing) * 0.28 +
+          idleSway,
       },
       right: {
-        sx: rShX, sy: shoulderY,
-        ex: rShX + (isSide ? armSwing * flipX * 0.55 : idleFlare),
-        ey: shoulderY + 4.3 - Math.abs(armSwing) * 0.18 + idleSway,
-        hx: rShX + (isSide ? armSwing * flipX : idleFlare * 0.85) + (isRanged ? 1.8 * flipX : 0.75 * backArmDir),
-        hy: shoulderY + (isRunning ? 6.0 : 8.1) + (isSide ? armSwing * 0.25 : 0) + idleSway,
+        sx: rShX,
+        sy: shoulderY,
+        ex: rShX + idleFlare + rSwing * flipX * swingXScale * 0.58,
+        ey: shoulderY + 4.1 - Math.abs(rSwing) * 0.16 - rSwing * swingYScale * 0.4 - idleSway,
+        hx:
+          rShX +
+          idleFlare * 0.85 +
+          rSwing * flipX * swingXScale * 1.12 +
+          elbowBend * backArmDir * (isMoving ? 0.45 : 0.35),
+        hy:
+          shoulderY +
+          (isRunning ? 5.7 : 7.8) -
+          rSwing * swingYScale -
+          Math.max(0, rSwing) * 0.28 -
+          idleSway,
       },
     };
   };
@@ -1279,7 +1520,7 @@ export function drawAnatomicalPixelCharacter(
     const capR = getRamp('#1e293b');
     hSpan(headCenterY - 4.5, headCenterX - 3.5, headCenterX + 3.5, capR, -flipX);
     hSpan(headCenterY - 3.5, headCenterX - 4.0, headCenterX + 4.8 * flipX, capR, -flipX);
-  } else if (opts.hasHelmet) {
+  } else if (opts.hasHelmet && armorCosmetic !== 'Tanpa Visual Armor' && accessory === 'Tanpa Aksesori') {
     // Ballistic Kevlar Tactical Helmet with contoured dome, ear coverage & NVG mount
     hSpan(headCenterY - 5.2, headCenterX - 2.6, headCenterX + 2.6, helmetR, -flipX);
     hSpan(headCenterY - 4.2, headCenterX - 3.7, headCenterX + 3.7, helmetR, -flipX);

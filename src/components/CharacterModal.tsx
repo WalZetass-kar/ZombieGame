@@ -13,6 +13,8 @@ import {
   Shirt,
   Backpack,
   Eye,
+  ChevronLeft,
+  CheckCircle2,
 } from 'lucide-react';
 import { INDONESIAN_ITEMS } from '../game/itemsData';
 import { calculateEquipmentBonuses, calculateInventoryWeight } from '../game/rules';
@@ -35,12 +37,18 @@ import {
   InventoryItemInstance,
 } from '../game/types';
 import { CHARACTER_PRESET_SKINS } from '../game/worldEnvironment';
+import { MainMenuTabBar, MainMenuTabId } from './MainMenuTabBar';
 import { CharacterPreviewPose, PixelCharacterPreview } from './PixelCharacterPreview';
-import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
+import { GameButton, GameTabs, StatBar } from './ui/GameUI';
 
 interface CharacterModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSwitchMainTab?: (tab: MainMenuTabId) => void;
+  coins?: number;
+  dailyClaimable?: boolean;
+  squadMemberCount?: number;
+  pendingSocialCount?: number;
   characterName: string;
   setCharacterName: (name: string) => void;
   profession: string;
@@ -144,6 +152,11 @@ const ARMOR_COSMETICS: CharacterArmorCosmetic[] = [
 export const CharacterModal: React.FC<CharacterModalProps> = ({
   isOpen,
   onClose,
+  onSwitchMainTab,
+  coins,
+  dailyClaimable,
+  squadMemberCount,
+  pendingSocialCount,
   characterName,
   setCharacterName,
   profession,
@@ -209,23 +222,47 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   const currentDir = COMPASS_ORDER[dirIndex];
 
   return (
-    <GameModal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="AFTERFALL · Survivor Customization"
-      icon={<User className="w-5 h-5" />}
-      testId="character-modal"
-      headerRight={
-        <span className="text-[11px] font-mono text-[#d6d3cd] px-2 py-1 bg-[#0b0e0c] border border-[#2a322d] rounded">
-          {profession} · Day {dayCount}
-        </span>
-      }
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="AFTERFALL Character Studio"
+      data-testid="character-modal"
+      className="fixed inset-0 z-50 bg-[#080b09]/98 flex flex-col text-[#e7e5df] pointer-events-auto overflow-hidden"
     >
-      <div className="flex-1 flex flex-col sm:grid sm:grid-cols-12 overflow-y-auto sm:overflow-hidden min-h-0">
-        {/* LEFT: Full-Body Live Animated Pixel Studio & Presets */}
-        <div className="sm:col-span-5 p-3 sm:p-4 bg-[#0c0f0d] border-b sm:border-b-0 sm:border-r border-[#252d28] flex flex-col gap-2.5 sm:overflow-y-auto shrink-0 sm:shrink sm:min-h-0">
-          {/* Full-Body HD Pixel Art Stage (Wider & taller aspect so head-to-boots ALWAYS shows clearly!) */}
-          <div className="relative rounded overflow-hidden border border-[#2d3630] bg-[#0b0d0d]">
+      {/* DEDICATED FULL-SCREEN CHARACTER STUDIO TOP BAR WITH UNIFIED MAIN MENU TABS */}
+      <MainMenuTabBar
+        activeTab="character"
+        onSelectTab={onSwitchMainTab}
+        onBack={onClose}
+        title={`${characterName || 'Raka Pratama'} · ${profession}`}
+        subtitle="CHARACTER STUDIO · FULL-BODY LIVE"
+        coins={coins}
+        dailyClaimable={dailyClaimable}
+        squadMemberCount={squadMemberCount}
+        pendingSocialCount={pendingSocialCount}
+        rightSlot={
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden xl:inline text-[11px] font-mono text-[#d6d3cd] px-2 py-1 bg-[#141a16] border border-[#2a322d] rounded">
+              Day {dayCount} · {zombieKills} Kills
+            </span>
+            <GameButton
+              size="sm"
+              variant="success"
+              icon={<CheckCircle2 className="w-4 h-4" />}
+              data-testid="char-studio-save-btn"
+              onClick={onClose}
+            >
+              Simpan
+            </GameButton>
+          </div>
+        }
+      />
+
+      <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 overflow-y-auto lg:overflow-hidden min-h-0">
+        {/* LEFT: Full-Body Live Animated HD Diorama Stage (IDENTICAL to Main Menu Preview — Always Visible!) */}
+        <div className="lg:col-span-5 p-3 sm:p-5 bg-[#0b0f0d] border-b lg:border-b-0 lg:border-r border-[#252d28] flex flex-col gap-3 lg:overflow-y-auto shrink-0">
+          {/* Full-Body HD Diorama Stage — Crisp, Centered, Zero Cropping (shrink-0 prevents flex squeeze!) */}
+          <div className="relative shrink-0 rounded-md overflow-hidden border-2 border-[#2f3c33] bg-[#090b0d] shadow-2xl">
             <PixelCharacterPreview
               appearance={appearance}
               equippedWeaponCode={activeWeaponCode}
@@ -234,15 +271,15 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               hasBackpack={hasBackpack}
               compassDir={currentDir}
               pose={pose}
-              variant="studio"
-              width={440}
+              variant="diorama"
+              width={480}
               height={320}
-              className="border-0 rounded-none w-full aspect-[11/8] object-contain bg-[#0b0d0d]"
+              className="w-full block bg-[#090b0d]"
             />
             <div className="absolute top-2 left-2 px-2 py-0.5 bg-[#090b0a]/90 border border-[#2d3630] rounded text-[10px] font-mono text-[#ebe7df] flex items-center gap-1.5">
-              <Eye className="w-3 h-3 text-[#d97706]" />
-              <span className="font-bold truncate max-w-[120px]">{characterName || 'Survivor'}</span>
-              <span className="text-[#949e95]">· {currentDir}</span>
+              <Eye className="w-3 h-3 text-[#4ade80]" />
+              <span className="font-bold truncate max-w-[140px]">{characterName || 'Survivor'}</span>
+              <span className="text-[#fde047]">· {currentDir}</span>
             </div>
             <div className="absolute bottom-2 left-2 right-2 flex flex-wrap gap-1 pointer-events-none">
               <span className="px-1.5 py-0.5 bg-[#090b0a]/88 border border-[#2d3630] rounded text-[9px] font-mono text-[#d6d3cd]">
@@ -896,6 +933,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
           </div>
         </div>
       </div>
-    </GameModal>
+    </div>
   );
 };

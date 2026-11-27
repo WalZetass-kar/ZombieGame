@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   CloudSyncState,
+  completeFirebaseRedirectSignIn,
   getFirebaseIdToken,
   loadCoopSharedStorageFromCloud,
   loadPlayerCloudSnapshot,
@@ -24,6 +25,25 @@ import {
   submitGlobalLeaderboardScore,
   subscribeFirebaseAuth,
 } from './lib/firebaseSync';
+import {
+  FriendRequestRecord,
+  LobbyInviteRecord,
+  SocialUserProfile,
+  SquadLobbyState,
+  computePlayerFriendCode,
+  createOrUpdateSquadLobby,
+  dismissLobbyInvite,
+  joinSquadLobbyByCode,
+  launchSquadLobbyMatch,
+  leaveSquadLobby,
+  publishSocialProfile,
+  publishSquadInGamePosition,
+  setSquadMemberReady,
+  subscribeSocialRealtime,
+  subscribeSquadInGamePositions,
+  subscribeSquadLobbyRealtime,
+} from './lib/socialSquadService';
+import { SquadLobbyPanel } from './components/SquadLobbyPanel';
 import { getApiUrl, getWsUrl } from './lib/endpoints';
 import { getSpriteAtlasMode, setSpriteAtlasMode, SpriteAtlasMode } from './game/spriteAtlasLoader';
 import {
@@ -180,6 +200,8 @@ import { LeaderboardDailyModal } from './components/LeaderboardDailyModal';
 import { VictoryModal } from './components/VictoryModal';
 import { StoryIntroCinematic } from './components/StoryIntroCinematic';
 import { LevelSelectionModal, MainMenuShopModal } from './components/MainMenuShopModal';
+import { FullScreenSettingsPage } from './components/FullScreenSettingsPage';
+import { MainMenuTabId } from './components/MainMenuTabBar';
 import { executeMinecraftGridCraft } from './game/craftingGridSystem';
 import {
   CAMPAIGN_LEVELS,
@@ -380,6 +402,13 @@ export default function App() {
   const [activeWorldId, setActiveWorldId] = useState<string | null>(null);
   const [worldLoadError, setWorldLoadError] = useState<string | null>(null);
   const [exitNoSaveConfirm, setExitNoSaveConfirm] = useState(false);
+  const [saveExitConfirm, setSaveExitConfirm] = useState(false);
+  const [squadLobbyOpen, setSquadLobbyOpen] = useState(false);
+  const [activeSquadLobby, setActiveSquadLobby] = useState<SquadLobbyState | null>(null);
+  const [friendsList, setFriendsList] = useState<SocialUserProfile[]>([]);
+  const [friendRequests, setFriendRequests] = useState<FriendRequestRecord[]>([]);
+  const [lobbyInvites, setLobbyInvites] = useState<LobbyInviteRecord[]>([]);
+  const lastSquadStartNonceRef = useRef<number>(0);
   const [appearance, setAppearance] = useState<CharacterAppearance>(loadStoredAppearance);
   const [graphicsPreset, setGraphicsPreset] = useState<GraphicsPreset>('HIGH');
   const [pixelResolutionMode, setPixelResolutionMode] =
@@ -1480,8 +1509,13 @@ export default function App() {
     }
   }, [applySavedSnapshot]);
 
-  // Firebase Auth Session Listener & Automatic Cloud Firestore Save Hydration
+  // Firebase Auth Session Listener, Mobile Google Redirect Completion & Automatic Cloud Firestore Save Hydration
   useEffect(() => {
+    void completeFirebaseRedirectSignIn().then((redirRes) => {
+      if (redirRes?.ok && redirRes.user) {
+        setTitleInitialScreen('main_menu');
+      }
+    });
     const unsubscribe = subscribeFirebaseAuth((fbUser) => {
       if (!fbUser) {
         firebaseUidRef.current = null;
@@ -3823,6 +3857,9 @@ export default function App() {
 
   const handleGoogleLogin = async (): Promise<{ ok: boolean; error?: string }> => {
     const res = await loginWithFirebaseGoogle();
+    if (res.ok && res.redirected) {
+      return { ok: true };
+    }
     if (res.ok && res.user) {
       firebaseUidRef.current = res.user.uid;
       setFirebaseUid(res.user.uid);
@@ -4091,16 +4128,56 @@ export default function App() {
   );
 
   // Main Menu Armory Shop & Permanent Upgrades handlers
-  const handleBuyShopWeapon = useCallback((itemCode: string, price: number) => {
-    setMetaProfile((prev) => {
-      if (prev.coins < price || prev.ownedShopWeapons.includes(itemCode)) return prev;
-      return savePersistentMetaProfile({
-        ...prev,
-        coins: prev.coins - price,
-        ownedShopWeapons: [...prev.ownedShopWeapons, itemCode],
+  const handleEquipShopWeapon = useCallback(
+    (itemCode: string) => {
+      const sim = simRef.current;
+      const def = INDONESIAN_ITEMS[itemCode];
+      if (!def?.weaponStats) return;
+      let existing = sim.inventory.find((i) => i.itemCode === itemCode);
+      if (!existing) {
+        sim.inventory = addMaterialToInventory(sim.inventory, itemCode, 1);
+        existing = sim.inventory.find((i) => i.itemCode === itemCode);
+      }
+      if (existing) {
+        handleEquipItem(existing);
+      }
+      persistLocalSave();
+      handleHudTick();
+    },
+    [handleEquipItem, persistLocalSave, handleHudTick]
+  );
+
+  const handleBuyShopWeapon = useCallback(
+    (itemCode: string, price: number) => {
+      let bought = false;
+      setMetaProfile((prev) => {
+        if (prev.coins < price || prev.ownedShopWeapons.includes(itemCode)) return prev;
+        bought = true;
+        return savePersistentMetaProfile({
+          ...prev,
+          coins: prev.coins - price,
+          ownedShopWeapons: [...prev.ownedShopWeapons, itemCode],
+        });
       });
-    });
-  }, []);
+      const sim = simRef.current;
+      const def = INDONESIAN_ITEMS[itemCode];
+      if (def) {
+        if (!sim.inventory.some((i) => i.itemCode === itemCode)) {
+          sim.inventory = addMaterialToInventory(sim.inventory, itemCode, 1);
+        }
+        const newlyAdded = sim.inventory.find((i) => i.itemCode === itemCode);
+        if (newlyAdded && (def.weaponStats || def.equipmentStats)) {
+          handleEquipItem(newlyAdded);
+        }
+        if (bought) {
+          pushToast(sim, `Berhasil membeli & memakai ${def.name}!`, 'success');
+        }
+      }
+      persistLocalSave();
+      handleHudTick();
+    },
+    [handleEquipItem, persistLocalSave, handleHudTick]
+  );
 
   const handleBuyShopOutfit = useCallback(
     (outfitId: string, price: number, patch: Partial<CharacterAppearance>) => {
@@ -4277,6 +4354,82 @@ export default function App() {
     [characterName, controlSettings, difficulty, metaProfile, runRealLoadingSequence]
   );
 
+  // Browser tab-close / refresh guard while actively playing
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [gameState]);
+
+  // Real-Time Social Presence, Friend Requests & Squad Invites (Firestore)
+  useEffect(() => {
+    if (!firebaseUid) return;
+    const activeWep =
+      simRef.current.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats)
+        ?.itemCode || 'parang_baja';
+    const syncPresence = () => {
+      void publishSocialProfile({
+        uid: firebaseUid,
+        displayName: characterName || 'Survivor',
+        profession,
+        level: simRef.current.progression?.level || 1,
+        status: gameState === 'playing' ? 'in_game' : squadLobbyOpen ? 'in_lobby' : 'online',
+        lobbyCode: activeSquadLobby?.code || null,
+        equippedWeaponCode: activeWep,
+        appearance,
+      });
+    };
+    syncPresence();
+    const hb = window.setInterval(syncPresence, 45_000);
+    const unsubSocial = subscribeSocialRealtime(firebaseUid, {
+      onRequests: setFriendRequests,
+      onFriends: setFriendsList,
+      onInvites: setLobbyInvites,
+    });
+    return () => {
+      window.clearInterval(hb);
+      unsubSocial();
+    };
+  }, [firebaseUid, characterName, profession, appearance, gameState, squadLobbyOpen, activeSquadLobby?.code]);
+
+  // Real-Time 4-Player Squad Lobby Listener + Auto-Launch Match for Squadmates
+  useEffect(() => {
+    if (!activeSquadLobby?.code || !firebaseUid) return;
+    const unsub = subscribeSquadLobbyRealtime(activeSquadLobby.code, (nextLobby) => {
+      setActiveSquadLobby(nextLobby);
+      if (
+        nextLobby &&
+        nextLobby.status === 'in_game' &&
+        nextLobby.matchStartNonce > lastSquadStartNonceRef.current &&
+        nextLobby.hostUid !== firebaseUid
+      ) {
+        lastSquadStartNonceRef.current = nextLobby.matchStartNonce;
+        setSquadLobbyOpen(false);
+        if (nextLobby.gameMode === 'campaign') {
+          handleStartCampaignLevel(nextLobby.campaignLevel || 1);
+        } else {
+          handleStartNewGame();
+        }
+      }
+    });
+    return unsub;
+  }, [activeSquadLobby?.code, firebaseUid, handleStartCampaignLevel, handleStartNewGame]);
+
+  // Firestore Real-Time In-Game Squad Co-op Sync (Works 100% on Vercel without separate WS server!)
+  useEffect(() => {
+    if (gameState !== 'playing' || !activeSquadLobby?.code || !firebaseUid) return;
+    return subscribeSquadInGamePositions(activeSquadLobby.code, firebaseUid, (remotes) => {
+      simRef.current.remotePlayers = {
+        ...simRef.current.remotePlayers,
+        ...remotes,
+      };
+    });
+  }, [gameState, activeSquadLobby?.code, firebaseUid]);
+
   const handleCampaignLevelCleared = useCallback(
     (clearedLevel: number) => {
       const sim = simRef.current;
@@ -4352,9 +4505,28 @@ export default function App() {
       pushToast(sim, 'Hadiah harian hari ini sudah diklaim!', 'info');
       return;
     }
-    sim.currency = (sim.currency || 0) + res.tier.currency;
-    sim.inventory = addMaterialToInventory(sim.inventory, res.tier.itemCode, res.tier.itemQty);
-    awardSurvivorXpToSim(sim, res.tier.xp, `Hadiah Harian Hari ${res.tier.day}`);
+    const tier = res.tier;
+    sim.currency = (sim.currency || 0) + tier.currency;
+    sim.inventory = addMaterialToInventory(sim.inventory, tier.itemCode, tier.itemQty);
+    const unlockedWeapons: string[] = [];
+    if (INDONESIAN_ITEMS[tier.itemCode]?.weaponStats || INDONESIAN_ITEMS[tier.itemCode]?.equipmentStats) {
+      unlockedWeapons.push(tier.itemCode);
+    }
+    for (const bonus of tier.bonusItems || []) {
+      sim.inventory = addMaterialToInventory(sim.inventory, bonus.itemCode, bonus.qty);
+      if (INDONESIAN_ITEMS[bonus.itemCode]?.weaponStats || INDONESIAN_ITEMS[bonus.itemCode]?.equipmentStats) {
+        unlockedWeapons.push(bonus.itemCode);
+      }
+    }
+    // Credit Daily KPN coins & unlocked weapon/gear rewards to Main Menu Meta Profile too so players can spend right away!
+    setMetaProfile((prev) =>
+      savePersistentMetaProfile({
+        ...prev,
+        coins: prev.coins + tier.currency,
+        ownedShopWeapons: Array.from(new Set([...prev.ownedShopWeapons, ...unlockedWeapons])),
+      })
+    );
+    awardSurvivorXpToSim(sim, tier.xp, `Hadiah Harian Hari ${tier.day}`);
     sim.dailyReward = res.next;
     setDailyReward(res.next);
     try {
@@ -4362,17 +4534,38 @@ export default function App() {
     } catch {
       // ignore
     }
-    const itemDef = INDONESIAN_ITEMS[res.tier.itemCode];
-    pushLootNotification(sim, res.tier.itemCode, itemDef?.name || res.tier.itemCode, res.tier.itemQty);
+    const itemDef = INDONESIAN_ITEMS[tier.itemCode];
+    pushLootNotification(sim, tier.itemCode, itemDef?.name || tier.itemCode, tier.itemQty);
     soundEngine.playSkillLevelUp(true);
     pushToast(
       sim,
-      `Hadiah Hari ${res.tier.day} Diklaim! +${res.tier.currency} KPN · +${res.tier.xp} XP · +${res.tier.itemQty}x ${itemDef?.name || res.tier.itemCode}`,
+      `Hadiah Hari ${tier.day} Diklaim! +${tier.currency} KPN · +${tier.xp} XP · +${1 + (tier.bonusItems?.length || 0)} Paket Item!`,
       'success'
     );
     persistLocalSave();
     handleHudTick();
   }, [dailyReward, persistLocalSave, handleHudTick]);
+
+  const handleSwitchMainTab = useCallback((tab: MainMenuTabId) => {
+    setShopModalOpen(false);
+    setLevelSelectOpen(false);
+    setSquadLobbyOpen(false);
+    setActiveModal('none');
+    if (tab === 'character') {
+      setActiveModal('character');
+    } else if (tab === 'campaign') {
+      setLevelSelectOpen(true);
+    } else if (tab === 'squad') {
+      setSquadLobbyOpen(true);
+    } else if (tab === 'shop') {
+      setShopModalOpen(true);
+    } else if (tab === 'daily') {
+      setLeaderboardInitialTab('daily');
+      setActiveModal('daily');
+    } else if (tab === 'settings') {
+      setActiveModal('settings');
+    }
+  }, []);
 
   const nearbyContainers = simRef.current.containers.filter(
     (c) => Math.hypot(c.x - simRef.current.playerX, c.z - simRef.current.playerZ) <= 18
@@ -4470,6 +4663,13 @@ export default function App() {
                 ...payload,
               })
             );
+          }
+          if (activeSquadLobby?.code && firebaseUidRef.current) {
+            publishSquadInGamePosition(activeSquadLobby.code, firebaseUidRef.current, {
+              username: characterName || 'Survivor',
+              shirtColor: appearance.shirtColor,
+              ...payload,
+            });
           }
         }}
       />
@@ -4641,6 +4841,10 @@ export default function App() {
           metaProfile={metaProfile}
           onOpenShop={() => setShopModalOpen(true)}
           onOpenLevelSelect={() => setLevelSelectOpen(true)}
+          onOpenSquadLobby={() => setSquadLobbyOpen(true)}
+          onOpenSettings={() => setActiveModal('settings')}
+          squadMemberCount={activeSquadLobby ? Object.keys(activeSquadLobby.members || {}).length : 1}
+          pendingSocialNotifCount={friendRequests.length + lobbyInvites.length}
           tutorialProgress={tutorialProgress}
           onReplayTutorialFromMenu={(moduleId) => {
             const next = replayTutorialModule(tutorialProgressRef.current, moduleId, true);
@@ -4956,21 +5160,52 @@ export default function App() {
               {saveStatusText || 'Save Game'}
             </GameButton>
 
-            <GameButton
-              variant="amber"
-              fullWidth
-              icon={<Home className="w-4 h-4" />}
-              data-testid="pause-save-exit-btn"
-              onClick={async () => {
-                await handleSaveProgress();
-                setExitNoSaveConfirm(false);
-                setActiveModal('none');
-                setTitleInitialScreen('main_menu');
-                setGameState('title');
-              }}
-            >
-              Save & Exit to Main Menu
-            </GameButton>
+            {!saveExitConfirm ? (
+              <GameButton
+                variant="amber"
+                fullWidth
+                icon={<Home className="w-4 h-4" />}
+                data-testid="pause-save-exit-btn"
+                onClick={() => setSaveExitConfirm(true)}
+              >
+                Save & Exit to Main Menu
+              </GameButton>
+            ) : (
+              <div
+                data-testid="pause-save-exit-confirm-box"
+                className="p-2.5 bg-[#231b0b] border border-[#eab308]/75 rounded font-mono text-[11px] space-y-2"
+              >
+                <div className="text-[#fef08a] font-bold">
+                  Simpan progres & keluar ke Main Menu?
+                </div>
+                <div className="flex gap-1.5">
+                  <GameButton
+                    size="sm"
+                    variant="secondary"
+                    fullWidth
+                    onClick={() => setSaveExitConfirm(false)}
+                  >
+                    Batal
+                  </GameButton>
+                  <GameButton
+                    size="sm"
+                    variant="amber"
+                    fullWidth
+                    data-testid="pause-confirm-save-exit-btn"
+                    onClick={async () => {
+                      await handleSaveProgress();
+                      setSaveExitConfirm(false);
+                      setExitNoSaveConfirm(false);
+                      setActiveModal('none');
+                      setTitleInitialScreen('main_menu');
+                      setGameState('title');
+                    }}
+                  >
+                    Ya, Simpan & Keluar
+                  </GameButton>
+                </div>
+              </div>
+            )}
 
             {!exitNoSaveConfirm ? (
               <button
@@ -5038,328 +5273,93 @@ export default function App() {
         }}
       />
 
-      {/* IN-GAME SETTINGS MODAL */}
-      <GameModal
+      {/* FULL-SCREEN CATEGORIZED SETTINGS PAGE (MAIN MENU & IN-GAME) */}
+      <FullScreenSettingsPage
         isOpen={activeModal === 'settings'}
         onClose={() => setActiveModal('none')}
-        title="Settings"
-        icon={<SettingsIcon className="w-5 h-5" />}
-        maxWidthClass="max-w-md"
-        testId="ingame-settings-modal"
-      >
-        <div className="p-4 space-y-4 font-mono text-xs overflow-y-auto">
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-[#fde047] font-bold">
-              <span className="flex items-center gap-1.5">
-                <Volume2 className="w-3.5 h-3.5" /> Audio
-              </span>
-              <button
-                type="button"
-                onClick={() => handleUpdateAudioSettings({ isMuted: !audioSettings.isMuted })}
-                className="underline cursor-pointer"
-              >
-                {audioSettings.isMuted ? 'Unmute' : 'Mute'}
-              </button>
-            </div>
-            {(
-              [
-                ['Master', 'masterVolume', audioSettings.masterVolume],
-                ['SFX', 'sfxVolume', audioSettings.sfxVolume],
-                ['Ambient', 'ambientVolume', audioSettings.ambientVolume],
-                ['Music', 'musicVolume', audioSettings.musicVolume],
-              ] as const
-            ).map(([label, key, val]) => (
-              <div key={key} className="flex items-center justify-between gap-3">
-                <span className="w-16 text-[#a8a29e]">{label}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(val * 100)}
-                  onChange={(e) =>
-                    handleUpdateAudioSettings({ [key]: Number(e.target.value) / 100 })
-                  }
-                  className="flex-1 accent-[#eab308]"
-                />
-                <span className="w-9 text-right tabular-nums">{Math.round(val * 100)}%</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-2.5 border-t border-[#242e27] pt-3">
-            <div className="text-[#7dd3fc] font-bold">Camera & Auto Aim</div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="w-24 text-[#a8a29e]">Camera Zoom</span>
-              <input
-                type="range"
-                data-testid="settings-camera-zoom"
-                min={62}
-                max={285}
-                value={Math.round((simRef.current.cameraZoom || 1.18) * 100)}
-                onChange={(e) => {
-                  const z = Number(e.target.value) / 100;
-                  handleUpdateControlSettings({ defaultCameraZoom: z });
-                  handleHudTick();
-                }}
-                className="flex-1 accent-[#38bdf8]"
-              />
-              <span className="w-10 text-right tabular-nums">
-                {Math.round((simRef.current.cameraZoom || 1.18) * 100)}%
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="w-24 text-[#a8a29e]">Cam Sens</span>
-              <input
-                type="range"
-                data-testid="settings-camera-sens"
-                min={50}
-                max={200}
-                value={Math.round((controlSettings.cameraSensitivity ?? 1.0) * 100)}
-                onChange={(e) =>
-                  handleUpdateControlSettings({ cameraSensitivity: Number(e.target.value) / 100 })
-                }
-                className="flex-1 accent-[#38bdf8]"
-              />
-              <span className="w-10 text-right tabular-nums">
-                {(controlSettings.cameraSensitivity ?? 1.0).toFixed(1)}x
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#a8a29e]">Auto Aim</span>
-              <div className="grid grid-cols-3 gap-1">
-                {(['off', 'low', 'high'] as AutoAimMode[]).map((m) => (
-                  <GameButton
-                    key={m}
-                    size="sm"
-                    data-testid={`settings-autoaim-${m}`}
-                    variant={(controlSettings.autoAimMode ?? 'high') === m ? 'amber' : 'secondary'}
-                    onClick={() => handleUpdateControlSettings({ autoAimMode: m })}
-                  >
-                    {m.toUpperCase()}
-                  </GameButton>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#a8a29e]">Target Lock [T]</span>
-              <GameButton
-                size="sm"
-                data-testid="settings-targetlock-toggle"
-                variant={(controlSettings.targetLockEnabled ?? true) ? 'success' : 'secondary'}
-                onClick={() =>
-                  handleUpdateControlSettings({
-                    targetLockEnabled: !(controlSettings.targetLockEnabled ?? true),
-                  })
-                }
-              >
-                {(controlSettings.targetLockEnabled ?? true) ? 'ON' : 'OFF'}
-              </GameButton>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#a8a29e]">Target Priority</span>
-              <div className="grid grid-cols-3 gap-1">
-                {(['nearest', 'facing', 'threat'] as TargetPriorityMode[]).map((p) => (
-                  <GameButton
-                    key={p}
-                    size="sm"
-                    data-testid={`settings-priority-${p}`}
-                    variant={(controlSettings.targetPriority ?? 'facing') === p ? 'primary' : 'secondary'}
-                    onClick={() => handleUpdateControlSettings({ targetPriority: p })}
-                  >
-                    {p}
-                  </GameButton>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="w-24 text-[#a8a29e]">Aim Sens</span>
-              <input
-                type="range"
-                data-testid="settings-aim-sens"
-                min={50}
-                max={200}
-                value={Math.round((controlSettings.aimSensitivity ?? 1.0) * 100)}
-                onChange={(e) =>
-                  handleUpdateControlSettings({ aimSensitivity: Number(e.target.value) / 100 })
-                }
-                className="flex-1 accent-[#eab308]"
-              />
-              <span className="w-10 text-right tabular-nums">
-                {(controlSettings.aimSensitivity ?? 1.0).toFixed(1)}x
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="w-24 text-[#a8a29e]">Joystick</span>
-              <input
-                type="range"
-                min={50}
-                max={200}
-                value={Math.round(controlSettings.joystickSensitivity * 100)}
-                onChange={(e) =>
-                  handleUpdateControlSettings({ joystickSensitivity: Number(e.target.value) / 100 })
-                }
-                className="flex-1 accent-[#38bdf8]"
-              />
-              <span className="w-10 text-right tabular-nums">
-                {controlSettings.joystickSensitivity.toFixed(1)}x
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[#86efac] font-bold">Resolution</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(
-                ['PIXEL_2D_RETRO', 'PIXEL_2D_STD', 'PIXEL_2D_HD', 'NATIVE_HD'] as PixelResolutionMode[]
-              ).map((m) => (
-                <GameButton
-                  key={m}
-                  size="sm"
-                  variant={pixelResolutionMode === m ? 'success' : 'secondary'}
-                  onClick={() => {
-                    setPixelResolutionMode(m);
-                    simRef.current.pixelResolutionMode = m;
-                  }}
-                >
-                  {getPixelResolutionMeta(m).shortLabel}
-                </GameButton>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[#fde047] font-bold">Character & Zombie Sprites</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <GameButton
-                size="sm"
-                data-testid="pause-sprite-mode-atlas"
-                variant={spriteAtlasMode === 'atlas_hd' ? 'success' : 'secondary'}
-                onClick={() => {
-                  setSpriteAtlasMode('atlas_hd');
-                  setSpriteAtlasModeState('atlas_hd');
-                }}
-              >
-                Sprite-Gen HD Atlas
-              </GameButton>
-              <GameButton
-                size="sm"
-                data-testid="pause-sprite-mode-custom"
-                variant={spriteAtlasMode === 'custom_pixel' ? 'success' : 'secondary'}
-                onClick={() => {
-                  setSpriteAtlasMode('custom_pixel');
-                  setSpriteAtlasModeState('custom_pixel');
-                }}
-              >
-                Custom Pixel Avatar
-              </GameButton>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[#a8a29e] font-bold">Difficulty: {difficulty}</div>
-          </div>
-
-          {/* TUTORIAL & ONBOARDING GUIDE SECTION */}
-          <div
-            data-testid="settings-tutorial-section"
-            className="space-y-2.5 border-t border-[#242e27] pt-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#fde047] font-bold">
-                Tutorial & Guide ({tutorialProgress.completedModules.length}/{TUTORIAL_MODULES.length})
-              </span>
-              <GameButton
-                size="sm"
-                data-testid="settings-contextual-hints-toggle"
-                variant={tutorialProgress.contextualEnabled ? 'success' : 'secondary'}
-                onClick={() =>
-                  setTutorialProgress((prev) => ({
-                    ...prev,
-                    contextualEnabled: !prev.contextualEnabled,
-                    updatedAt: Date.now(),
-                  }))
-                }
-              >
-                Tips: {tutorialProgress.contextualEnabled ? 'ON' : 'OFF'}
-              </GameButton>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <GameButton
-                size="sm"
-                variant="amber"
-                data-testid="settings-tutorial-resume-btn"
-                onClick={() => {
-                  const next = tutorialProgress.completedAll
-                    ? resetTutorialProgress()
-                    : resumeTutorial(tutorialProgressRef.current);
-                  tutorialProgressRef.current = next;
-                  setTutorialProgress(next);
-                  saveStoredTutorialProgress(next);
-                  setActiveModal('none');
-                }}
-              >
-                {tutorialProgress.completedAll
-                  ? 'Replay All'
-                  : tutorialProgress.active && !tutorialProgress.paused
-                  ? 'Continue'
-                  : 'Resume / Start'}
-              </GameButton>
-              <GameButton
-                size="sm"
-                variant="danger"
-                data-testid="settings-tutorial-reset-btn"
-                onClick={() => {
-                  const fresh = resetTutorialProgress();
-                  tutorialProgressRef.current = fresh;
-                  setTutorialProgress(fresh);
-                  saveStoredTutorialProgress(fresh);
-                  setActiveContextualHint(null);
-                  pushToast(simRef.current, 'Tutorial Progress Reset', 'info');
-                  setActiveModal('none');
-                }}
-              >
-                Reset Progress
-              </GameButton>
-            </div>
-
-            <div className="text-[10px] text-[#949e95]">Replay Tutorial Spesifik:</div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
-              {TUTORIAL_MODULES.map((mod) => {
-                const isDone = tutorialProgress.completedModules.includes(mod.id);
-                return (
-                  <button
-                    key={mod.id}
-                    type="button"
-                    data-testid={`settings-replay-module-${mod.id}`}
-                    onClick={() => {
-                      const next = replayTutorialModule(tutorialProgressRef.current, mod.id, true);
-                      tutorialProgressRef.current = next;
-                      setTutorialProgress(next);
-                      saveStoredTutorialProgress(next);
-                      setActiveModal('none');
-                    }}
-                    className={`px-2 py-1.5 rounded border text-left text-[10px] truncate cursor-pointer transition-colors ${
-                      isDone
-                        ? 'bg-[#122016] border-[#265430] text-[#86efac] hover:bg-[#1a3020]'
-                        : 'bg-[#141916] border-[#29332b] text-[#e7e5df] hover:border-[#eab308]'
-                    }`}
-                  >
-                    {isDone ? '✓ ' : `${mod.number}. `}
-                    {mod.shortTitle}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </GameModal>
+        isInGame={gameState === 'playing'}
+        onSwitchMainTab={gameState === 'title' ? handleSwitchMainTab : undefined}
+        coins={metaProfile.coins}
+        dailyClaimable={canClaimDailyReward(dailyReward)}
+        squadMemberCount={activeSquadLobby ? Object.keys(activeSquadLobby.members || {}).length : 1}
+        pendingSocialCount={friendRequests.length + lobbyInvites.length}
+        audioSettings={audioSettings}
+        onUpdateAudioSettings={handleUpdateAudioSettings}
+        controlSettings={{
+          ...controlSettings,
+          defaultCameraZoom: simRef.current.cameraZoom || controlSettings.defaultCameraZoom,
+        }}
+        onUpdateControlSettings={(next) => {
+          handleUpdateControlSettings(next);
+          handleHudTick();
+        }}
+        graphicsPreset={graphicsPreset}
+        setGraphicsPreset={setGraphicsPreset}
+        pixelResolutionMode={pixelResolutionMode}
+        setPixelResolutionMode={(m) => {
+          setPixelResolutionMode(m);
+          simRef.current.pixelResolutionMode = m;
+        }}
+        siegeCycleMinutes={Math.round((simRef.current.baseSiegeState?.cycleDurationSeconds || 600) / 60)}
+        onSetSiegeCycleMinutes={(mins) => {
+          if (simRef.current.baseSiegeState) {
+            simRef.current.baseSiegeState.cycleDurationSeconds = mins * 60;
+            simRef.current.baseSiegeState.countdownSeconds = mins * 60;
+          }
+          handleHudTick();
+        }}
+        tutorialProgress={tutorialProgress}
+        onReplayTutorial={(modId) => {
+          const next = replayTutorialModule(tutorialProgressRef.current, modId, true);
+          tutorialProgressRef.current = next;
+          setTutorialProgress(next);
+          saveStoredTutorialProgress(next);
+          setActiveModal('none');
+          if (gameState !== 'playing') {
+            handleContinueGame();
+          }
+        }}
+        onToggleContextualHints={() => {
+          setTutorialProgress((prev) => {
+            const next = { ...prev, contextualEnabled: !prev.contextualEnabled, updatedAt: Date.now() };
+            tutorialProgressRef.current = next;
+            saveStoredTutorialProgress(next);
+            return next;
+          });
+        }}
+        onResetTutorialProgress={() => {
+          const fresh = resetTutorialProgress();
+          tutorialProgressRef.current = fresh;
+          setTutorialProgress(fresh);
+          saveStoredTutorialProgress(fresh);
+          setActiveContextualHint(null);
+          pushToast(simRef.current, 'Tutorial Progress Reset', 'info');
+        }}
+        onPlayStoryIntro={() => {
+          pendingAfterIntroRef.current = null;
+          setStoryIntroOpen(true);
+        }}
+        characterName={characterName}
+        profession={profession}
+        isAuthenticated={isAuthenticated}
+        userEmail={userEmail}
+        cloudSyncState={cloudSyncState}
+        onEditCharacter={() => setActiveModal('character')}
+        onLogout={() => {
+          void logoutFromFirebase();
+          firebaseUidRef.current = null;
+          setFirebaseUid(null);
+          setCloudSyncState('idle');
+          setIsAuthenticated(false);
+          setGameState('title');
+          try {
+            window.localStorage.removeItem('pz_auth_session');
+          } catch {
+            // ignore
+          }
+        }}
+        onOpenHudEditor={gameState === 'playing' ? () => setHudEditorOpen(true) : undefined}
+      />
 
       {/* INVENTORY & STORAGE MODAL */}
       <InventoryModal
@@ -5387,7 +5387,7 @@ export default function App() {
         onAssignQuickSlot={handleAssignQuickSlot}
       />
 
-      {/* CHARACTER PREVIEW & SETTINGS MODAL (Main Menu & In-Game) */}
+      {/* CHARACTER PREVIEW & STUDIO TAB (Main Menu & In-Game) */}
       <CharacterModal
         isOpen={activeModal === 'character'}
         onClose={() => {
@@ -5395,6 +5395,11 @@ export default function App() {
           persistLocalSave();
           handleHudTick();
         }}
+        onSwitchMainTab={gameState === 'title' ? handleSwitchMainTab : undefined}
+        coins={metaProfile.coins}
+        dailyClaimable={canClaimDailyReward(dailyReward)}
+        squadMemberCount={activeSquadLobby ? Object.keys(activeSquadLobby.members || {}).length : 1}
+        pendingSocialCount={friendRequests.length + lobbyInvites.length}
         characterName={characterName}
         setCharacterName={setCharacterName}
         profession={profession}
@@ -5688,11 +5693,15 @@ export default function App() {
         onInteractFarmPlot={handleInteractFarmPlot}
       />
 
-      {/* GLOBAL LEADERBOARD (FIRESTORE + SERVER) & 7-DAY DAILY LOGIN REWARD MODAL */}
+      {/* FULL-SCREEN DAILY REWARDS & GLOBAL LEADERBOARD TAB */}
       <LeaderboardDailyModal
         isOpen={activeModal === 'leaderboard' || activeModal === 'daily'}
         initialTab={leaderboardInitialTab}
         onClose={() => setActiveModal('none')}
+        onSwitchMainTab={gameState === 'title' ? handleSwitchMainTab : undefined}
+        coins={metaProfile.coins}
+        squadMemberCount={activeSquadLobby ? Object.keys(activeSquadLobby.members || {}).length : 1}
+        pendingSocialCount={friendRequests.length + lobbyInvites.length}
         currentUid={firebaseUid || ''}
         currentDisplayName={characterName}
         dailyReward={dailyReward}
@@ -5700,22 +5709,182 @@ export default function App() {
         onSyncMyScore={handleSyncMyLeaderboardScore}
       />
 
-      {/* MAIN MENU ARMORY & SHOP MODAL */}
+      {/* FREE FIRE-STYLE 4-PLAYER SQUAD LOBBY & FRIEND SEARCH */}
+      <SquadLobbyPanel
+        isOpen={squadLobbyOpen}
+        onClose={() => setSquadLobbyOpen(false)}
+        onSwitchMainTab={gameState === 'title' ? handleSwitchMainTab : undefined}
+        coins={metaProfile.coins}
+        dailyClaimable={canClaimDailyReward(dailyReward)}
+        selfUid={firebaseUid || `local_${characterName.toLowerCase().replace(/\s+/g, '_')}`}
+        isCloudAuth={Boolean(firebaseUid)}
+        selfMember={{
+          uid: firebaseUid || `local_${characterName.toLowerCase().replace(/\s+/g, '_')}`,
+          displayName: characterName || 'Raka Pratama',
+          friendCode: computePlayerFriendCode(firebaseUid || characterName || 'guest'),
+          profession,
+          level: simRef.current.progression?.level || 1,
+          ready: true,
+          isHost: !activeSquadLobby || activeSquadLobby.hostUid === (firebaseUid || ''),
+          equippedWeaponCode:
+            simRef.current.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats)
+              ?.itemCode || 'parang_baja',
+          hasArmor: simRef.current.inventory.some(
+            (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
+          ),
+          hasHelmet: simRef.current.inventory.some(
+            (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
+          ),
+          hasBackpack: simRef.current.inventory.some(
+            (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
+          ),
+          appearance,
+          joinedAt: Date.now(),
+        }}
+        unlockedCampaignLevel={metaProfile.unlockedLevel}
+        lobby={activeSquadLobby}
+        friends={friendsList}
+        friendRequests={friendRequests}
+        lobbyInvites={lobbyInvites}
+        onCreateLobby={async (campLv) => {
+          const selfId = firebaseUid || `local_${characterName.toLowerCase().replace(/\s+/g, '_')}`;
+          const created = await createOrUpdateSquadLobby(
+            {
+              uid: selfId,
+              displayName: characterName || 'Raka Pratama',
+              friendCode: computePlayerFriendCode(selfId),
+              profession,
+              level: simRef.current.progression?.level || 1,
+              ready: true,
+              isHost: true,
+              equippedWeaponCode:
+                simRef.current.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats)
+                  ?.itemCode || 'parang_baja',
+              hasArmor: simRef.current.inventory.some(
+                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
+              ),
+              hasHelmet: simRef.current.inventory.some(
+                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
+              ),
+              hasBackpack: simRef.current.inventory.some(
+                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
+              ),
+              appearance,
+              joinedAt: Date.now(),
+            },
+            campLv
+          );
+          if (created) setActiveSquadLobby(created);
+        }}
+        onJoinLobbyCode={async (code) => {
+          const selfId = firebaseUid || `local_${characterName.toLowerCase().replace(/\s+/g, '_')}`;
+          const res = await joinSquadLobbyByCode(code, {
+            uid: selfId,
+            displayName: characterName || 'Raka Pratama',
+            friendCode: computePlayerFriendCode(selfId),
+            profession,
+            level: simRef.current.progression?.level || 1,
+            ready: false,
+            isHost: false,
+            equippedWeaponCode:
+              simRef.current.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats)
+                ?.itemCode || 'parang_baja',
+            hasArmor: false,
+            hasHelmet: false,
+            hasBackpack: false,
+            appearance,
+            joinedAt: Date.now(),
+          });
+          if (res.ok && res.lobby) setActiveSquadLobby(res.lobby);
+          return { ok: res.ok, message: res.message };
+        }}
+        onAcceptInvite={async (inv) => {
+          await dismissLobbyInvite(inv.id, 'accepted');
+          const selfId = firebaseUid || `local_${characterName.toLowerCase().replace(/\s+/g, '_')}`;
+          const res = await joinSquadLobbyByCode(inv.lobbyCode, {
+            uid: selfId,
+            displayName: characterName || 'Raka Pratama',
+            friendCode: computePlayerFriendCode(selfId),
+            profession,
+            level: simRef.current.progression?.level || 1,
+            ready: false,
+            isHost: false,
+            equippedWeaponCode: 'parang_baja',
+            hasArmor: false,
+            hasHelmet: false,
+            hasBackpack: false,
+            appearance,
+            joinedAt: Date.now(),
+          });
+          if (res.ok && res.lobby) setActiveSquadLobby(res.lobby);
+        }}
+        onDeclineInvite={async (invId) => {
+          await dismissLobbyInvite(invId, 'declined');
+        }}
+        onLeaveLobby={async () => {
+          if (activeSquadLobby && firebaseUid) {
+            await leaveSquadLobby(activeSquadLobby.code, firebaseUid, characterName || 'Survivor');
+          }
+          setActiveSquadLobby(null);
+        }}
+        onToggleReady={async () => {
+          if (!activeSquadLobby || !firebaseUid) return;
+          const curReady = Boolean(activeSquadLobby.members?.[firebaseUid]?.ready);
+          await setSquadMemberReady(activeSquadLobby.code, firebaseUid, !curReady);
+        }}
+        onStartSquadMatch={async (mode, campLv) => {
+          if (activeSquadLobby?.code && firebaseUid) {
+            lastSquadStartNonceRef.current = Date.now();
+            await launchSquadLobbyMatch(activeSquadLobby.code, mode, campLv);
+          }
+          setSquadLobbyOpen(false);
+          if (mode === 'campaign') {
+            handleStartCampaignLevel(campLv);
+          } else {
+            handleStartNewGame();
+          }
+        }}
+      />
+
+      {/* MAIN MENU ARMORY & SHOP FULL-SCREEN TAB WITH LIVE ITEM PREVIEW */}
       <MainMenuShopModal
         isOpen={shopModalOpen}
         onClose={() => setShopModalOpen(false)}
+        onSwitchMainTab={gameState === 'title' ? handleSwitchMainTab : undefined}
+        dailyClaimable={canClaimDailyReward(dailyReward)}
+        squadMemberCount={activeSquadLobby ? Object.keys(activeSquadLobby.members || {}).length : 1}
+        pendingSocialCount={friendRequests.length + lobbyInvites.length}
         profile={metaProfile}
+        appearance={appearance}
+        equippedWeaponCode={
+          simRef.current.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats)
+            ?.itemCode || 'parang_baja'
+        }
+        hasArmor={simRef.current.inventory.some(
+          (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
+        )}
+        hasHelmet={simRef.current.inventory.some(
+          (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
+        )}
+        hasBackpack={simRef.current.inventory.some(
+          (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
+        )}
         onBuyWeapon={handleBuyShopWeapon}
+        onEquipWeapon={handleEquipShopWeapon}
         onBuyOutfit={handleBuyShopOutfit}
         onApplyOutfit={handleApplyShopOutfit}
         onBuyUpgrade={handleBuyPermanentUpgrade}
       />
 
-      {/* CAMPAIGN LEVEL 1-8 SELECTION MODAL (BOSS UNLOCK PROGRESSION) */}
+      {/* CAMPAIGN LEVEL 1-30 FULL-SCREEN TAB (5 CHAPTERS · BOSS UNLOCK PROGRESSION) */}
       <LevelSelectionModal
         isOpen={levelSelectOpen}
         onClose={() => setLevelSelectOpen(false)}
         onBack={() => setLevelSelectOpen(false)}
+        onSwitchMainTab={gameState === 'title' ? handleSwitchMainTab : undefined}
+        dailyClaimable={canClaimDailyReward(dailyReward)}
+        squadMemberCount={activeSquadLobby ? Object.keys(activeSquadLobby.members || {}).length : 1}
+        pendingSocialCount={friendRequests.length + lobbyInvites.length}
         profile={metaProfile}
         onSelectLevel={handleStartCampaignLevel}
       />

@@ -26,66 +26,66 @@ export const NPC_JOB_META: Record<NPCJobType, NPCJobMeta> = {
   Idle: {
     job: 'Idle',
     label: 'Idle',
-    summary: 'Rests at base',
+    summary: 'Patrols outer courtyard',
     cycleSeconds: 60,
     offsetX: 0,
-    offsetZ: 5.2,
+    offsetZ: 7.4,
   },
   Woodcutter: {
     job: 'Woodcutter',
     label: 'Woodcutter',
     summary: '+2 Wood / cycle',
     cycleSeconds: 26,
-    offsetX: -6.2,
-    offsetZ: -1.5,
+    offsetX: -9.0,
+    offsetZ: -2.0,
   },
   Miner: {
     job: 'Miner',
     label: 'Miner',
     summary: '+2 Stone & Iron',
     cycleSeconds: 30,
-    offsetX: -6.2,
-    offsetZ: 3.0,
+    offsetX: -8.8,
+    offsetZ: 5.5,
   },
   Guard: {
     job: 'Guard',
     label: 'Guard',
-    summary: 'Defends base perimeter',
+    summary: 'Patrols street & perimeter',
     cycleSeconds: 1.3,
-    offsetX: 5.5,
-    offsetZ: 4.5,
+    offsetX: 8.2,
+    offsetZ: 5.5,
   },
   Medic: {
     job: 'Medic',
     label: 'Medic',
-    summary: 'Heals nearby survivors',
+    summary: 'Tends yard & heals nearby survivors',
     cycleSeconds: 12,
-    offsetX: 2.2,
-    offsetZ: 1.8,
+    offsetX: 6.8,
+    offsetZ: -1.8,
   },
   Technician: {
     job: 'Technician',
     label: 'Technician',
-    summary: 'Repairs base & vehicles',
+    summary: 'Repairs base & vehicles outside',
     cycleSeconds: 16,
-    offsetX: -2.2,
-    offsetZ: 1.8,
+    offsetX: -7.2,
+    offsetZ: 6.4,
   },
   Scavenger: {
     job: 'Scavenger',
     label: 'Scavenger',
-    summary: 'Finds loot & KPN',
+    summary: 'Roams street for loot & KPN',
     cycleSeconds: 34,
-    offsetX: 6.2,
-    offsetZ: -2.5,
+    offsetX: 11.5,
+    offsetZ: -3.2,
   },
   Crafter: {
     job: 'Crafter',
     label: 'Assist Crafting',
     summary: '+22% Workbench speed & crafts parts',
     cycleSeconds: 28,
-    offsetX: -1.8,
-    offsetZ: -2.4,
+    offsetX: -6.8,
+    offsetZ: -5.8,
   },
 };
 
@@ -181,13 +181,14 @@ export function createExpandedNPCs(): NPCInstance[] {
     const startsAtBase =
       npc.id === 'npc_hendra' || npc.id === 'npc_dedi' || npc.id === 'npc_tono';
     const job = startsAtBase ? defaultJobForRole(npc.role) : 'Idle';
+    // Spread crew outdoors on streets & perimeter yards — NEVER clumped inside the player's Markas!
     const basePos =
       npc.id === 'npc_hendra'
-        ? { x: -11.2, z: -7.2 }
+        ? { x: -4.2, z: -9.8 }
         : npc.id === 'npc_dedi'
-        ? { x: -10.5, z: -9.5 }
+        ? { x: 6.8, z: -7.5 }
         : npc.id === 'npc_tono'
-        ? { x: -18.5, z: -12.0 }
+        ? { x: -21.5, z: -5.2 }
         : { x: npc.x, z: npc.z };
 
     return {
@@ -200,12 +201,12 @@ export function createExpandedNPCs(): NPCInstance[] {
       job,
       needs: { hunger: 85, morale: 80, stamina: 90 },
       jobProgress: 0,
-      actionLabel: startsAtBase ? `${job} Duty` : 'Needs Rescue',
+      actionLabel: startsAtBase ? `${job} Patrol` : 'Roaming Survivor',
       shopStock: defaultShopStockForRole(npc.role),
     };
   });
 
-  // Two additional discoverable stranded specialists in outer zones
+  // Discoverable roaming outdoor survivors patrolling streets, markets, hospitals & outer districts
   const extraSurvivors: NPCInstance[] = [
     {
       id: 'npc_agus',
@@ -220,12 +221,12 @@ export function createExpandedNPCs(): NPCInstance[] {
       rotation: 0.4,
       health: 88,
       maxHealth: 100,
-      state: 'Idle',
+      state: 'Patrolling',
       status: 'stranded',
       job: 'Idle',
       needs: { hunger: 62, morale: 58, stamina: 75 },
       jobProgress: 0,
-      actionLabel: 'Stranded Woodcutter',
+      actionLabel: 'Roaming Woodcutter',
       personality: 'Tangguh & Ahli Tebang Kayu',
       relationship: 50,
       shirtColor: '#15803d',
@@ -269,12 +270,12 @@ export function createExpandedNPCs(): NPCInstance[] {
       rotation: -0.9,
       health: 92,
       maxHealth: 100,
-      state: 'Idle',
+      state: 'Patrolling',
       status: 'stranded',
       job: 'Idle',
       needs: { hunger: 65, morale: 60, stamina: 82 },
       jobProgress: 0,
-      actionLabel: 'Stranded Miner',
+      actionLabel: 'Roaming Miner',
       personality: 'Teliti & Ahli Bongkar Beton/Besi',
       relationship: 52,
       shirtColor: '#ca8a04',
@@ -305,6 +306,144 @@ export function createExpandedNPCs(): NPCInstance[] {
         { itemCode: 'besi_logam', quantity: 8 },
         { itemCode: 'baterai_aa', quantity: 5 },
       ],
+    },
+    {
+      id: 'npc_dimas',
+      name: 'Mas Dimas Patroli',
+      role: 'Petugas Keamanan',
+      district: 'DISTRIK_2_PUSAT_KOTA',
+      locationName: 'Jalan Raya Minimarket',
+      x: 11.5,
+      z: 7.5,
+      spawnX: 11.5,
+      spawnZ: 7.5,
+      rotation: 1.2,
+      health: 100,
+      maxHealth: 100,
+      state: 'Patrolling',
+      status: 'stranded',
+      job: 'Idle',
+      needs: { hunger: 75, morale: 72, stamina: 88 },
+      jobProgress: 0,
+      actionLabel: 'Patroli Jalanan',
+      personality: 'Berani & Siap Menembak Zombie',
+      relationship: 55,
+      shirtColor: '#1e3a8a',
+      pantsColor: '#0f172a',
+      skinColor: '#c68642',
+      hairColor: '#111827',
+      greetingText: 'Hati-hati bos, zombie mulai ramai di jalan raya! Ajak aku gabung biar kita bersihkan area ini bareng.',
+      dialogueChoices: [
+        {
+          id: 'dlg_dimas_rescue',
+          label: 'Rekrut sebagai Penjaga Patroli',
+          responseText: 'Siap komandan! Aku akan terus berpatroli di sekitar jalan dan melindungi markas.',
+          action: 'rescue_recruit',
+          reputationGain: 10,
+        },
+      ],
+      tradeOffers: [
+        {
+          id: 'tr_dimas_1',
+          giveItemCode: 'amunisi_9mm',
+          giveQuantity: 15,
+          costItemCode: 'air_mineral',
+          costQuantity: 1,
+        },
+      ],
+      shopStock: defaultShopStockForRole('Petugas Keamanan'),
+    },
+    {
+      id: 'npc_rina',
+      name: 'Mbak Rina Pengintai',
+      role: 'Pedagang',
+      district: 'DISTRIK_1_PERMUKIMAN',
+      locationName: 'Simpang Pasar Selatan',
+      x: -5.5,
+      z: 14.5,
+      spawnX: -5.5,
+      spawnZ: 14.5,
+      rotation: -0.6,
+      health: 90,
+      maxHealth: 100,
+      state: 'Patrolling',
+      status: 'stranded',
+      job: 'Idle',
+      needs: { hunger: 70, morale: 68, stamina: 85 },
+      jobProgress: 0,
+      actionLabel: 'Mencari Logistik',
+      personality: 'Gesit & Ahli Scavenge Kota',
+      relationship: 54,
+      shirtColor: '#9f1239',
+      pantsColor: '#27272a',
+      skinColor: '#d99b66',
+      hairColor: '#261c15',
+      greetingText: 'Aku lagi keliling cari perbekalan di minimarket dan rumah warga. Hati-hati kalau zombie datang!',
+      dialogueChoices: [
+        {
+          id: 'dlg_rina_rescue',
+          label: 'Ajak Gabung Tim Scavenger',
+          responseText: 'Sip! Aku akan bantu cari logistik & koin KPN dari sektor sekitar.',
+          action: 'rescue_recruit',
+          reputationGain: 10,
+        },
+      ],
+      tradeOffers: [
+        {
+          id: 'tr_rina_1',
+          giveItemCode: 'perban_steril',
+          giveQuantity: 2,
+          costItemCode: 'mi_instan',
+          costQuantity: 1,
+        },
+      ],
+      shopStock: defaultShopStockForRole('Pedagang'),
+    },
+    {
+      id: 'npc_dewi',
+      name: 'Suster Dewi Medis',
+      role: 'Dokter',
+      district: 'DISTRIK_2_PUSAT_KOTA',
+      locationName: 'Halaman Klinik & RSUD',
+      x: 22.0,
+      z: -3.5,
+      spawnX: 22.0,
+      spawnZ: -3.5,
+      rotation: 2.1,
+      health: 86,
+      maxHealth: 100,
+      state: 'Patrolling',
+      status: 'stranded',
+      job: 'Idle',
+      needs: { hunger: 68, morale: 65, stamina: 80 },
+      jobProgress: 0,
+      actionLabel: 'Mencari Obat Medis',
+      personality: 'Tenang & Dokter Darurat',
+      relationship: 56,
+      shirtColor: '#0f766e',
+      pantsColor: '#f1f5f9',
+      skinColor: '#e8ba8b',
+      hairColor: '#1c1917',
+      greetingText: 'Banyak penyintas terluka di luar sana! Rekrut aku supaya aku bisa merawat lukamu di luar markas.',
+      dialogueChoices: [
+        {
+          id: 'dlg_dewi_rescue',
+          label: 'Selamatkan & Rekrut Dokter',
+          responseText: 'Terima kasih banyak! Aku siap menyembuhkanmu dan tim kapan pun dibutuhkan.',
+          action: 'rescue_recruit',
+          reputationGain: 12,
+        },
+      ],
+      tradeOffers: [
+        {
+          id: 'tr_dewi_1',
+          giveItemCode: 'medkit_taktis',
+          giveQuantity: 1,
+          costItemCode: 'sarden_kaleng',
+          costQuantity: 2,
+        },
+      ],
+      shopStock: defaultShopStockForRole('Dokter'),
     },
   ];
 
@@ -525,7 +664,7 @@ export function stepNPCSystem(params: {
 
     // Find nearest zombie threat
     let nearestZombieIdx = -1;
-    let nearestZombieDist = npc.job === 'Guard' ? 8.2 : 5.5;
+    let nearestZombieDist = npc.job === 'Guard' || npc.role === 'Petugas Keamanan' ? 9.5 : 6.8;
     for (let zi = 0; zi < nextZombies.length; zi++) {
       const z = nextZombies[zi];
       if (z.state === 'Dead' || z.health <= 0) continue;
@@ -536,50 +675,73 @@ export function stepNPCSystem(params: {
       }
     }
 
-    // Combat / Fleeing response
+    // Combat / Fleeing response (NPCs actively fight back or sprint away AND take real zombie bite damage!)
     if (nearestZombieIdx >= 0) {
       const targetZ = nextZombies[nearestZombieIdx];
-      const canFight = npc.job === 'Guard' || npc.role === 'Petugas Keamanan' || npc.role === 'Pemimpin Kelompok';
+      const canFight =
+        npc.job === 'Guard' ||
+        npc.role === 'Petugas Keamanan' ||
+        npc.role === 'Pemimpin Kelompok' ||
+        npc.job === 'Scavenger';
       if (canFight) {
         npc.state = 'Combat';
-        npc.actionLabel = 'Engaging Zombie';
+        npc.actionLabel = nearestZombieDist < 2.2 ? 'Diserang Zombie!' : 'Menembak Zombie';
         npc.rotation = Math.atan2(targetZ.x - npc.x, targetZ.z - npc.z);
+        // Backpedal slightly if zombie gets too close
+        if (nearestZombieDist < 2.1) {
+          const bdx = npc.x - targetZ.x;
+          const bdz = npc.z - targetZ.z;
+          const blen = Math.max(0.01, Math.hypot(bdx, bdz));
+          npc.x += (bdx / blen) * 0.9 * dt;
+          npc.z += (bdz / blen) * 0.9 * dt;
+        }
         npc.jobProgress = (npc.jobProgress ?? 0) + (dt / NPC_JOB_META.Guard.cycleSeconds) * 100;
         if (npc.jobProgress >= 100) {
           npc.jobProgress = 0;
-          const guardDmg = npc.job === 'Guard' ? 28 : 18;
+          const guardDmg = npc.job === 'Guard' || npc.role === 'Petugas Keamanan' ? 28 : 18;
           targetZ.health = Math.max(0, targetZ.health - guardDmg);
           targetZ.hitFlashTimer = 0.15;
           if (targetZ.health <= 0) {
             targetZ.state = 'Dead';
             targetZ.koTimer = 0.45;
             zombiesKilledByGuards += 1;
-          } else if (nearestZombieDist < 1.9) {
-            npc.health = Math.max(5, npc.health - 4);
+          } else if (nearestZombieDist < 2.1) {
+            npc.health = Math.max(0, npc.health - 8);
+            if (npc.health <= 0) {
+              npc.status = 'dead';
+              notifications.push(`💀 ${npc.name} tumbang diserang zombie!`);
+            }
           }
         }
         return npc;
       } else {
         npc.state = 'Fleeing';
-        npc.actionLabel = 'Evading Threat';
+        npc.actionLabel = nearestZombieDist < 2.2 ? 'Tolong! Diserang Zombie!' : 'Lari dari Zombie';
         const dx = npc.x - targetZ.x;
         const dz = npc.z - targetZ.z;
         const len = Math.max(0.01, Math.hypot(dx, dz));
         npc.rotation = Math.atan2(dx, dz);
-        npc.x += (dx / len) * 1.4 * dt;
-        npc.z += (dz / len) * 1.4 * dt;
+        npc.x += (dx / len) * 2.15 * dt;
+        npc.z += (dz / len) * 2.15 * dt;
+        if (nearestZombieDist < 1.85) {
+          npc.health = Math.max(0, npc.health - dt * 11);
+          if (npc.health <= 0) {
+            npc.status = 'dead';
+            notifications.push(`💀 ${npc.name} tumbang diserang zombie!`);
+          }
+        }
         return npc;
       }
     }
 
     // Stranded/Idle NPCs face and talk to nearby player; active base workers keep working while turning toward player if very close
-    if (distToPlayer < 3.2 && (!isBaseMember || !npc.job || npc.job === 'Idle')) {
+    if (distToPlayer < 2.8 && (!isBaseMember || !npc.job || npc.job === 'Idle')) {
       npc.state = 'Talking';
       npc.rotation = Math.atan2(playerX - npc.x, playerZ - npc.z);
       return npc;
     }
 
-    // Active Base Job Simulation
+    // Active Base Job Simulation (Wider outdoor yard/street patrols — never clumped indoors!)
     if (isBaseMember && npc.job && npc.job !== 'Idle') {
       const meta = NPC_JOB_META[npc.job];
       const efficiency = (npc.needs?.hunger ?? 80) < 25 || (npc.needs?.morale ?? 80) < 25 ? 0.5 : 1.0;
@@ -588,20 +750,21 @@ export function stepNPCSystem(params: {
         npc.state = 'Talking';
         npc.rotation = Math.atan2(playerX - npc.x, playerZ - npc.z);
       } else {
-        // Subtle job patrol around assigned workstation anchor
-        const angle = (tickSeed * 0.001 + idx * 1.7) % (Math.PI * 2);
-        const patrolRadius = npc.job === 'Guard' ? 2.8 : npc.job === 'Scavenger' ? 3.4 : 1.3;
-        const targetX = npc.spawnX + Math.cos(angle) * patrolRadius;
-        const targetZ = npc.spawnZ + Math.sin(angle) * patrolRadius;
+        // Multi-waypoint outdoor street/perimeter patrol circuit
+        const t = tickSeed * 0.00055 + idx * 1.9;
+        const patrolRadiusX = npc.job === 'Guard' ? 5.8 : npc.job === 'Scavenger' ? 8.2 : 3.8;
+        const patrolRadiusZ = npc.job === 'Guard' ? 4.6 : npc.job === 'Scavenger' ? 6.5 : 3.2;
+        const targetX = npc.spawnX + Math.cos(t) * patrolRadiusX;
+        const targetZ = npc.spawnZ + Math.sin(t * 1.35) * patrolRadiusZ;
         const dx = targetX - npc.x;
         const dz = targetZ - npc.z;
         const d = Math.hypot(dx, dz);
-        if (d > 0.2) {
+        if (d > 0.25) {
           npc.rotation = Math.atan2(dx, dz);
-          npc.x += (dx / d) * 1.15 * dt;
-          npc.z += (dz / d) * 1.15 * dt;
+          npc.x += (dx / d) * 1.55 * dt;
+          npc.z += (dz / d) * 1.55 * dt;
         }
-        npc.state = npc.job === 'Guard' ? 'Patrolling' : 'Working';
+        npc.state = npc.job === 'Guard' || npc.job === 'Scavenger' ? 'Patrolling' : 'Working';
       }
 
       npc.jobProgress = (npc.jobProgress ?? 0) + (dt / meta.cycleSeconds) * 100 * efficiency;
@@ -695,7 +858,23 @@ export function stepNPCSystem(params: {
       return npc;
     }
 
-    npc.state = 'Idle';
+    // Outdoor Roaming for Stranded / Idle World Survivors (they walk around roads, shops & districts!)
+    const roamT = tickSeed * 0.00048 + idx * 2.35;
+    const roamRx = isBaseMember ? 4.8 : 7.5;
+    const roamRz = isBaseMember ? 4.2 : 6.2;
+    const targetRoamX = npc.spawnX + Math.cos(roamT) * roamRx;
+    const targetRoamZ = npc.spawnZ + Math.sin(roamT * 0.8 + idx) * roamRz;
+    const rdx = targetRoamX - npc.x;
+    const rdz = targetRoamZ - npc.z;
+    const rDist = Math.hypot(rdx, rdz);
+    if (rDist > 0.35) {
+      npc.rotation = Math.atan2(rdx, rdz);
+      npc.x += (rdx / rDist) * 1.45 * dt;
+      npc.z += (rdz / rDist) * 1.45 * dt;
+      npc.state = 'Patrolling';
+    } else {
+      npc.state = 'Idle';
+    }
     return npc;
   });
 
