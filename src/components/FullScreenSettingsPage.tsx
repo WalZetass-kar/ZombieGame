@@ -399,7 +399,7 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                         variant={spriteStyleMode === 'atlas_hd' ? 'success' : 'secondary'}
                         onClick={() => handleSelectSpriteMode('atlas_hd')}
                       >
-                        Hybrid HD (Custom Player + HD Zombie)
+                        Sprite-Gen HD Atlas (Custom Warna & Senjata)
                       </GameButton>
                       <GameButton
                         size="sm"

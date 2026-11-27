@@ -446,22 +446,25 @@ export function drawPixelCharacterSprite(
   }
 
   const mode = getSpriteAtlasMode();
-  // Keep Zombies & Bosses on crisp Sprite-Gen HD atlases, while Player Survivors always render via
-  // the live articulated pixel character so custom hair/clothes/backpack colors & live weapon swaps
-  // (Pistol, SMG, Shotgun, Sniper, Katana, etc.) update immediately in real time!
-  const useAtlas = mode === 'atlas_hd' && opts.isZombie;
+  // Use crisp Sprite-Gen HD atlases for ALL entities (Player with live palette recolor + weapon overlay, NPCs, Zombies & Bosses!)
+  const useAtlas = mode === 'atlas_hd';
   if (useAtlas) {
-    const atlasId = resolveEntitySpriteAtlasId({
-      isZombie: opts.isZombie,
-      isPlayer: opts.isPlayer,
-      isNpc: opts.isNpc,
-      gender: opts.gender || opts.appearance?.gender,
-      shirtColor: opts.shirtColor,
-      jacketColor: opts.jacketColor || opts.appearance?.jacketColor,
-      zombieArchetype: opts.zombieArchetype,
-      zombieVariant: opts.zombieVariant,
-      npcRole: opts.npcRole,
-    });
+    const useLivePlayerSheet = Boolean(opts.isPlayer && !opts.isZombie);
+    const atlasId = useLivePlayerSheet
+      ? (opts.gender || opts.appearance?.gender) === 'Wanita'
+        ? 'survivor_female'
+        : 'survivor_male'
+      : resolveEntitySpriteAtlasId({
+          isZombie: opts.isZombie,
+          isPlayer: opts.isPlayer,
+          isNpc: opts.isNpc,
+          gender: opts.gender || opts.appearance?.gender,
+          shirtColor: opts.shirtColor,
+          jacketColor: opts.jacketColor || opts.appearance?.jacketColor,
+          zombieArchetype: opts.zombieArchetype,
+          zombieVariant: opts.zombieVariant,
+          npcRole: opts.npcRole,
+        });
     const normState = String(opts.animState || 'Idle').trim().toLowerCase();
     const isMoving =
       normState.includes('walk') ||
@@ -500,6 +503,17 @@ export function drawPixelCharacterSprite(
       zombieArchetype: opts.zombieArchetype,
       hpRatio: (opts as { hpRatio?: number }).hpRatio,
       lodLow: (opts as { lodLow?: boolean }).lodLow,
+      customPalette: !opts.isZombie
+        ? {
+            jacketColor: opts.jacketColor || opts.appearance?.jacketColor,
+            shirtColor: opts.shirtColor || opts.appearance?.shirtColor,
+            pantsColor: opts.pantsColor || opts.appearance?.pantsColor,
+            backpackColor: opts.backpackColor || opts.appearance?.backpackColor,
+            hairColor: opts.hairColor || opts.appearance?.hairColor,
+            skinColor: opts.skinColor || opts.appearance?.skinColor,
+            equippedWeaponCode: opts.equippedWeaponCode,
+          }
+        : undefined,
     });
     if (drawn) {
       return;

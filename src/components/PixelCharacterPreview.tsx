@@ -281,51 +281,74 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       const walkSpeed = pose === 'run' ? 0.011 : pose === 'walk' ? 0.0075 : 0.004;
       const animCycle = (now * 0.0018) % 1;
       const targetBodyPx = Math.min(h * 0.72, w * 0.52);
+      const atlasScale = Math.max(1.2, targetBodyPx / 32);
       const procScale = Math.max(1.2, targetBodyPx / 42);
+      const effectiveWeaponCode =
+        pose === 'shoot' &&
+        !equippedWeaponCode.includes('pistol') &&
+        !equippedWeaponCode.includes('senapan') &&
+        !equippedWeaponCode.includes('shotgun') &&
+        !equippedWeaponCode.includes('smg') &&
+        !equippedWeaponCode.includes('sniper') &&
+        !equippedWeaponCode.includes('busur')
+          ? 'pistol_g2'
+          : equippedWeaponCode;
 
-      // Always render the player hero via articulated custom pixel survivor so EVERY customize tweak
-      // (hair, skin, shirt, jacket, pants, shoes, backpack color, accessories) AND live weapon preview
-      // (Parang, Pistol, SMG, Shotgun, Sniper, Katana, Bow, etc.) reflects 100% accurately!
-      drawAnatomicalPixelCharacter(ctx, charX, charY, procScale, {
-        isZombie: false,
-        isPlayer: true,
-        appearance,
-        gender: appearance.gender,
-        skinColor: appearance.skinColor || '#c68642',
-        shirtColor: appearance.shirtColor || '#8c2d23',
-        pantsColor: appearance.pantsColor || '#252d36',
-        shoesColor: appearance.shoesColor || '#1c1917',
-        hairColor: appearance.hairColor || '#1c1917',
-        hairStyle: appearance.hairStyle,
-        faceStyle: appearance.faceStyle,
-        topStyle: appearance.topStyle,
-        jacketStyle: appearance.jacketStyle,
-        jacketColor: appearance.jacketColor,
-        pantsStyle: appearance.pantsStyle,
-        shoesStyle: appearance.shoesStyle,
-        backpackStyle: appearance.backpackStyle,
-        backpackColor: appearance.backpackColor,
-        accessory: appearance.accessory,
-        armorStyle: appearance.armorStyle,
-        hasArmor,
-        hasHelmet,
-        hasBackpack,
-        compassDir,
-        animState,
-        walkPhase: now * walkSpeed,
-        animProgress: animCycle,
-        hitFlash: pose === 'hurt' && animCycle < 0.28,
-        equippedWeaponCode:
-          pose === 'shoot' &&
-          !equippedWeaponCode.includes('pistol') &&
-          !equippedWeaponCode.includes('senapan') &&
-          !equippedWeaponCode.includes('shotgun') &&
-          !equippedWeaponCode.includes('smg') &&
-          !equippedWeaponCode.includes('sniper') &&
-          !equippedWeaponCode.includes('busur')
-            ? 'pistol_g2'
-            : equippedWeaponCode,
-      });
+      // Render crisp Sprite-Gen HD Survivor WITH live custom palette recoloring (jacket/pants/backpack/hair)
+      // AND live equipped weapon overlay across Main Menu, Character Studio, Shop Preview & Squad Lobby!
+      const drewHeroAtlas =
+        getSpriteAtlasMode() === 'atlas_hd' &&
+        drawSpriteGenEntity(ctx, charX, charY, atlasScale, {
+          atlasId: appearance.gender === 'Wanita' ? 'survivor_female' : 'survivor_male',
+          compassDir,
+          animState,
+          timeSec: now * 0.001,
+          animProgress: animCycle,
+          hitFlash: pose === 'hurt' && animCycle < 0.28,
+          customPalette: {
+            jacketColor: appearance.jacketColor,
+            shirtColor: appearance.shirtColor,
+            pantsColor: appearance.pantsColor,
+            backpackColor: appearance.backpackColor,
+            hairColor: appearance.hairColor,
+            skinColor: appearance.skinColor,
+            equippedWeaponCode: effectiveWeaponCode,
+          },
+        });
+
+      if (!drewHeroAtlas) {
+        drawAnatomicalPixelCharacter(ctx, charX, charY, procScale, {
+          isZombie: false,
+          isPlayer: true,
+          appearance,
+          gender: appearance.gender,
+          skinColor: appearance.skinColor || '#c68642',
+          shirtColor: appearance.shirtColor || '#8c2d23',
+          pantsColor: appearance.pantsColor || '#252d36',
+          shoesColor: appearance.shoesColor || '#1c1917',
+          hairColor: appearance.hairColor || '#1c1917',
+          hairStyle: appearance.hairStyle,
+          faceStyle: appearance.faceStyle,
+          topStyle: appearance.topStyle,
+          jacketStyle: appearance.jacketStyle,
+          jacketColor: appearance.jacketColor,
+          pantsStyle: appearance.pantsStyle,
+          shoesStyle: appearance.shoesStyle,
+          backpackStyle: appearance.backpackStyle,
+          backpackColor: appearance.backpackColor,
+          accessory: appearance.accessory,
+          armorStyle: appearance.armorStyle,
+          hasArmor,
+          hasHelmet,
+          hasBackpack,
+          compassDir,
+          animState,
+          walkPhase: now * walkSpeed,
+          animProgress: animCycle,
+          hitFlash: pose === 'hurt' && animCycle < 0.28,
+          equippedWeaponCode: effectiveWeaponCode,
+        });
+      }
 
       // 10. Subtle Drifting Ash & Sparks
       const emberCount = variant === 'studio' ? 6 : 16;
