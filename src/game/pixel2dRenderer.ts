@@ -23,6 +23,8 @@ import type {
   ChunkProceduralProp,
   CompassDirection8,
   FallingTreeEffect,
+  GroundDecal2D,
+  ImpactFlash2D,
   PlayerAnimationState,
   Projectile2D,
   ThrownExplosionEffect,
@@ -30,6 +32,14 @@ import type {
   WorldBuilding,
   WorldResourceNode,
 } from './types';
+import {
+  drawDistinctLootContainer2D,
+  drawGroundDecals2D,
+  drawImpactFlashes2D,
+  getCachedRadialGlowStamp,
+  getPixelTreeStamp,
+  type PixelTreeStampKind,
+} from './worldPixelStamps';
 import {
   getLocationAt,
   isPointInFarmlandField,
@@ -144,9 +154,12 @@ interface CachedGroundTileInfo {
   locId?: string;
   roadDash?: boolean;
   roadCrosswalk?: boolean;
+  roadEdge?: boolean;
+  roadDetail?: 'crack' | 'grate' | 'pebble';
   bridgeAccent?: boolean;
   turfPatchColor?: string;
   grassBladeColor?: string;
+  grassTall?: boolean;
 }
 
 const groundTileCache = new Map<number, CachedGroundTileInfo>();
@@ -184,10 +197,20 @@ function getCachedGroundTileInfo(tx: number, tz: number): CachedGroundTileInfo {
   } else if (inWater) {
     info = { kind: 'water', fill: '#0e495e', hash: h };
   } else if (isRoadX || isRoadZ) {
+    const isEdge = (Math.abs(tx) === 3 && !isRoadZ) || (Math.abs(tz) === 3 && !isRoadX);
     info = {
       kind: 'road',
-      fill: (h & 1) === 0 ? '#2b2f33' : '#262a2e',
+      fill: (h & 3) === 0 ? '#32373d' : (h & 1) === 0 ? '#2d3238' : '#282d33',
       hash: h,
+      roadEdge: isEdge,
+      roadDetail:
+        isEdge && (h & 15) === 2
+          ? 'grate'
+          : (h & 15) === 5
+          ? 'crack'
+          : (h & 15) === 9
+          ? 'pebble'
+          : undefined,
       roadCrosswalk:
         (Math.abs(tx) === 4 && Math.abs(tz) <= 2) || (Math.abs(tz) === 4 && Math.abs(tx) <= 2),
       roadDash:
@@ -197,8 +220,7 @@ function getCachedGroundTileInfo(tx: number, tz: number): CachedGroundTileInfo {
   } else if (isSidewalkX || isSidewalkZ) {
     info = {
       kind: 'sidewalk',
-      fill: (tx + tz) % 2 === 0 ? '#646a73' : '#525861',
-      stroke: '#383d45',
+      fill: (tx + tz) % 2 === 0 ? '#646a73' : '#555b64',
       hash: h,
     };
   } else if (isPointOnDirtPath(tx, tz)) {
@@ -263,7 +285,15 @@ function getCachedGroundTileInfo(tx: number, tz: number): CachedGroundTileInfo {
           hash: h,
           locId: loc.id,
           turfPatchColor,
-          grassBladeColor: (h & 7) === 0 ? (loc.id === 'forest' ? '#3f7330' : '#4d6b37') : undefined,
+          grassBladeColor:
+            (h & 3) === 0
+              ? loc.id === 'forest'
+                ? '#457e34'
+                : (h & 8) === 0
+                ? '#5a7e3d'
+                : '#4b6b33'
+              : undefined,
+          grassTall: (h & 15) === 0,
         };
       }
     }
@@ -499,10 +529,13 @@ export function drawPixelCharacterSprite(
       isCrouching: opts.isCrouching,
       isDodging: opts.isDodging,
       drawShadow: true,
+      isPlayer: opts.isPlayer,
       isZombie: opts.isZombie,
       zombieArchetype: opts.zombieArchetype,
       hpRatio: (opts as { hpRatio?: number }).hpRatio,
       lodLow: (opts as { lodLow?: boolean }).lodLow,
+      staggerTimer: (opts as { staggerTimer?: number }).staggerTimer,
+      screamTimer: (opts as { screamTimer?: number }).screamTimer,
       customPalette: !opts.isZombie
         ? {
             jacketColor: opts.jacketColor || opts.appearance?.jacketColor,
@@ -1743,16 +1776,14 @@ export function drawPixelBuildingFrontAndRoof2D(
   if (lampFlicker && (isNightOrDusk || b.isMainBase)) {
     fillPixelRect(ctx, lampPt.px - 1, lampPt.py - 1, 3, 3, '#fef08a', '#090c0a');
     if (isNightOrDusk) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const lg = ctx.createRadialGradient(lampPt.px, lampPt.py, 1, lampPt.px, lampPt.py, 15 * zoom);
-      lg.addColorStop(0, 'rgba(253, 224, 71, 0.26)');
-      lg.addColorStop(1, 'rgba(253, 224, 71, 0)');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.arc(lampPt.px, lampPt.py, 15 * zoom, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const lampStamp = getCachedRadialGlowStamp('lamp');
+      if (lampStamp) {
+        const glowD = Math.round(30 * zoom);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(lampStamp, Math.round(lampPt.px - glowD * 0.5), Math.round(lampPt.py - glowD * 0.5), glowD, glowD);
+        ctx.restore();
+      }
     }
   } else {
     fillPixelRect(ctx, lampPt.px - 1, lampPt.py - 1, 2, 2, '#52525b', '#090c0a');
@@ -2143,9 +2174,46 @@ function drawOrganicCanopyPuff(
   ctx.restore();
 }
 
+function drawPixelTreeStampWithSway(
+  ctx: CanvasRenderingContext2D,
+  kind: PixelTreeStampKind,
+  variant: number,
+  px: number,
+  py: number,
+  s: number,
+  swayRad: number,
+  occludeAlpha = 1,
+  hitFlash = false
+): boolean {
+  const stamp = getPixelTreeStamp(kind, variant);
+  if (!stamp) return false;
+  const dw = Math.max(8, Math.round(stamp.logicalW * s));
+  const dh = Math.max(8, Math.round(stamp.logicalH * s));
+  const ax = Math.round((stamp.anchorX / stamp.canvas.width) * dw);
+  const ay = Math.round((stamp.anchorY / stamp.canvas.height) * dh);
+
+  ctx.save();
+  if (occludeAlpha < 0.99) {
+    ctx.globalAlpha = occludeAlpha;
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(Math.round(px), Math.round(py));
+  if (swayRad !== 0) {
+    ctx.transform(1, 0, swayRad, 1, 0, 0);
+  }
+  ctx.drawImage(stamp.canvas, -ax, -ay, dw, dh);
+  if (hitFlash) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.fillRect(-ax, -ay, dw, dh);
+  }
+  ctx.restore();
+  return true;
+}
+
 /**
  * Draws an organic sculpted 2D Isometric Pixel Art Tropical Tree (Pohon Pisang, Kelapa, Beringin)
- * or Indonesian Street Prop (Tiang Listrik PLN + Lampu Jalan, Tong Bakar).
+ * or Indonesian Street Prop (Tiang Listrik PLN + Lampu Jalan, Tong Bakar) with automatic foreground cutaway!
  */
 function drawPixelTreeOrProp2D(
   ctx: CanvasRenderingContext2D,
@@ -2157,46 +2225,75 @@ function drawPixelTreeOrProp2D(
   bufferW: number,
   bufferH: number,
   zoom: number,
-  now: number
+  now: number,
+  playerScreenX = -9999,
+  playerScreenY = -9999,
+  playerDepth = -9999,
+  isNightOrDusk = false
 ): void {
   const base = worldToIsoPixel(wx, 0, wz, camX, camZ, bufferW, bufferH, zoom);
   if (base.px < -60 || base.px > bufferW + 60 || base.py < -60 || base.py > bufferH + 60) return;
   const s = Math.max(0.58, zoom);
 
-  // Soft elliptical ground shadow
+  // Foreground cutaway transparency so tall trees/poles NEVER obscure the player!
+  const isForegroundOfPlayer = wx + wz > playerDepth + 0.1;
+  const overlapsPlayer =
+    isForegroundOfPlayer &&
+    Math.abs(base.px - playerScreenX) < (kind === 'banyan' ? 19 : 13) * s &&
+    playerScreenY <= base.py + 3 * s &&
+    playerScreenY >= base.py - 30 * s;
+  const occludeAlpha = overlapsPlayer ? 0.36 : 1;
+
+  // Crisp pixel-art ground shadow (zero anti-aliased ellipse overhead!)
+  const shRx = Math.round((kind === 'banyan' ? 9.5 : 6.5) * s);
+  const shRy = Math.max(2, Math.round((kind === 'banyan' ? 3.5 : 2.4) * s));
   ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-  ctx.beginPath();
-  ctx.ellipse(base.px, base.py + 0.5 * s, (kind === 'banyan' ? 9.5 : 6.5) * s, (kind === 'banyan' ? 3.8 : 2.6) * s, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(base.px - shRx, base.py - shRy + 1, shRx * 2, Math.max(2, shRy * 2 - 2));
+  ctx.fillRect(base.px - Math.max(2, shRx - 2), base.py - shRy, Math.max(4, (shRx - 2) * 2), shRy * 2);
 
   if (kind === 'pole') {
-    // Tapered Indonesian Concrete Utility Pole + Curved Streetlamp Arm + Ceramic Insulators
     ctx.save();
+    if (occludeAlpha < 0.99) ctx.globalAlpha = occludeAlpha;
     ctx.fillStyle = '#090c0a';
     ctx.fillRect(Math.round(base.px - 1.7 * s), Math.round(base.py - 26 * s), Math.max(3, Math.round(3.4 * s)), Math.round(26 * s));
     ctx.fillStyle = '#78716c';
     ctx.fillRect(Math.round(base.px - 1.1 * s), Math.round(base.py - 25.5 * s), Math.max(2, Math.round(2.2 * s)), Math.round(25 * s));
     ctx.fillStyle = '#a8a29e';
     ctx.fillRect(Math.round(base.px - 1.1 * s), Math.round(base.py - 25.5 * s), Math.max(1, Math.round(0.9 * s)), Math.round(25 * s));
-    // Warning stripe near base
     fillPixelRect(ctx, base.px - 1.2 * s, base.py - 6 * s, 2.4 * s, 1.5 * s, '#eab308');
-    // Cross-arm & insulators
     fillPixelRect(ctx, base.px - 5 * s, base.py - 22.5 * s, 10 * s, 1.6 * s, '#57534e', '#1c1917');
     fillPixelRect(ctx, base.px - 4.5 * s, base.py - 24 * s, 1.4 * s, 1.5 * s, '#cbd5e1');
     fillPixelRect(ctx, base.px + 3.2 * s, base.py - 24 * s, 1.4 * s, 1.5 * s, '#cbd5e1');
-    // Angled streetlamp hood & warm glowing bulb
     fillPixelRect(ctx, base.px + 1 * s, base.py - 26 * s, 5.5 * s, 1.5 * s, '#334155', '#090c0a');
-    fillPixelRect(ctx, base.px + 4.8 * s, base.py - 24.5 * s, 2.2 * s, 1.4 * s, '#fef08a');
+    // Subtle realistic streetlamp electrical flicker
+    const poleFlicker = Math.sin(now * 0.013 + wx * 2.7) + Math.sin(now * 0.037 + wz * 1.9) > -1.35;
+    fillPixelRect(ctx, base.px + 4.8 * s, base.py - 24.5 * s, 2.2 * s, 1.4 * s, poleFlicker ? '#fef08a' : '#52525b');
+    if (poleFlicker && isNightOrDusk) {
+      const lampStamp = getCachedRadialGlowStamp('lamp');
+      if (lampStamp) {
+        const gd = Math.round(32 * s);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(lampStamp, Math.round(base.px + 5.8 * s - gd * 0.5), Math.round(base.py - 23 * s - gd * 0.5), gd, gd);
+      }
+    }
     ctx.restore();
     return;
   }
 
   if (kind === 'drum') {
-    // Cylindrical ribbed steel burning barrel with rust & dancing pixel fire
+    // Cylindrical ribbed steel burning barrel with rust, dancing pixel fire & cached warm glow!
+    const fireStamp = getCachedRadialGlowStamp('fire');
+    if (fireStamp) {
+      const gd = Math.round((24 + Math.sin(now * 0.015 + wx) * 3) * s);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(fireStamp, Math.round(base.px - gd * 0.5), Math.round(base.py - 10 * s - gd * 0.5), gd, gd);
+      ctx.restore();
+    }
     fillPixelRect(ctx, base.px - 3.5 * s, base.py - 8.5 * s, 7 * s, 8.5 * s, '#44403c', '#090c0a');
     fillPixelRect(ctx, base.px - 3.5 * s, base.py - 6 * s, 7 * s, 1 * s, '#78716c');
     fillPixelRect(ctx, base.px - 3.5 * s, base.py - 3 * s, 7 * s, 1 * s, '#78716c');
-    fillPixelRect(ctx, base.px - 2.2 * s, base.py - 7.5 * s, 2 * s, 5 * s, '#7c2d12'); // rust streak
+    fillPixelRect(ctx, base.px - 2.2 * s, base.py - 7.5 * s, 2 * s, 5 * s, '#7c2d12');
     const f1 = Math.sin(now * 0.016 + wx) * 1.6 * s;
     const f2 = Math.cos(now * 0.022 + wz) * 1.2 * s;
     ctx.fillStyle = '#ea580c';
@@ -2213,108 +2310,16 @@ function drawPixelTreeOrProp2D(
     ctx.lineTo(base.px + 1.8 * s, base.py - 8.5 * s);
     ctx.closePath();
     ctx.fill();
+    // Rising tiny ember spark above burn barrel
+    const emberY = ((now * 0.02 + Math.abs(wx) * 9) % 12) * s;
+    const emberX = Math.round(Math.sin(now * 0.009 + wz) * 2.5 * s);
+    fillPixelRect(ctx, base.px + emberX, base.py - 12 * s - emberY, Math.max(1, s * 0.9), Math.max(1, s * 0.9), '#fde047');
     return;
   }
 
-  const sway = Math.sin(now * 0.0024 + wx * 0.55 + wz * 0.35) * 1.5 * s;
-
-  if (kind === 'coconut') {
-    // Curved segmented palm trunk arching gently + 6 radiating arched drooping palm fronds + coconuts!
-    const segs = 7;
-    let tipX = base.px;
-    let tipY = base.py;
-    for (let i = 0; i < segs; i++) {
-      const t = i / segs;
-      const nx = base.px + Math.sin(t * 1.15) * 3.6 * s + sway * t * 0.55;
-      const ny = base.py - (i + 1) * 2.5 * s;
-      const w = (2.8 - t * 0.9) * s;
-      fillPixelRect(ctx, nx - w / 2, ny, w, 2.7 * s, i % 2 === 0 ? '#6b4423' : '#57361b', '#090c0a');
-      tipX = nx;
-      tipY = ny;
-    }
-    // 6 graceful arched palm fronds radiating from crown
-    const frondAngles = [-2.75, -2.1, -1.2, -0.4, 0.25, 0.85];
-    ctx.save();
-    for (const ang of frondAngles) {
-      const len = 10.5 * s;
-      const ex = tipX + Math.cos(ang) * len + sway * 0.6;
-      const ey = tipY + Math.sin(ang) * len * 0.52 + 2.8 * s;
-      const ctrlX = (tipX + ex) * 0.5;
-      const ctrlY = Math.min(tipY, ey) - 3.6 * s;
-      ctx.strokeStyle = '#090c0a';
-      ctx.lineWidth = Math.max(2.6, 3.2 * s);
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.quadraticCurveTo(ctrlX, ctrlY, ex, ey);
-      ctx.stroke();
-      ctx.strokeStyle = ang < -1.0 ? '#16a34a' : '#15803d';
-      ctx.lineWidth = Math.max(1.6, 2.1 * s);
-      ctx.stroke();
-      ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = Math.max(0.8, 0.9 * s);
-      ctx.stroke();
-    }
-    ctx.restore();
-    // Cluster of 3 brown coconuts tucked under fronds
-    fillPixelRect(ctx, tipX - 2.2 * s, tipY + 0.5 * s, 2.1 * s, 2.1 * s, '#78350f', '#090c0a');
-    fillPixelRect(ctx, tipX + 0.4 * s, tipY + 0.8 * s, 2.1 * s, 2.1 * s, '#92400e', '#090c0a');
-    fillPixelRect(ctx, tipX - 0.8 * s, tipY + 2 * s, 2 * s, 2 * s, '#78350f', '#090c0a');
-    return;
-  }
-
-  if (kind === 'banana') {
-    // Tapered lush green banana stem + 5 broad curved arching leaves + yellow banana bunch!
-    fillPixelRect(ctx, base.px - 1.5 * s, base.py - 10 * s, 3 * s, 10 * s, '#4d7c0f', '#090c0a');
-    fillPixelRect(ctx, base.px - 0.6 * s, base.py - 9.5 * s, 1 * s, 9 * s, '#84cc16');
-    const topY = base.py - 10 * s;
-    const leafDirs = [-1, -0.55, 0, 0.55, 1];
-    ctx.save();
-    for (const d of leafDirs) {
-      const lx = base.px + d * 9 * s + sway * 0.7;
-      const ly = topY - (1 - Math.abs(d)) * 4.5 * s + Math.abs(d) * 2.5 * s;
-      ctx.fillStyle = d < 0 ? '#65a30d' : '#4d7c0f';
-      ctx.strokeStyle = '#090c0a';
-      ctx.lineWidth = Math.max(1, 1 * s);
-      ctx.beginPath();
-      ctx.ellipse((base.px + lx) * 0.5, (topY + ly) * 0.5 - 1.2 * s, 5.2 * s, 2.2 * s, d * 0.55, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-    // Hanging yellow banana cluster
-    fillPixelRect(ctx, base.px + 1.5 * s, topY + 1 * s, 2.6 * s, 3.2 * s, '#eab308', '#090c0a');
-    fillPixelRect(ctx, base.px + 2 * s, topY + 4 * s, 1.5 * s, 1.8 * s, '#881337');
-    return;
-  }
-
-  // Organic Banyan / Tropical Shade Tree: flared roots + textured bark trunk + 7 multi-lobe foliage puffs!
-  ctx.save();
-  ctx.fillStyle = '#5c3a21';
-  ctx.strokeStyle = '#090c0a';
-  ctx.lineWidth = Math.max(1, 1.1 * s);
-  ctx.beginPath();
-  ctx.moveTo(base.px - 4.4 * s, base.py + 0.5 * s);
-  ctx.lineTo(base.px - 2.1 * s, base.py - 5 * s);
-  ctx.lineTo(base.px - 2.4 * s, base.py - 13 * s);
-  ctx.lineTo(base.px + 2.4 * s, base.py - 13 * s);
-  ctx.lineTo(base.px + 2.1 * s, base.py - 5 * s);
-  ctx.lineTo(base.px + 4.4 * s, base.py + 0.5 * s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // Bark highlight
-  ctx.fillStyle = '#855834';
-  ctx.fillRect(Math.round(base.px - 1.4 * s), Math.round(base.py - 12 * s), Math.max(1, Math.round(1.1 * s)), Math.round(11 * s));
-  ctx.restore();
-
-  const cy = base.py - 15 * s;
-  const cx = base.px + sway;
-  drawOrganicCanopyPuff(ctx, cx - 6.8 * s, cy + 1.4 * s, 5.4 * s, 4.1 * s, '#142b16', '#1e4220', '#2f632e');
-  drawOrganicCanopyPuff(ctx, cx + 6.8 * s, cy + 1.6 * s, 5.2 * s, 4.0 * s, '#142b16', '#1b3b1d', '#2b592a');
-  drawOrganicCanopyPuff(ctx, cx, cy + 2.2 * s, 6.8 * s, 4.5 * s, '#142b16', '#214822', '#336b32');
-  drawOrganicCanopyPuff(ctx, cx - 4.2 * s, cy - 2.8 * s, 5.6 * s, 4.2 * s, '#1a381b', '#275728', '#3f7f3c');
-  drawOrganicCanopyPuff(ctx, cx + 4.2 * s, cy - 2.5 * s, 5.2 * s, 4.0 * s, '#1a381b', '#244f25', '#397336');
-  drawOrganicCanopyPuff(ctx, cx, cy - 5.4 * s, 5.8 * s, 4.3 * s, '#1e4220', '#2e632d', '#4d8f44');
+  const swayRad = Math.sin(now * 0.0024 + wx * 0.55 + wz * 0.35) * 0.042;
+  const variant = Math.abs(Math.round(wx * 7 + wz * 13)) % 3;
+  drawPixelTreeStampWithSway(ctx, kind, variant, base.px, base.py, s, swayRad, occludeAlpha);
 }
 
 const STATIC_PIXEL_PROPS: Array<{
@@ -2349,7 +2354,10 @@ function drawPixelResourceNode2D(
   bufferW: number,
   bufferH: number,
   zoom: number,
-  now: number
+  now: number,
+  playerScreenX = -9999,
+  playerScreenY = -9999,
+  playerDepth = -9999
 ): void {
   const base = worldToIsoPixel(node.x, 0, node.z, camX, camZ, bufferW, bufferH, zoom);
   if (base.px < -60 || base.px > bufferW + 60 || base.py < -60 || base.py > bufferH + 60) return;
@@ -2517,31 +2525,21 @@ function drawPixelResourceNode2D(
     }
     ctx.restore();
   } else if (node.kind === 'bush_berry' || node.kind === 'bush_herb') {
-    // Organic Multi-Lobe Berry / Medicinal Herb Bush
+    // Crisp Pre-Baked Pixel-Art Berry / Medicinal Herb Shrub (1 fast drawImage!)
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.beginPath();
-    ctx.ellipse(base.px, base.py + 0.5 * s, 6.4 * s, 2.4 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(base.px, base.py + 0.5 * s, 6.2 * s, 2.4 * s, 0, 0, Math.PI * 2);
     ctx.fill();
-    const dark = flash ? '#cbd5e1' : node.depleted ? '#2e3823' : '#143318';
-    const mid = flash ? '#f1f5f9' : node.depleted ? '#3f4a2e' : '#1f5425';
-    const hi = flash ? '#ffffff' : node.depleted ? '#52603d' : '#357a38';
-    drawOrganicCanopyPuff(ctx, base.px - 3.6 * s, base.py - 2.8 * s, 3.6 * s, 2.8 * s, dark, mid, hi, outline);
-    drawOrganicCanopyPuff(ctx, base.px + 3.6 * s, base.py - 2.6 * s, 3.4 * s, 2.7 * s, dark, mid, hi, outline);
-    drawOrganicCanopyPuff(ctx, base.px, base.py - 4.4 * s, 4.2 * s, 3.2 * s, dark, mid, hi, outline);
-    if (!node.depleted) {
-      const dotColor = node.kind === 'bush_herb' ? '#34d399' : '#ef4444';
-      const dotHi = node.kind === 'bush_herb' ? '#a7f3d0' : '#fca5a5';
-      const spots: [number, number][] = [[-3.2, -3.5], [1.6, -4.6], [-0.4, -2.4], [3.1, -2.5]];
-      for (const [dx, dy] of spots) {
-        fillPixelRect(ctx, base.px + dx * s, base.py + dy * s, 1.8 * s, 1.8 * s, dotColor);
-        ctx.fillStyle = dotHi;
-        ctx.fillRect(Math.round(base.px + dx * s), Math.round(base.py + dy * s), 1, 1);
-      }
-    }
+    const bushKind: PixelTreeStampKind = node.depleted
+      ? 'bush_depleted'
+      : node.kind === 'bush_herb'
+      ? 'bush_herb'
+      : 'bush_berry';
+    const sway = Math.sin(now * 0.003 + node.x * 0.6 + node.z * 0.4) * 0.03;
+    drawPixelTreeStampWithSway(ctx, bushKind, node.variant ?? 0, base.px, base.py, s, sway, 1, flash);
   } else {
-    // Organic Sculpted Choppable Trees (tree_wood, tree_bamboo, tree_coconut) with Wind Sway & Chop Shake!
+    // Crisp Pre-Baked Pixel-Art Choppable Trees with Wind Sway, Chop Shake & Foreground Player Cutaway!
     if (node.depleted) {
-      // Detailed wood stump with concentric ring top & roots
       ctx.save();
       ctx.fillStyle = '#5c3a21';
       ctx.strokeStyle = '#090c0a';
@@ -2562,93 +2560,31 @@ function drawPixelResourceNode2D(
       ctx.restore();
       return;
     }
-    const shake = flash ? Math.sin(now * 0.09) * 2.5 * s : 0;
-    const windSway = Math.sin(now * 0.0026 + node.x * 0.4 + node.z * 0.3) * 1.4 * s + shake;
+    const isForegroundOfPlayer = node.x + node.z > playerDepth + 0.1;
+    const overlapsPlayer =
+      isForegroundOfPlayer &&
+      Math.abs(base.px - playerScreenX) < 17 * s &&
+      playerScreenY <= base.py + 3 * s &&
+      playerScreenY >= base.py - 30 * s;
+    const occludeAlpha = overlapsPlayer ? 0.36 : 1;
+
+    const shakeRad = flash ? Math.sin(now * 0.09) * 0.12 : 0;
+    const windRad = Math.sin(now * 0.0026 + node.x * 0.4 + node.z * 0.3) * 0.042 + shakeRad;
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath();
     ctx.ellipse(base.px, base.py + 0.8 * s, 7.6 * s, 3.0 * s, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (node.kind === 'tree_bamboo') {
-      // 4 Segmented Tropical Bamboo Culms with Ivory Node Rings + Feathery Leaf Sprays
-      const stalks: [number, number, string][] = [
-        [-3.2, 16, '#4d7c0f'],
-        [-1.0, 19, '#65a30d'],
-        [1.2, 17, '#4d7c0f'],
-        [3.1, 14, '#3f6212'],
-      ];
-      for (const [ox, h, col] of stalks) {
-        const sx = base.px + ox * s + shake * 0.6;
-        fillPixelRect(ctx, sx - 0.8 * s, base.py - h * s, 1.6 * s, h * s, flash ? '#ffffff' : col, outline);
-        for (let ny = 4; ny < h - 2; ny += 4) {
-          fillPixelRect(ctx, sx - 0.9 * s, base.py - ny * s, 1.8 * s, 0.7 * s, '#d9f99d');
-        }
-      }
-      drawOrganicCanopyPuff(ctx, base.px - 3.8 * s + windSway, base.py - 17.5 * s, 4.6 * s, 2.5 * s, '#2f4f12', '#4d7c0f', '#84cc16', outline);
-      drawOrganicCanopyPuff(ctx, base.px + 3.2 * s + windSway, base.py - 18.8 * s, 4.4 * s, 2.4 * s, '#2f4f12', '#65a30d', '#a3e635', outline);
-    } else if (node.kind === 'tree_coconut') {
-      // Curved Ringed Coconut Palm + Arched Fronds + Coconuts
-      let tipX = base.px;
-      let tipY = base.py;
-      for (let i = 0; i < 6; i++) {
-        const t = i / 6;
-        const nx = base.px + Math.sin(t * 1.1) * 3.0 * s + shake * (0.4 + t * 0.6);
-        const ny = base.py - (i + 1) * 2.6 * s;
-        const w = (2.5 - t * 0.8) * s;
-        fillPixelRect(ctx, nx - w / 2, ny, w, 2.8 * s, flash ? '#ffffff' : i % 2 === 0 ? '#6b4423' : '#57361b', outline);
-        tipX = nx;
-        tipY = ny;
-      }
-      const frondAngles = [-2.7, -1.9, -1.0, -0.25, 0.45];
-      ctx.save();
-      for (const ang of frondAngles) {
-        const len = 9.5 * s;
-        const ex = tipX + Math.cos(ang) * len + windSway * 0.55;
-        const ey = tipY + Math.sin(ang) * len * 0.5 + 2.4 * s;
-        ctx.strokeStyle = outline;
-        ctx.lineWidth = Math.max(2.4, 3.0 * s);
-        ctx.beginPath();
-        ctx.moveTo(tipX, tipY);
-        ctx.quadraticCurveTo((tipX + ex) * 0.5, Math.min(tipY, ey) - 3.2 * s, ex, ey);
-        ctx.stroke();
-        ctx.strokeStyle = '#16a34a';
-        ctx.lineWidth = Math.max(1.4, 1.9 * s);
-        ctx.stroke();
-      }
-      ctx.restore();
-      fillPixelRect(ctx, tipX - 1.8 * s, tipY + 0.5 * s, 1.8 * s, 1.8 * s, '#78350f', '#090c0a');
-      fillPixelRect(ctx, tipX + 0.4 * s, tipY + 0.7 * s, 1.8 * s, 1.8 * s, '#92400e', '#090c0a');
-    } else {
-      // Sculpted Tropical Timber Tree: flared roots + shaded trunk + 5 overlapping rounded canopy lobes!
-      ctx.save();
-      ctx.fillStyle = flash ? '#ffffff' : '#5c3a21';
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(1, 1.05 * s);
-      ctx.beginPath();
-      ctx.moveTo(base.px - 3.8 * s + shake * 0.2, base.py + 0.4 * s);
-      ctx.lineTo(base.px - 1.8 * s + shake * 0.5, base.py - 4.5 * s);
-      ctx.lineTo(base.px - 2.0 * s + shake, base.py - 12.5 * s);
-      ctx.lineTo(base.px + 2.0 * s + shake, base.py - 12.5 * s);
-      ctx.lineTo(base.px + 1.8 * s + shake * 0.5, base.py - 4.5 * s);
-      ctx.lineTo(base.px + 3.8 * s + shake * 0.2, base.py + 0.4 * s);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#855834';
-      ctx.fillRect(Math.round(base.px - 1.1 * s + shake * 0.6), Math.round(base.py - 11.5 * s), Math.max(1, Math.round(1 * s)), Math.round(10 * s));
-      ctx.restore();
-
-      const cy = base.py - 14.5 * s;
-      const cx = base.px + windSway;
-      const dC = flash ? '#86efac' : '#142b16';
-      const mC = flash ? '#bbf7d0' : '#214c22';
-      const hC = flash ? '#ffffff' : '#3a7a37';
-      drawOrganicCanopyPuff(ctx, cx - 5.4 * s, cy + 1.2 * s, 4.6 * s, 3.6 * s, dC, mC, hC, outline);
-      drawOrganicCanopyPuff(ctx, cx + 5.4 * s, cy + 1.4 * s, 4.5 * s, 3.5 * s, dC, mC, hC, outline);
-      drawOrganicCanopyPuff(ctx, cx, cy + 1.6 * s, 5.6 * s, 3.9 * s, dC, mC, hC, outline);
-      drawOrganicCanopyPuff(ctx, cx - 2.6 * s, cy - 2.8 * s, 4.8 * s, 3.7 * s, dC, '#295e2a', '#488d42', outline);
-      drawOrganicCanopyPuff(ctx, cx + 2.6 * s, cy - 2.4 * s, 4.6 * s, 3.5 * s, dC, '#265727', '#42833d', outline);
-    }
+    const stampKind: PixelTreeStampKind =
+      node.kind === 'tree_bamboo'
+        ? 'bamboo'
+        : node.kind === 'tree_coconut'
+        ? 'coconut'
+        : (node.variant ?? 0) % 3 === 2
+        ? 'banyan'
+        : 'timber';
+    const treeVariant = Math.abs(Math.round(node.x * 5 + node.z * 11 + (node.variant ?? 0))) % 3;
+    drawPixelTreeStampWithSway(ctx, stampKind, treeVariant, base.px, base.py, s, windRad, occludeAlpha, flash);
   }
 
   // Show mini harvest HP bar when damaged
@@ -2664,6 +2600,49 @@ function drawPixelResourceNode2D(
       '#4ade80'
     );
   }
+}
+
+// Zero-GC pre-allocated flat depth-sort render queue (reused across every frame — zero per-frame closure allocations!)
+const enum RenderItemKind {
+  BUILDING_BACK = 0,
+  BUILDING_FRONT = 1,
+  CONTAINER = 2,
+  STRUCTURE = 3,
+  FISHING_PIER = 4,
+  CHUNK_PROP = 5,
+  FALLING_TREE = 6,
+  VEHICLE = 7,
+  DEATH_BAG = 8,
+  STATIC_PROP = 9,
+  RESOURCE_NODE = 10,
+  NPC = 11,
+  REMOTE_PLAYER = 12,
+  ZOMBIE = 13,
+  PLAYER = 14,
+}
+
+interface FlatRenderItem {
+  depth: number;
+  kind: RenderItemKind;
+  index: number;
+}
+
+const FLAT_RENDER_POOL: FlatRenderItem[] = [];
+const activeRenderSlice: FlatRenderItem[] = [];
+let activeRenderCount = 0;
+
+function pushFlatRenderItem(depth: number, kind: RenderItemKind, index: number): void {
+  let slot = FLAT_RENDER_POOL[activeRenderCount];
+  if (!slot) {
+    slot = { depth, kind, index };
+    FLAT_RENDER_POOL.push(slot);
+  } else {
+    slot.depth = depth;
+    slot.kind = kind;
+    slot.index = index;
+  }
+  activeRenderSlice[activeRenderCount] = slot;
+  activeRenderCount += 1;
 }
 
 /**
@@ -2685,13 +2664,15 @@ export function renderPixel2DWorld(
   floatingTexts: FloatingCombatText2D[],
   swingEffects: AttackSwingEffect[] = [],
   projectiles: Projectile2D[] = [],
-  explosions: ThrownExplosionEffect[] = []
+  explosions: ThrownExplosionEffect[] = [],
+  groundDecals: GroundDecal2D[] = [],
+  impactFlashes: ImpactFlash2D[] = []
 ): void {
   ctx.imageSmoothingEnabled = false;
-  const zoom = clamp(sim.cameraZoom || 1.18, 0.58, 2.85);
+  const zoom = clamp(sim.cameraZoom || 1.24, 0.58, 2.85);
 
-  // 1. Clear background with Project Zomboid base survival turf tone
-  ctx.fillStyle = '#2f4222';
+  // 1. Clear background with balanced sunlit tropical survival turf tone
+  ctx.fillStyle = '#334925';
   ctx.fillRect(0, 0, bufferW, bufferH);
 
   // 2. Render Visible 2D Isometric Ground Tiles (Frustum-Culled + Cached Tile Info + Color-Batched Paths!)
@@ -2718,6 +2699,16 @@ export function renderPixel2DWorld(
   const waterTime = now * 0.004;
   const sparkleTime = Math.floor(now * 0.005);
   const swayTime = now * 0.0028;
+  const swayLut = [
+    Math.round(Math.sin(swayTime) * 1.1),
+    Math.round(Math.sin(swayTime + 0.785) * 1.1),
+    Math.round(Math.sin(swayTime + 1.57) * 1.1),
+    Math.round(Math.sin(swayTime + 2.356) * 1.1),
+    Math.round(Math.sin(swayTime + 3.14) * 1.1),
+    Math.round(Math.sin(swayTime + 3.927) * 1.1),
+    Math.round(Math.sin(swayTime + 4.712) * 1.1),
+    Math.round(Math.sin(swayTime + 5.498) * 1.1),
+  ];
   const padX = halfTileW * 2;
   const padY = halfTileH * 2;
 
@@ -2748,7 +2739,19 @@ export function renderPixel2DWorld(
         if (info.roadCrosswalk) {
           pushRect4(groundRectBuckets, '#d6d3d1', px - Math.floor(halfTileW * 0.45), py - Math.floor(halfTileH * 0.45), Math.max(2, Math.floor(halfTileW * 0.9)), Math.max(2, Math.floor(halfTileH * 0.9)));
         } else if (info.roadDash) {
-          pushRect4(groundRectBuckets, '#eab308', px - 1, py - 1, 2, 2);
+          pushRect4(groundRectBuckets, '#eab308', px - 1, py - 1, 3, 2);
+        } else if (info.roadDetail === 'crack') {
+          pushRect4(groundRectBuckets, '#181c20', px - 2, py, 3, 1);
+          pushRect4(groundRectBuckets, '#181c20', px, py + 1, 2, 1);
+        } else if (info.roadDetail === 'grate') {
+          pushRect4(groundRectBuckets, '#1e293b', px - 2, py - 1, 4, 2);
+          pushRect4(groundRectBuckets, '#64748b', px - 1, py - 1, 1, 2);
+          pushRect4(groundRectBuckets, '#64748b', px + 1, py - 1, 1, 2);
+        } else if (info.roadDetail === 'pebble') {
+          pushRect4(groundRectBuckets, '#475569', px - 1, py, 2, 1);
+        }
+        if (info.roadEdge) {
+          pushRect4(groundRectBuckets, '#4b5563', px - 2, py - 1, 4, 1);
         }
       } else if (info.kind === 'sidewalk') {
         pushBucket2(diamondFillBuckets, info.fill, px, py);
@@ -2759,7 +2762,7 @@ export function renderPixel2DWorld(
       } else if (info.kind === 'farm') {
         pushBucket2(diamondFillBuckets, info.fill, px, py);
         if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, py);
-        const cropSway = Math.round(Math.sin(swayTime + tx * 0.5 + tz * 0.3) * 1.1);
+        const cropSway = swayLut[(tx + tz) & 7];
         pushRect4(groundRectBuckets, info.farmCrop === 'corn' ? '#eab308' : '#86efac', px - 1 + cropSway, py - 2, 2, 2);
       } else if (info.kind === 'hill') {
         const hy = py - (info.hillLv || 1);
@@ -2773,9 +2776,13 @@ export function renderPixel2DWorld(
           pushRect4(groundRectBuckets, info.turfPatchColor, px - 4, py - 2, 8, 4);
         }
         if (info.grassBladeColor) {
-          const bladeSway = Math.round(Math.sin(swayTime + tx * 0.6 + tz * 0.4) * 1.0);
-          pushRect4(groundRectBuckets, info.grassBladeColor, px - 1 + bladeSway, py - 1, 1, 2);
-          pushRect4(groundRectBuckets, info.grassBladeColor, px + 1 + bladeSway, py - 2, 1, 2);
+          const bladeSway = swayLut[(tx * 3 + tz) & 7];
+          const bh = info.grassTall ? 3 : 2;
+          pushRect4(groundRectBuckets, info.grassBladeColor, px - 1 + bladeSway, py - bh + 1, 1, bh);
+          pushRect4(groundRectBuckets, info.grassBladeColor, px + 1 + bladeSway, py - bh, 1, bh);
+          if (info.grassTall) {
+            pushRect4(groundRectBuckets, '#65a30d', px + bladeSway, py - bh - 1, 1, 2);
+          }
         } else if ((info.hash & 15) === 1) {
           pushRect4(groundRectBuckets, '#4a3b2c', px - 1, py, 2, 1);
         }
@@ -2899,12 +2906,15 @@ export function renderPixel2DWorld(
     }
   }
 
-  // 4b. Pooled Ground Tire Tracks Decal Layer (curved tracks fading over time by surface)
+  // 4b. Pooled Ground Tire Tracks & Combat Decals Layer (blood pools, acid puddles, blast scorches, brass casings)
   if (sim.tireTracks && sim.tireTracks.length > 0) {
     drawTireTracks2D(ctx, sim.tireTracks, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
   }
+  if (groundDecals.length > 0) {
+    drawGroundDecals2D(ctx, groundDecals, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
+  }
 
-  // 5. Depth-Sorted Painter's Algorithm Render Queue (Tight Screen-Space Frustum Culling!)
+  // 5. Depth-Sorted Painter's Algorithm Render Queue (Zero-GC Flat Pool + Tight Screen-Space Frustum Culling!)
   const cullRadius = tileRadius + 6;
   const isWithinView = (wx: number, wz: number, margin = 0) => {
     if (Math.abs(wx - camX) > cullRadius + margin || Math.abs(wz - camZ) > cullRadius + margin) {
@@ -2919,84 +2929,129 @@ export function renderPixel2DWorld(
     return spx >= -padPxX && spx <= bufferW + padPxX && spy >= -padPxY && spy <= bufferH + padPxY;
   };
 
-  interface RenderSortable {
-    depth: number;
-    draw: () => void;
-  }
-  const renderQueue: RenderSortable[] = [];
+  activeRenderCount = 0;
+  const playerScreenPt = worldToIsoPixel(sim.playerX, 0, sim.playerZ, camX, camZ, bufferW, bufferH, zoom);
+  const playerDepth = sim.playerX + sim.playerZ;
+  const isNightOrDuskNow = sim.timeOfDay < 6.5 || sim.timeOfDay >= 17.5;
+  const remotePlayersList = Object.values(sim.remotePlayers || {});
+  const chunkPropsList = sim.chunkProps || [];
+  const fallingTreesList = sim.fallingTrees || [];
+  const deathBagsList = sim.deathDropMarkers || [];
+  const resourceNodesList = sim.resourceNodes || [];
+  const npcsList = sim.npcs || [];
 
-  for (const b of sim.buildings) {
+  for (let i = 0; i < sim.buildings.length; i++) {
+    const b = sim.buildings[i];
     const halfW = b.width / 2;
     const halfD = b.depth / 2;
     if (!isWithinView(b.x, b.z, Math.max(halfW, halfD))) continue;
-    // Back layer (Floor, North/West back walls, interior partitions & furniture) draws behind characters inside the building
-    renderQueue.push({
-      depth: (b.x - halfW) + (b.z - halfD) - 0.5,
-      draw: () => drawPixelBuildingBackAndInterior2D(ctx, b, sim, camX, camZ, bufferW, bufferH, zoom, now),
-    });
-    // Front layer (South/East exterior walls, front door, and roof) draws in front of interior floors/characters (and cuts away when player enters)
-    renderQueue.push({
-      depth: (b.x + halfW) + (b.z + halfD) - 0.2,
-      draw: () => drawPixelBuildingFrontAndRoof2D(ctx, b, sim, camX, camZ, bufferW, bufferH, zoom, now),
-    });
+    pushFlatRenderItem((b.x - halfW) + (b.z - halfD) - 0.5, RenderItemKind.BUILDING_BACK, i);
+    pushFlatRenderItem((b.x + halfW) + (b.z + halfD) - 0.2, RenderItemKind.BUILDING_FRONT, i);
+  }
+  for (let i = 0; i < sim.containers.length; i++) {
+    const c = sim.containers[i];
+    if (isWithinView(c.x, c.z, 2)) pushFlatRenderItem(c.x + c.z + 0.1, RenderItemKind.CONTAINER, i);
+  }
+  for (let i = 0; i < sim.structures.length; i++) {
+    const s = sim.structures[i];
+    if (s.health > 0 && isWithinView(s.x, s.z, 2)) pushFlatRenderItem(s.x + s.z, RenderItemKind.STRUCTURE, i);
+  }
+  for (let i = 0; i < WORLD_FISHING_PIERS.length; i++) {
+    const pier = WORLD_FISHING_PIERS[i];
+    if (isWithinView(pier.x, pier.z, 4)) pushFlatRenderItem(pier.x + pier.z - 0.8, RenderItemKind.FISHING_PIER, i);
+  }
+  for (let i = 0; i < chunkPropsList.length; i++) {
+    const prop = chunkPropsList[i];
+    if (isWithinView(prop.x, prop.z, 2)) pushFlatRenderItem(prop.x + prop.z + (prop.solid ? 0 : -0.45), RenderItemKind.CHUNK_PROP, i);
+  }
+  for (let i = 0; i < fallingTreesList.length; i++) {
+    const ft = fallingTreesList[i];
+    if (isWithinView(ft.x, ft.z, 3)) pushFlatRenderItem(ft.x + ft.z + 0.15, RenderItemKind.FALLING_TREE, i);
+  }
+  for (let i = 0; i < sim.vehicles.length; i++) {
+    const v = sim.vehicles[i];
+    if (isWithinView(v.x, v.z, 3)) pushFlatRenderItem(v.x + v.z, RenderItemKind.VEHICLE, i);
+  }
+  for (let i = 0; i < deathBagsList.length; i++) {
+    const bag = deathBagsList[i];
+    if (isWithinView(bag.x, bag.z, 2)) pushFlatRenderItem(bag.x + bag.z + 0.12, RenderItemKind.DEATH_BAG, i);
+  }
+  for (let i = 0; i < STATIC_PIXEL_PROPS.length; i++) {
+    const prop = STATIC_PIXEL_PROPS[i];
+    if (isWithinView(prop.x, prop.z, 2)) pushFlatRenderItem(prop.x + prop.z, RenderItemKind.STATIC_PROP, i);
+  }
+  for (let i = 0; i < resourceNodesList.length; i++) {
+    const resNode = resourceNodesList[i];
+    if (isWithinView(resNode.x, resNode.z, 2)) {
+      pushFlatRenderItem(resNode.x + resNode.z + (resNode.depleted ? -0.2 : 0), RenderItemKind.RESOURCE_NODE, i);
+    }
+  }
+  for (let i = 0; i < npcsList.length; i++) {
+    const npc = npcsList[i];
+    if (npc.status !== 'dead' && isWithinView(npc.x, npc.z, 2)) pushFlatRenderItem(npc.x + npc.z, RenderItemKind.NPC, i);
+  }
+  for (let i = 0; i < remotePlayersList.length; i++) {
+    const rp = remotePlayersList[i];
+    if (isWithinView(rp.x, rp.z, 2)) pushFlatRenderItem(rp.x + rp.z, RenderItemKind.REMOTE_PLAYER, i);
+  }
+  for (let i = 0; i < sim.zombies.length; i++) {
+    const z = sim.zombies[i];
+    if (isWithinView(z.x, z.z, 2)) {
+      pushFlatRenderItem(z.x + z.z + (z.state === 'Dead' ? -0.35 : 0), RenderItemKind.ZOMBIE, i);
+    }
+  }
+  if (!sim.drivingVehicleId) {
+    pushFlatRenderItem(playerDepth, RenderItemKind.PLAYER, 0);
   }
 
-  for (const c of sim.containers) {
-    if (!isWithinView(c.x, c.z, 2)) continue;
-    renderQueue.push({
-      depth: c.x + c.z + 0.1,
-      draw: () => {
-        const isNearby = sim.nearbyContainerId === c.id;
-        const isMedical =
-          c.zone === 'Puskesmas' ||
-          c.name.toLowerCase().includes('medis') ||
-          c.name.toLowerCase().includes('puskesmas');
-        const topC = isMedical ? '#f8fafc' : '#b45309';
-        const leftC = isMedical ? '#cbd5e1' : '#92400e';
-        const rightC = isMedical ? '#94a3b8' : '#78350f';
-        const outline = isNearby ? '#facc15' : '#090c0a';
+  // Sort ONLY active slice in-place (zero closure allocation!)
+  activeRenderSlice.length = activeRenderCount;
+  activeRenderSlice.sort((a, b) => a.depth - b.depth);
 
-        drawIsoBox(
+  const equippedWep = !sim.drivingVehicleId
+    ? sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats) ||
+      sim.inventory.find((i) => i.isEquipped) ||
+      sim.inventory[0]
+    : undefined;
+  const hasArmor = !sim.drivingVehicleId
+    ? sim.inventory.some((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor')
+    : false;
+  const hasHelmet = !sim.drivingVehicleId
+    ? sim.inventory.some((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet')
+    : false;
+  const hasBackpack = !sim.drivingVehicleId
+    ? sim.inventory.some((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack')
+    : false;
+
+  for (let qi = 0; qi < activeRenderCount; qi++) {
+    const item = activeRenderSlice[qi];
+    const idx = item.index;
+    switch (item.kind) {
+      case RenderItemKind.BUILDING_BACK:
+        drawPixelBuildingBackAndInterior2D(ctx, sim.buildings[idx], sim, camX, camZ, bufferW, bufferH, zoom, now);
+        break;
+      case RenderItemKind.BUILDING_FRONT:
+        drawPixelBuildingFrontAndRoof2D(ctx, sim.buildings[idx], sim, camX, camZ, bufferW, bufferH, zoom, now);
+        break;
+      case RenderItemKind.CONTAINER: {
+        const c = sim.containers[idx];
+        drawDistinctLootContainer2D(
           ctx,
-          c.x - 0.45,
-          c.z - 0.45,
-          c.x + 0.45,
-          c.z + 0.45,
-          0,
-          0.65,
+          c,
+          sim.nearbyContainerId === c.id,
           camX,
           camZ,
           bufferW,
           bufferH,
           zoom,
-          topC,
-          leftC,
-          rightC,
-          outline
+          now,
+          worldToIsoPixel,
+          drawIsoBox
         );
-
-        const pt = worldToIsoPixel(c.x, 0.72, c.z, camX, camZ, bufferW, bufferH, zoom);
-        if (isMedical) {
-          fillPixelRect(ctx, pt.px - 2, pt.py - 1, 5, 2, '#dc2626');
-          fillPixelRect(ctx, pt.px - 1, pt.py - 2, 2, 5, '#dc2626');
-        }
-        if (isNearby) {
-          fillPixelRect(ctx, pt.px - 5, pt.py - 12, 10, 8, '#111512', '#facc15');
-          ctx.fillStyle = '#facc15';
-          ctx.font = 'bold 6px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('E', pt.px, pt.py - 8);
-        }
-      },
-    });
-  }
-
-  for (const s of sim.structures) {
-    if (s.health <= 0 || !isWithinView(s.x, s.z, 2)) continue;
-    renderQueue.push({
-      depth: s.x + s.z,
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.STRUCTURE: {
+        const s = sim.structures[idx];
         const sc = Math.max(1, Math.round(zoom));
         const hpRatio = clamp(s.health / Math.max(1, s.maxHealth), 0, 1);
         const handledNew = drawExpandedStructure2D(
@@ -3025,21 +3080,18 @@ export function renderPixel2DWorld(
               hpRatio > 0.5 ? '#22c55e' : '#ef4444'
             );
           }
-          return;
+          break;
         }
         if (s.type === 'api_unggun') {
           const pt = worldToIsoPixel(s.x, 0, s.z, camX, camZ, bufferW, bufferH, zoom);
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          const glowR = (16 + Math.sin(now * 0.012 + s.x) * 3) * sc;
-          const grad = ctx.createRadialGradient(pt.px, pt.py - 2 * sc, 1, pt.px, pt.py - 2 * sc, glowR);
-          grad.addColorStop(0, 'rgba(251, 146, 60, 0.34)');
-          grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(pt.px, pt.py - 2 * sc, glowR, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          const fireStamp = getCachedRadialGlowStamp('fire');
+          if (fireStamp) {
+            const glowD = Math.round((32 + Math.sin(now * 0.012 + s.x) * 6) * sc);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.drawImage(fireStamp, Math.round(pt.px - glowD * 0.5), Math.round(pt.py - 2 * sc - glowD * 0.5), glowD, glowD);
+            ctx.restore();
+          }
           fillPixelRect(ctx, pt.px - 4 * sc, pt.py - 2 * sc, 8 * sc, 3 * sc, '#57534e', '#090c0a');
           fillPixelRect(ctx, pt.px - 3 * sc, pt.py - 3 * sc, 6 * sc, 2 * sc, '#451a03', '#090c0a');
           const fH = (4 + Math.round(Math.sin(now * 0.018) * 1.8)) * sc;
@@ -3057,7 +3109,6 @@ export function renderPixel2DWorld(
           const sparkX = Math.round(Math.sin(now * 0.01 + s.x) * 3 * sc);
           fillPixelRect(ctx, pt.px + sparkX, pt.py - 5 * sc - sparkY, sc, sc, '#fde047');
         } else if (s.type === 'water_storage') {
-          // Elevated Rainwater Collector Tank (Tandon Air Hujan)
           drawIsoBox(ctx, s.x - 0.55, s.z - 0.55, s.x + 0.55, s.z + 0.55, 0, 0.45, camX, camZ, bufferW, bufferH, zoom, '#78350f', '#5c3a21', '#451a03');
           drawIsoBox(ctx, s.x - 0.48, s.z - 0.48, s.x + 0.48, s.z + 0.48, 0.45, 1.48, camX, camZ, bufferW, bufferH, zoom, '#38bdf8', '#0284c7', '#0369a1');
           const topPt = worldToIsoPixel(s.x, 1.56, s.z, camX, camZ, bufferW, bufferH, zoom);
@@ -3070,7 +3121,6 @@ export function renderPixel2DWorld(
           const topC = isOpen ? '#22c55e' : isSteel ? '#94a3b8' : '#b45309';
           const leftC = isSteel ? '#475569' : '#78350f';
           if (isOpen) {
-            // Swung-open side gateposts allowing player passage
             drawIsoBox(ctx, s.x - 0.85, s.z - 0.25, s.x - 0.55, s.z + 0.25, 0, 1.35, camX, camZ, bufferW, bufferH, zoom, topC, leftC, '#1e293b');
             drawIsoBox(ctx, s.x + 0.55, s.z - 0.25, s.x + 0.85, s.z + 0.25, 0, 1.35, camX, camZ, bufferW, bufferH, zoom, topC, leftC, '#1e293b');
           } else {
@@ -3117,23 +3167,15 @@ export function renderPixel2DWorld(
             rightC
           );
         }
-
-        // Progressive damage bar on damaged structures
         if (hpRatio < 0.99) {
           const hpPt = worldToIsoPixel(s.x, 1.45, s.z, camX, camZ, bufferW, bufferH, zoom);
           fillPixelRect(ctx, hpPt.px - 7, hpPt.py, 14, 2, '#090c0a', '#090c0a');
           fillPixelRect(ctx, hpPt.px - 7, hpPt.py, Math.max(1, Math.round(14 * hpRatio)), 2, hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444');
         }
-      },
-    });
-  }
-
-  // Render Wooden Fishing Piers along Rivers & Lakes
-  for (const pier of WORLD_FISHING_PIERS) {
-    if (!isWithinView(pier.x, pier.z, 4)) continue;
-    renderQueue.push({
-      depth: pier.x + pier.z - 0.8,
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.FISHING_PIER: {
+        const pier = WORLD_FISHING_PIERS[idx];
         const dx = pier.waterDirX * 1.4;
         const dz = pier.waterDirZ * 1.4;
         drawIsoBox(
@@ -3153,22 +3195,14 @@ export function renderPixel2DWorld(
           '#78502f',
           '#451a03'
         );
-        // Mooring bollard posts
         drawIsoBox(ctx, pier.x + dx - 0.16, pier.z - 0.88, pier.x + dx + 0.16, pier.z - 0.56, 0, 0.78, camX, camZ, bufferW, bufferH, zoom, '#c27838', '#78350f', '#451a03');
         drawIsoBox(ctx, pier.x + dx - 0.16, pier.z + 0.56, pier.x + dx + 0.16, pier.z + 0.88, 0, 0.78, camX, camZ, bufferW, bufferH, zoom, '#c27838', '#78350f', '#451a03');
-      },
-    });
-  }
-
-  // Render Seeded Procedural Chunk Environment Props (Wildflowers, Grass Tufts, Puddles, Hay Bales, Scarecrows, Barrels, Ruins)
-  for (const prop of sim.chunkProps || []) {
-    if (!isWithinView(prop.x, prop.z, 2)) continue;
-    renderQueue.push({
-      depth: prop.x + prop.z + (prop.solid ? 0 : -0.45),
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.CHUNK_PROP: {
+        const prop = chunkPropsList[idx];
         const base = worldToIsoPixel(prop.x, 0, prop.z, camX, camZ, bufferW, bufferH, zoom);
         const s = Math.max(0.6, zoom) * prop.scale;
-        // Interactive vegetation rustling: bend grass/wildflowers away when player steps through them!
         let rustlePush = 0;
         if (prop.kind === 'grass_tuft' || prop.kind === 'wildflower') {
           const pdx = prop.x - sim.playerX;
@@ -3189,9 +3223,10 @@ export function renderPixel2DWorld(
           fillPixelRect(ctx, base.px + sway * 0.4, base.py - 3 * s, 1.5 * s, 3 * s, '#22c55e');
           fillPixelRect(ctx, base.px - 1 * s + sway, base.py - 4.5 * s, 3 * s, 2 * s, prop.color, '#090c0a');
         } else if (prop.kind === 'grass_tuft') {
-          fillPixelRect(ctx, base.px - 2 * s + sway, base.py - 3 * s, 1.2 * s, 3 * s, prop.color);
-          fillPixelRect(ctx, base.px + sway, base.py - 4 * s, 1.2 * s, 4 * s, '#65a30d');
-          fillPixelRect(ctx, base.px + 2 * s + sway, base.py - 2.5 * s, 1.2 * s, 2.5 * s, prop.color);
+          const tuftH = prop.variant % 2 === 0 ? 4.5 : 3.2;
+          fillPixelRect(ctx, base.px - 2 * s + sway, base.py - tuftH * 0.75 * s, 1.2 * s, tuftH * 0.75 * s, prop.color);
+          fillPixelRect(ctx, base.px + sway, base.py - tuftH * s, 1.2 * s, tuftH * s, '#65a30d');
+          fillPixelRect(ctx, base.px + 2 * s + sway, base.py - tuftH * 0.65 * s, 1.2 * s, tuftH * 0.65 * s, prop.color);
         } else if (prop.kind === 'hay_bale') {
           drawIsoBox(ctx, prop.x - 0.48, prop.z - 0.38, prop.x + 0.48, prop.z + 0.38, 0, 0.62, camX, camZ, bufferW, bufferH, zoom, '#eab308', '#ca8a04', '#854d0e');
         } else if (prop.kind === 'scarecrow') {
@@ -3212,23 +3247,16 @@ export function renderPixel2DWorld(
           fillPixelRect(ctx, base.px - s, base.py - 10 * s, 2 * s, 10 * s, '#78350f', '#090c0a');
           fillPixelRect(ctx, base.px - 4 * s, base.py - 11 * s, 8 * s, 4 * s, '#d97706', '#090c0a');
         }
-      },
-    });
-  }
-
-  // Render Live Falling Tree Topple Animations (0° -> 88° tipping around stump!)
-  for (const ft of sim.fallingTrees || []) {
-    if (!isWithinView(ft.x, ft.z, 3)) continue;
-    renderQueue.push({
-      depth: ft.x + ft.z + 0.15,
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.FALLING_TREE: {
+        const ft = fallingTreesList[idx];
         const base = worldToIsoPixel(ft.x, 0, ft.z, camX, camZ, bufferW, bufferH, zoom);
         const s = Math.max(0.6, zoom) * ft.sizeScale;
         const t = clamp(ft.elapsed / Math.max(0.1, ft.duration), 0, 1);
-        const ease = t * t; // accelerating gravity fall!
+        const ease = t * t;
         const angle = ease * (Math.PI * 0.47) * ft.fallDir;
         const alpha = t > 0.78 ? clamp((1 - t) / 0.22, 0, 1) : 1;
-        // Stump stays grounded
         fillPixelRect(ctx, base.px - 2 * s, base.py - 3 * s, 4 * s, 3 * s, '#6b4423', '#090c0a');
         ctx.save();
         ctx.globalAlpha = alpha;
@@ -3238,15 +3266,10 @@ export function renderPixel2DWorld(
         fillPixelRect(ctx, -8 * s, -16 * s, 16 * s, 6 * s, '#1e3a1e', '#090c0a');
         fillPixelRect(ctx, -5 * s, -20 * s, 10 * s, 5 * s, '#274e27', '#090c0a');
         ctx.restore();
-      },
-    });
-  }
-
-  for (const v of sim.vehicles) {
-    if (!isWithinView(v.x, v.z, 3)) continue;
-    renderQueue.push({
-      depth: v.x + v.z,
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.VEHICLE: {
+        const v = sim.vehicles[idx];
         drawOverhauledVehicle2D(
           ctx,
           v,
@@ -3275,16 +3298,10 @@ export function renderPixel2DWorld(
             vHp / vMaxHp > 0.45 ? '#38bdf8' : '#ef4444'
           );
         }
-      },
-    });
-  }
-
-  // Death Drop Bags (Recoverable loot after player death)
-  for (const bag of sim.deathDropMarkers || []) {
-    if (!isWithinView(bag.x, bag.z, 2)) continue;
-    renderQueue.push({
-      depth: bag.x + bag.z + 0.12,
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.DEATH_BAG: {
+        const bag = deathBagsList[idx];
         const pt = worldToIsoPixel(bag.x, 0.25, bag.z, camX, camZ, bufferW, bufferH, zoom);
         const pulse = Math.sin(now * 0.008) > 0;
         drawIsoDiamond(
@@ -3298,15 +3315,10 @@ export function renderPixel2DWorld(
         );
         fillPixelRect(ctx, pt.px - 4, pt.py - 5, 8, 6, '#991b1b', '#090c0a');
         fillPixelRect(ctx, pt.px - 2, pt.py - 4, 4, 2, '#facc15');
-      },
-    });
-  }
-
-  for (const prop of STATIC_PIXEL_PROPS) {
-    if (!isWithinView(prop.x, prop.z, 2)) continue;
-    renderQueue.push({
-      depth: prop.x + prop.z,
-      draw: () =>
+        break;
+      }
+      case RenderItemKind.STATIC_PROP: {
+        const prop = STATIC_PIXEL_PROPS[idx];
         drawPixelTreeOrProp2D(
           ctx,
           prop.x,
@@ -3317,16 +3329,16 @@ export function renderPixel2DWorld(
           bufferW,
           bufferH,
           zoom,
-          now
-        ),
-    });
-  }
-
-  for (const resNode of sim.resourceNodes || []) {
-    if (!isWithinView(resNode.x, resNode.z, 2)) continue;
-    renderQueue.push({
-      depth: resNode.x + resNode.z + (resNode.depleted ? -0.2 : 0),
-      draw: () =>
+          now,
+          playerScreenPt.px,
+          playerScreenPt.py,
+          playerDepth,
+          isNightOrDuskNow
+        );
+        break;
+      }
+      case RenderItemKind.RESOURCE_NODE: {
+        const resNode = resourceNodesList[idx];
         drawPixelResourceNode2D(
           ctx,
           resNode,
@@ -3336,18 +3348,17 @@ export function renderPixel2DWorld(
           bufferW,
           bufferH,
           zoom,
-          now
-        ),
-    });
-  }
-
-  for (const npc of sim.npcs || []) {
-    if (npc.status === 'dead' || !isWithinView(npc.x, npc.z, 2)) continue;
-    renderQueue.push({
-      depth: npc.x + npc.z,
-      draw: () => {
+          now,
+          playerScreenPt.px,
+          playerScreenPt.py,
+          playerDepth
+        );
+        break;
+      }
+      case RenderItemKind.NPC: {
+        const npc = npcsList[idx];
         const pt = worldToIsoPixel(npc.x, 0, npc.z, camX, camZ, bufferW, bufferH, zoom);
-        if (pt.px < -40 || pt.px > bufferW + 40 || pt.py < -40 || pt.py > bufferH + 40) return;
+        if (pt.px < -40 || pt.px > bufferW + 40 || pt.py < -40 || pt.py > bufferH + 40) break;
 
         const isStranded = npc.status === 'stranded';
         drawIsoDiamond(
@@ -3410,7 +3421,6 @@ export function renderPixel2DWorld(
           hpRatio > 0.55 ? '#22c55e' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444'
         );
         if (isUnderAttack) {
-          // Pulsing red SOS badge when zombie attacks this NPC!
           fillPixelRect(ctx, pt.px - 3, by - 8, 6, 6, Math.floor(now / 220) % 2 === 0 ? '#dc2626' : '#f97316', '#090c0a');
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(pt.px, by - 7, 1, 3);
@@ -3421,15 +3431,10 @@ export function renderPixel2DWorld(
           ctx.fillRect(pt.px, by - 7, 1, 3);
           ctx.fillRect(pt.px, by - 3, 1, 1);
         }
-      },
-    });
-  }
-
-  for (const rp of Object.values(sim.remotePlayers || {})) {
-    if (!isWithinView(rp.x, rp.z, 2)) continue;
-    renderQueue.push({
-      depth: rp.x + rp.z,
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.REMOTE_PLAYER: {
+        const rp = remotePlayersList[idx];
         const pt = worldToIsoPixel(rp.x, 0, rp.z, camX, camZ, bufferW, bufferH, zoom);
         const isDowned = rp.vitalStatus === 'downed';
         drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
@@ -3450,21 +3455,15 @@ export function renderPixel2DWorld(
           fillPixelRect(ctx, pt.px - 2, pt.py - 11, 4, 2, '#ffffff');
           fillPixelRect(ctx, pt.px - 1, pt.py - 12, 2, 4, '#ffffff');
         }
-      },
-    });
-  }
-
-  for (const z of sim.zombies) {
-    if (!isWithinView(z.x, z.z, 2)) continue;
-    renderQueue.push({
-      depth: z.x + z.z + (z.state === 'Dead' ? -0.35 : 0),
-      draw: () => {
+        break;
+      }
+      case RenderItemKind.ZOMBIE: {
+        const z = sim.zombies[idx];
         const pt = worldToIsoPixel(z.x, 0, z.z, camX, camZ, bufferW, bufferH, zoom);
-        if (pt.px < -40 || pt.px > bufferW + 40 || pt.py < -40 || pt.py > bufferH + 40) return;
+        if (pt.px < -40 || pt.px > bufferW + 40 || pt.py < -40 || pt.py > bufferH + 40) break;
 
         const isLockedTarget = sim.lockedTargetZombieId === z.id && z.state !== 'Dead';
-        const isAutoAimTarget =
-          !isLockedTarget && sim.autoAimTargetZombieId === z.id && z.state !== 'Dead';
+        const isAutoAimTarget = !isLockedTarget && sim.autoAimTargetZombieId === z.id && z.state !== 'Dead';
 
         if (isLockedTarget) {
           const lockPulse = 1 + Math.sin(now * 0.014) * 0.14;
@@ -3477,7 +3476,6 @@ export function renderPixel2DWorld(
             'rgba(239, 68, 68, 0.28)',
             '#facc15'
           );
-          // Subtle tactical sightline from player toward locked target
           const pPt = worldToIsoPixel(sim.playerX, 0.7, sim.playerZ, camX, camZ, bufferW, bufferH, zoom);
           const zAimPt = worldToIsoPixel(z.x, 0.7, z.z, camX, camZ, bufferW, bufferH, zoom);
           ctx.save();
@@ -3517,6 +3515,23 @@ export function renderPixel2DWorld(
         } else {
           const zDistSq = (z.x - camX) * (z.x - camX) + (z.z - camZ) * (z.z - camZ);
           const zHpRatio = z.health / Math.max(1, z.maxHealth);
+          const isStaggered =
+            z.state !== 'Dead' &&
+            ((z.staggerTimer ?? 0) > 0 || Math.hypot(z.knockbackVx || 0, z.knockbackVz || 0) > 0.9);
+          const isScreaming = z.state !== 'Dead' && z.archetype === 'screamer' && (z.screamTimer ?? 0) > 0;
+          const resolvedZombieAnimState =
+            z.state === 'Dead'
+              ? 'Dead'
+              : isStaggered
+              ? 'Knockback'
+              : isScreaming
+              ? 'Attacking'
+              : z.state;
+          const staggerProg = isStaggered
+            ? clamp(1 - (z.staggerTimer ?? 0) / 0.24, 0, 0.95)
+            : isScreaming
+            ? clamp(1 - (z.screamTimer ?? 0) / 1.0, 0, 0.95)
+            : undefined;
           drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
             isZombie: true,
             skinColor: '#657359',
@@ -3524,55 +3539,60 @@ export function renderPixel2DWorld(
             pantsColor: '#1f2937',
             hairColor: '#18181b',
             compassDir: getCompassDirection8(z.rotation),
-            animState: z.state,
+            animState: resolvedZombieAnimState,
+            animProgress: staggerProg,
             walkPhase: now * (z.state === 'Chasing' ? 0.013 : 0.007) + z.spawnX,
             zombieVariant: z.variant,
             zombieArchetype: z.archetype,
             hitFlash: z.hitFlashTimer > 0,
             isDead: z.state === 'Dead',
             deathProgress: z.deathProgress,
-            ...({ hpRatio: zHpRatio, lodLow: zDistSq > 400 } as Record<string, unknown>),
+            ...({
+              hpRatio: zHpRatio,
+              lodLow: zDistSq > 400,
+              staggerTimer: z.staggerTimer,
+              screamTimer: z.screamTimer,
+            } as Record<string, unknown>),
           });
         }
 
         if (z.state !== 'Dead') {
-          const headY = pt.py - Math.round((z.archetype === 'tanker' ? 24 : 21) * zoom);
+          const headY = pt.py - Math.round((z.archetype === 'tanker' || z.archetype === 'brute' ? 24 : 21) * zoom);
           if (z.health < z.maxHealth || z.state === 'Chasing' || z.state === 'Attacking') {
             const barW = 13;
             const bx = pt.px - Math.floor(barW / 2);
             fillPixelRect(ctx, bx, headY, barW, 2, '#18181b', '#090c0a');
             const hpRatio = clamp(z.health / Math.max(1, z.maxHealth), 0, 1);
             const barColor =
-              z.archetype === 'tanker'
+              z.archetype === 'tanker' || z.archetype === 'brute'
                 ? '#a855f7'
-                : z.archetype === 'sprinter'
+                : z.archetype === 'sprinter' || z.archetype === 'runner'
                 ? '#f97316'
+                : z.archetype === 'toxic'
+                ? '#22c55e'
+                : z.archetype === 'screamer'
+                ? '#c084fc'
                 : '#ef4444';
             fillPixelRect(ctx, bx, headY, Math.max(1, Math.round(barW * hpRatio)), 2, barColor);
           }
 
           if (isLockedTarget) {
-            // Crisp tactical lock-on corner brackets + crosshair pip above head
             const bSize = Math.max(5, Math.round(6 * zoom));
             const bTop = headY - 3;
             const bBot = pt.py - 2;
             const bL = pt.px - bSize;
             const bR = pt.px + bSize;
             ctx.fillStyle = '#facc15';
-            // Top-left & top-right corners
             ctx.fillRect(bL, bTop, 3, 1);
             ctx.fillRect(bL, bTop, 1, 3);
             ctx.fillRect(bR - 2, bTop, 3, 1);
             ctx.fillRect(bR, bTop, 1, 3);
-            // Bottom-left & bottom-right corners
             ctx.fillRect(bL, bBot, 3, 1);
             ctx.fillRect(bL, bBot - 2, 1, 3);
             ctx.fillRect(bR - 2, bBot, 3, 1);
             ctx.fillRect(bR, bBot - 2, 1, 3);
-            // Top diamond marker
             fillPixelRect(ctx, pt.px - 1, bTop - 4, 3, 3, '#ef4444', '#facc15');
           } else if (isAutoAimTarget) {
-            // Subtle auto-aim indicator chevron above zombie head
             fillPixelRect(ctx, pt.px - 2, headY - 6, 5, 1, '#38bdf8');
             fillPixelRect(ctx, pt.px - 1, headY - 5, 3, 1, '#bae6fd');
             fillPixelRect(ctx, pt.px, headY - 4, 1, 1, '#ffffff');
@@ -3585,28 +3605,10 @@ export function renderPixel2DWorld(
             ctx.fillRect(pt.px, headY - 4, 1, 1);
           }
         }
-      },
-    });
-  }
-
-  if (!sim.drivingVehicleId) {
-    const equippedWep =
-      sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats) ||
-      sim.inventory.find((i) => i.isEquipped) ||
-      sim.inventory[0];
-    const hasArmor = sim.inventory.some(
-      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
-    );
-    const hasHelmet = sim.inventory.some(
-      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
-    );
-    const hasBackpack = sim.inventory.some(
-      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
-    );
-    renderQueue.push({
-      depth: sim.playerX + sim.playerZ,
-      draw: () => {
-        const pt = worldToIsoPixel(sim.playerX, 0, sim.playerZ, camX, camZ, bufferW, bufferH, zoom);
+        break;
+      }
+      case RenderItemKind.PLAYER: {
+        const pt = playerScreenPt;
         drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
           isZombie: false,
           isPlayer: true,
@@ -3642,7 +3644,6 @@ export function renderPixel2DWorld(
           equippedWeaponCode: equippedWep?.itemCode || 'parang_baja',
         });
 
-        // Animated Fishing Line, Red-White Bobber & Water Ripples when Fishing!
         if (sim.animState === 'Fishing') {
           const rodTipX = pt.px + Math.sin(sim.playerRotation) * 14 * zoom;
           const rodTipY = pt.py - 16 * zoom;
@@ -3657,19 +3658,16 @@ export function renderPixel2DWorld(
           ctx.moveTo(rodTipX, rodTipY);
           ctx.quadraticCurveTo((rodTipX + bobPt.px) * 0.5, Math.min(rodTipY, bobPt.py) - 4, bobPt.px, bobPt.py + bobDip);
           ctx.stroke();
-          // Expanding concentric water ripple around bobber
-          const rip = ((now * 0.0014) % 1);
+          const rip = (now * 0.0014) % 1;
           ctx.strokeStyle = `rgba(186, 230, 253, ${(1 - rip) * 0.75})`;
           ctx.beginPath();
           ctx.ellipse(bobPt.px, bobPt.py + 1, Math.max(2, (2 + rip * 8) * zoom), Math.max(1, (1 + rip * 4) * zoom), 0, 0, Math.PI * 2);
           ctx.stroke();
-          // Red & White Fishing Bobber
           fillPixelRect(ctx, bobPt.px - 1, bobPt.py - 2 + bobDip, 3, 2, '#ef4444', '#090c0a');
           fillPixelRect(ctx, bobPt.px - 1, bobPt.py + bobDip, 3, 2, '#f8fafc', '#090c0a');
           ctx.restore();
         }
 
-        // Timed Activity Progress Bar above Player Head (Construction, Repair, Fishing, Mining)
         if (sim.activeTimedActivity) {
           const act = sim.activeTimedActivity;
           const pct = clamp(act.elapsed / Math.max(0.1, act.duration), 0, 1);
@@ -3686,13 +3684,9 @@ export function renderPixel2DWorld(
           ctx.fillStyle = '#fef08a';
           ctx.fillText(act.label, pt.px, by - 4);
         }
-      },
-    });
-  }
-
-  renderQueue.sort((a, b) => a.depth - b.depth);
-  for (const item of renderQueue) {
-    item.draw();
+        break;
+      }
+    }
   }
 
   // 5b. 2D Pixel Mission Objective Beacons & In-Room Mission Consoles
@@ -4017,7 +4011,7 @@ export function renderPixel2DWorld(
     ctx.restore();
   }
 
-  // 5d. Weapon Attack Swing Arcs & Muzzle Flashes
+  // 5d. Tapered Weapon Attack Swing Ribbons & 3-Prong Directional Muzzle Flashes
   for (const sw of swingEffects) {
     if (sw.life <= 0) continue;
     const progress = 1 - sw.life / Math.max(0.01, sw.maxLife);
@@ -4025,54 +4019,116 @@ export function renderPixel2DWorld(
     const originPt = worldToIsoPixel(sw.x, 0.85, sw.z, camX, camZ, bufferW, bufferH, zoom);
 
     ctx.save();
-    ctx.globalAlpha = alpha * 0.9;
+    ctx.globalAlpha = alpha * 0.92;
     if (sw.style === 'ranged') {
-      const tipX = sw.x + Math.sin(sw.angle) * 1.1;
-      const tipZ = sw.z + Math.cos(sw.angle) * 1.1;
+      // Crisp 3-prong directional muzzle flash + tiny smoke wisp (never covers sprite!)
+      const tipX = sw.x + Math.sin(sw.angle) * 1.15;
+      const tipZ = sw.z + Math.cos(sw.angle) * 1.15;
       const tipPt = worldToIsoPixel(tipX, 0.85, tipZ, camX, camZ, bufferW, bufferH, zoom);
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = Math.max(2, Math.round(3 * zoom));
+      const wingL = worldToIsoPixel(
+        sw.x + Math.sin(sw.angle - 0.42) * 0.72,
+        0.92,
+        sw.z + Math.cos(sw.angle - 0.42) * 0.72,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom
+      );
+      const wingR = worldToIsoPixel(
+        sw.x + Math.sin(sw.angle + 0.42) * 0.72,
+        0.78,
+        sw.z + Math.cos(sw.angle + 0.42) * 0.72,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom
+      );
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = Math.max(2, Math.round(2.8 * zoom));
       ctx.beginPath();
       ctx.moveTo(originPt.px, originPt.py);
       ctx.lineTo(tipPt.px, tipPt.py);
+      ctx.moveTo(originPt.px, originPt.py);
+      ctx.lineTo(wingL.px, wingL.py);
+      ctx.moveTo(originPt.px, originPt.py);
+      ctx.lineTo(wingR.px, wingR.py);
       ctx.stroke();
-      fillPixelRect(ctx, originPt.px - 2, originPt.py - 2, 4, 4, '#ffffff', '#f97316');
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = Math.max(1.2, 1.5 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(originPt.px, originPt.py);
+      ctx.lineTo((originPt.px + tipPt.px) * 0.5, (originPt.py + tipPt.py) * 0.5);
+      ctx.stroke();
+      fillPixelRect(ctx, originPt.px - 1, originPt.py - 1, 3, 3, '#ffffff', '#f97316');
     } else if (sw.style === 'thrust' || sw.style === 'stab') {
       const reach = sw.range * (0.55 + progress * 0.55);
       const tipX = sw.x + Math.sin(sw.angle) * reach;
       const tipZ = sw.z + Math.cos(sw.angle) * reach;
       const tipPt = worldToIsoPixel(tipX, 0.8, tipZ, camX, camZ, bufferW, bufferH, zoom);
       ctx.strokeStyle = sw.color;
-      ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
+      ctx.lineWidth = Math.max(1.6, 2.4 * zoom);
       ctx.beginPath();
       ctx.moveTo(originPt.px, originPt.py);
       ctx.lineTo(tipPt.px, tipPt.py);
       ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.8, 1.0 * zoom);
+      ctx.stroke();
     } else {
-      // Curved Melee Slash / Heavy Cleave Sweeping Polygon
+      // Tapered Crescent Slash Ribbon (outer razor edge + inner trailing curve — reads cleanly without obscuring!)
       const steps = 8;
-      const sweepStart = sw.angle - sw.arcHalfAngle * 0.9;
-      const sweepEnd = sw.angle + sw.arcHalfAngle * (0.9 * Math.min(1, progress * 1.65));
+      const sweepStart = sw.angle - sw.arcHalfAngle * 0.85;
+      const sweepEnd = sw.angle + sw.arcHalfAngle * (0.88 * Math.min(1, progress * 1.7));
+      const innerR = sw.range * (sw.style === 'heavy' ? 0.52 : 0.62);
       ctx.beginPath();
-      ctx.moveTo(originPt.px, originPt.py);
       for (let i = 0; i <= steps; i++) {
         const a = sweepStart + ((sweepEnd - sweepStart) * i) / steps;
-        const wx = sw.x + Math.sin(a) * sw.range;
-        const wz = sw.z + Math.cos(a) * sw.range;
-        const p = worldToIsoPixel(wx, 0.72, wz, camX, camZ, bufferW, bufferH, zoom);
+        const p = worldToIsoPixel(sw.x + Math.sin(a) * sw.range, 0.78, sw.z + Math.cos(a) * sw.range, camX, camZ, bufferW, bufferH, zoom);
+        if (i === 0) ctx.moveTo(p.px, p.py);
+        else ctx.lineTo(p.px, p.py);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const t = i / steps;
+        const a = sweepStart + ((sweepEnd - sweepStart) * i) / steps;
+        const r = innerR + (sw.range - innerR) * (1 - Math.sin(t * Math.PI)) * 0.7;
+        const p = worldToIsoPixel(sw.x + Math.sin(a) * r, 0.74, sw.z + Math.cos(a) * r, camX, camZ, bufferW, bufferH, zoom);
         ctx.lineTo(p.px, p.py);
       }
       ctx.closePath();
-      ctx.fillStyle = sw.style === 'heavy' ? 'rgba(251, 146, 60, 0.28)' : 'rgba(254, 240, 138, 0.22)';
+      ctx.fillStyle = sw.style === 'heavy' ? 'rgba(251, 146, 60, 0.42)' : 'rgba(248, 250, 252, 0.36)';
       ctx.fill();
+
+      // Razor-bright outer blade highlight arc
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = sweepStart + ((sweepEnd - sweepStart) * i) / steps;
+        const p = worldToIsoPixel(sw.x + Math.sin(a) * sw.range, 0.8, sw.z + Math.cos(a) * sw.range, camX, camZ, bufferW, bufferH, zoom);
+        if (i === 0) ctx.moveTo(p.px, p.py);
+        else ctx.lineTo(p.px, p.py);
+      }
       ctx.strokeStyle = sw.color;
-      ctx.lineWidth = Math.max(1.5, (sw.style === 'heavy' ? 2.6 : 1.8) * zoom);
+      ctx.lineWidth = Math.max(1.4, (sw.style === 'heavy' ? 2.4 : 1.6) * zoom);
       ctx.stroke();
+
+      // Heavy slam subtle shockwave arc on peak impact
+      if (sw.style === 'heavy' && progress > 0.25 && progress < 0.85) {
+        const impX = sw.x + Math.sin(sw.angle) * sw.range * 0.82;
+        const impZ = sw.z + Math.cos(sw.angle) * sw.range * 0.82;
+        const impPt = worldToIsoPixel(impX, 0.12, impZ, camX, camZ, bufferW, bufferH, zoom);
+        const rPulse = (progress - 0.25) / 0.6;
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(0.7 * (1 - rPulse)).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1, 1.4 * zoom);
+        ctx.beginPath();
+        ctx.ellipse(impPt.px, impPt.py, Math.round((4 + rPulse * 14) * zoom), Math.round((2 + rPulse * 7) * zoom), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
-  // 5e. Active Ranged Projectiles (Bullet Tracers)
+  // 5e. Active Ranged Projectiles (Crisp Tracer Streak + Glowing Tip)
   for (const proj of projectiles) {
     const pHead = worldToIsoPixel(proj.x, 0.82, proj.z, camX, camZ, bufferW, bufferH, zoom);
     const pTail = worldToIsoPixel(proj.prevX, 0.82, proj.prevZ, camX, camZ, bufferW, bufferH, zoom);
@@ -4085,29 +4141,43 @@ export function renderPixel2DWorld(
     fillPixelRect(ctx, pHead.px - 1, pHead.py - 1, 2, 2, '#ffffff');
   }
 
-  // 5f. Thrown Explosions & Fire Blasts (Granat / Molotov)
+  // 5f. Layered Thrown Explosions & Fire Blasts (Granat Shockwave + Fireball + Smoke / Molotov Fire Ring)
   for (const exp of explosions) {
     if (exp.life <= 0) continue;
     const progress = 1 - exp.life / Math.max(0.01, exp.maxLife);
-    const alpha = Math.max(0, 1 - progress * 0.9);
+    const alpha = Math.max(0, 1 - progress * 0.88);
     const pt = worldToIsoPixel(exp.x, 0.25, exp.z, camX, camZ, bufferW, bufferH, zoom);
-    const rScale = 0.25 + progress * 0.9;
+    const rScale = 0.25 + progress * 0.92;
     const rx = Math.round(exp.radius * ISO_TILE_W * 0.5 * zoom * rScale);
     const ry = Math.round(exp.radius * ISO_TILE_H * 0.5 * zoom * rScale);
     ctx.save();
     ctx.globalAlpha = alpha;
-    drawIsoDiamond(
-      ctx,
-      pt.px,
-      pt.py,
-      rx,
-      ry,
-      exp.kind === 'molotov' ? 'rgba(234, 88, 12, 0.35)' : 'rgba(250, 204, 21, 0.32)',
-      exp.kind === 'molotov' ? '#f97316' : '#fef08a'
-    );
-    const coreR = Math.max(2, Math.round((1 - progress) * 10 * zoom));
-    fillPixelRect(ctx, pt.px - coreR, pt.py - coreR, coreR * 2, coreR * 2, '#fef08a', '#ea580c');
+    // Outer shockwave ring
+    ctx.strokeStyle = exp.kind === 'molotov' ? '#fb923c' : '#fef08a';
+    ctx.lineWidth = Math.max(1.5, 2.5 * (1 - progress * 0.6) * zoom);
+    ctx.beginPath();
+    ctx.ellipse(pt.px, pt.py, Math.max(4, rx), Math.max(2, ry), 0, 0, Math.PI * 2);
+    ctx.fillStyle = exp.kind === 'molotov' ? 'rgba(234, 88, 12, 0.28)' : 'rgba(250, 204, 21, 0.24)';
+    ctx.fill();
+    ctx.stroke();
+    // Rising dark smoke puffs around blast perimeter
+    if (progress > 0.2) {
+      const smokeR = Math.max(3, Math.round((3 + progress * 7) * zoom));
+      ctx.fillStyle = 'rgba(38, 38, 42, 0.55)';
+      ctx.fillRect(pt.px - smokeR - Math.round(rx * 0.35), pt.py - Math.round(progress * 14 * zoom) - smokeR, smokeR * 2, smokeR * 2);
+      ctx.fillRect(pt.px + Math.round(rx * 0.25), pt.py - Math.round(progress * 11 * zoom) - smokeR, smokeR * 2, smokeR * 2);
+    }
+    // White-hot inner fireball core
+    const coreR = Math.max(2, Math.round((1 - progress) * 11 * zoom));
+    fillPixelRect(ctx, pt.px - coreR, pt.py - coreR - Math.round(progress * 4 * zoom), coreR * 2, coreR * 2, '#f97316', '#dc2626');
+    const hotR = Math.max(1, Math.round(coreR * 0.55));
+    fillPixelRect(ctx, pt.px - hotR, pt.py - hotR - Math.round(progress * 4 * zoom), hotR * 2, hotR * 2, '#fef9c3');
     ctx.restore();
+  }
+
+  // 5g. Snappy 4-Point Combat Impact Star-Flashes & Sonic Waves
+  if (impactFlashes.length > 0) {
+    drawImpactFlashes2D(ctx, impactFlashes, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
   }
 
   // 6. Color-Batched & Frustum-Culled 2D Pixel VFX Particles (Blood, Sparks, Dust, Smoke, Leaves)
@@ -4199,7 +4269,7 @@ export function renderPixel2DWorld(
     ctx.fillStyle = isNight ? 'rgba(5, 9, 18, 0.56)' : 'rgba(120, 53, 15, 0.22)';
     ctx.fillRect(0, 0, bufferW, bufferH);
 
-    // Warm Powered Base Floodlights when Base Generator is running
+    // Warm Powered Base Floodlights when Base Generator is running (cached glow stamp!)
     if (sim.baseGenerator?.isRunning) {
       const gPt = worldToIsoPixel(
         sim.baseGenerator.x,
@@ -4211,18 +4281,14 @@ export function renderPixel2DWorld(
         bufferH,
         zoom
       );
-      const glowR = Math.round(135 * zoom);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const grad = ctx.createRadialGradient(gPt.px, gPt.py, 8, gPt.px, gPt.py, glowR);
-      grad.addColorStop(0, 'rgba(254, 240, 138, 0.26)');
-      grad.addColorStop(0.55, 'rgba(251, 191, 36, 0.12)');
-      grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(gPt.px, gPt.py, glowR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const genStamp = getCachedRadialGlowStamp('generator');
+      if (genStamp) {
+        const glowD = Math.round(270 * zoom);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(genStamp, Math.round(gPt.px - glowD * 0.5), Math.round(gPt.py - glowD * 0.5), glowD, glowD);
+        ctx.restore();
+      }
     }
     // Vehicle Headlights & Powered Base Searchlights at Dusk/Night
     drawNightLightsOverlay2D(
@@ -4291,26 +4357,8 @@ export function renderPixel2DWorld(
     ctx.restore();
   }
 
-  // 10. 2D Pixel Tropical Rain, Storm & Fog (Batched into 1 draw call!)
-  if (sim.weather === 'Hujan' || sim.weather === 'Badai') {
-    const dropCount = sim.weather === 'Badai' ? 75 : 42;
-    ctx.fillStyle =
-      sim.weather === 'Badai' ? 'rgba(186, 230, 253, 0.78)' : 'rgba(125, 211, 252, 0.58)';
-    const tickStep = Math.floor(now * 0.2);
-    ctx.beginPath();
-    for (let r = 0; r < dropCount; r++) {
-      const rx = (r * 73 + tickStep * 2) % bufferW;
-      const ry = (r * 47 + tickStep * 5) % bufferH;
-      ctx.rect(rx, ry, 1, 4);
-      ctx.rect(rx - 1, ry + 4, 1, 3);
-    }
-    ctx.fill();
-  } else if (sim.weather === 'Kabut') {
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.16)';
-    ctx.fillRect(0, 0, bufferW, bufferH);
-  }
-
-  // 10b. Ambient Living Atmosphere: Drifting Golden Fireflies at Dusk/Night & Sunlit Dust Motes by Day
+  // 10. Ambient Living Atmosphere: Drifting Golden Fireflies at Dusk/Night & Sunlit Dust Motes by Day
+  // (Rain, Storm & Volumetric Fog are rendered cleanly in one batched pass by renderWeatherOverlaySystem!)
   if (sim.weather !== 'Badai') {
     const moteCount = isNight ? 18 : 10;
     const tSec = now * 0.001;

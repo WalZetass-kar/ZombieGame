@@ -49,6 +49,7 @@ export interface CombatHitResult {
   killed: boolean;
   isBoss: boolean;
   archetype: ZombieInstance['archetype'];
+  damageKind?: 'melee' | 'ranged' | 'headshot' | 'explosive' | 'fire';
 }
 
 export interface AutoTargetOptions {
@@ -518,6 +519,7 @@ export function executeMeleeAttack(params: {
         ? 0.45
         : 1.0;
 
+    const hitDamageKind = dmgRoll.isHeadshot ? ('headshot' as const) : ('melee' as const);
     hits.push({
       zombieId: z.id,
       x: z.x,
@@ -528,13 +530,15 @@ export function executeMeleeAttack(params: {
       killed,
       isBoss: z.archetype === 'boss',
       archetype: z.archetype,
+      damageKind: hitDamageKind,
     });
 
     return {
       ...z,
       health: newHp,
       hitFlashTimer: 0.18,
-      staggerTimer: killed ? 0 : 0.22,
+      staggerTimer: killed ? 0 : z.archetype === 'runner' || z.archetype === 'sprinter' ? 0.3 : 0.22,
+      lastDamageKind: hitDamageKind,
       knockbackVx: (dx / dist) * profile.knockbackForce * comboKnockMult * knockScale,
       knockbackVz: (dz / dist) * profile.knockbackForce * comboKnockMult * knockScale,
       state: killed ? ('Dead' as const) : ('Chasing' as const),
@@ -826,9 +830,11 @@ export function stepProjectiles(params: {
       const speedLen = Math.max(0.01, Math.hypot(proj.vx, proj.vz));
       const knockScale = target.archetype === 'boss' ? 0.2 : 0.7;
 
+      const projDamageKind = proj.isCrit ? ('headshot' as const) : ('ranged' as const);
       target.health = newHp;
       target.hitFlashTimer = 0.16;
-      target.staggerTimer = killed ? 0 : 0.14;
+      target.staggerTimer = killed ? 0 : target.archetype === 'runner' || target.archetype === 'sprinter' ? 0.24 : 0.16;
+      target.lastDamageKind = projDamageKind;
       target.knockbackVx = (proj.vx / speedLen) * profile.knockbackForce * knockScale;
       target.knockbackVz = (proj.vz / speedLen) * profile.knockbackForce * knockScale;
       if (killed) {
@@ -850,6 +856,7 @@ export function stepProjectiles(params: {
         killed,
         isBoss: target.archetype === 'boss',
         archetype: target.archetype,
+        damageKind: projDamageKind,
       });
       continue;
     }
@@ -906,6 +913,7 @@ export function executeThrowableExplosion(params: {
     const knockScale =
       z.archetype === 'boss' ? 0.35 : z.archetype === 'tank' || z.archetype === 'tanker' ? 0.55 : 1.0;
 
+    const expDamageKind = params.kind === 'molotov' ? ('fire' as const) : ('explosive' as const);
     hits.push({
       zombieId: z.id,
       x: z.x,
@@ -915,13 +923,15 @@ export function executeThrowableExplosion(params: {
       killed,
       isBoss: z.archetype === 'boss',
       archetype: z.archetype,
+      damageKind: expDamageKind,
     });
 
     return {
       ...z,
       health: newHp,
       hitFlashTimer: 0.24,
-      staggerTimer: killed ? 0 : 0.35,
+      staggerTimer: killed ? 0 : 0.38,
+      lastDamageKind: expDamageKind,
       knockbackVx: (dx / safeDist) * baseKnock * knockScale,
       knockbackVz: (dz / safeDist) * baseKnock * knockScale,
       state: killed ? ('Dead' as const) : ('Chasing' as const),

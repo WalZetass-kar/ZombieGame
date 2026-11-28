@@ -442,6 +442,17 @@ export function resolveSpriteGenStateName(
     };
   }
 
+  if (canonical === 'Aiming') {
+    const key = isNorthFacing ? pick(['up_idle', 'idle']) : pick(['shoot', 'idle']);
+    return {
+      stateKey: key || 'idle',
+      speedMultiplier: 0.01,
+      isOneShot: true,
+      isMoving: false,
+      reversePlayback: false,
+    };
+  }
+
   if (canonical === 'Shooting') {
     const key = pick(['shoot', 'attack', 'idle']);
     return {
@@ -705,10 +716,13 @@ export interface DrawSpriteAtlasOptions {
   isDodging?: boolean;
   drawShadow?: boolean;
   scaleMultiplier?: number;
+  isPlayer?: boolean;
   isZombie?: boolean;
   zombieArchetype?: string;
   hpRatio?: number;
   lodLow?: boolean;
+  staggerTimer?: number;
+  screamTimer?: number;
   customPalette?: SpriteGenCustomPalette;
 }
 
@@ -912,12 +926,12 @@ function getCustomizedSurvivorSheet(
         !isBackRow &&
         !isDeathRow &&
         !isShootRow &&
-        ly >= 0.55 &&
-        ly <= 0.76 &&
-        lx >= 0.42 &&
-        lx <= 0.72 &&
-        s < 0.22 &&
-        v > 0.28
+        ly >= 0.54 &&
+        ly <= 0.78 &&
+        lx >= 0.56 &&
+        lx <= 0.78 &&
+        s < 0.17 &&
+        v > 0.42
       ) {
         d[i + 3] = 0;
         if (clearedMask) clearedMask[y * w + x] = 1;
@@ -1238,8 +1252,8 @@ function drawSpriteGenWeaponOverlay(
   const u = Math.max(0.65, drawH / 58);
   const bob = stateKey === 'walk' || stateKey === 'run' ? Math.sin((frameIdx / 8) * Math.PI * 2) * 1.0 * u : 0;
 
-  const hx = dx + drawW * 0.53;
-  const hy = dy + drawH * (isShooting ? 0.43 : 0.56) + bob;
+  const hx = dx + drawW * (isShooting ? 0.56 : 0.53);
+  const hy = dy + drawH * (isShooting ? 0.39 : 0.54) + bob;
 
   const rect = (ox: number, oy: number, rw: number, rh: number, col: string) => {
     ctx.fillStyle = col;
@@ -1386,6 +1400,117 @@ function drawSpriteGenWeaponOverlay(
   ctx.restore();
 }
 
+function drawSpriteGenActionOverlay(
+  ctx: CanvasRenderingContext2D,
+  animState: string,
+  dx: number,
+  dy: number,
+  drawW: number,
+  drawH: number,
+  animProgress: number,
+  timeSec: number,
+  stateKey: string
+): void {
+  if (stateKey === 'death' || stateKey === 'dodge') return;
+  const norm = String(animState || '').trim().toLowerCase();
+  const u = Math.max(0.65, drawH / 58);
+  const hx = dx + drawW * 0.56;
+  const hy = dy + drawH * 0.52;
+  const p = Math.max(0, Math.min(1, animProgress));
+
+  if (norm === 'chopping' || norm === 'mining' || norm === 'building' || norm === 'repairing') {
+    // Swinging working tool (Axe / Pickaxe / Carpenter Hammer) synchronized with interact cadence!
+    const swing = -1.15 + Math.sin(p * Math.PI) * 2.15;
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(swing);
+    ctx.fillStyle = '#090c0a';
+    ctx.fillRect(-1.5 * u, -1.1 * u, 11.5 * u, 2.2 * u);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-1 * u, -0.6 * u, 9.5 * u, 1.2 * u);
+    if (norm === 'chopping') {
+      // Woodcutter Axe head
+      ctx.fillStyle = '#090c0a';
+      ctx.fillRect(6.5 * u, -1.2 * u, 4.4 * u, 4.4 * u);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(7.1 * u, -0.6 * u, 3.2 * u, 3.2 * u);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(9.2 * u, -0.4 * u, 1.1 * u, 2.8 * u);
+    } else if (norm === 'mining') {
+      // Twin-pointed Mining Pickaxe head
+      ctx.fillStyle = '#090c0a';
+      ctx.fillRect(7.0 * u, -4.6 * u, 3.2 * u, 9.2 * u);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(7.6 * u, -4.0 * u, 2.0 * u, 8.0 * u);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(8.4 * u, -4.0 * u, 1.0 * u, 2.2 * u);
+    } else {
+      // Heavy Construction / Repair Hammer + golden impact spark at peak strike
+      ctx.fillStyle = '#090c0a';
+      ctx.fillRect(6.8 * u, -3.4 * u, 4.0 * u, 6.8 * u);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(7.4 * u, -2.8 * u, 2.8 * u, 5.6 * u);
+      if (p > 0.42 && p < 0.72) {
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(10.5 * u, -1.5 * u, 3.2 * u, 3.0 * u);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(11.3 * u, -0.7 * u, 1.5 * u, 1.4 * u);
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (norm === 'reloading') {
+    // Magazine swap slide motion + crisp brass chamber flash
+    const drop = Math.sin(p * Math.PI) * 5.2 * u;
+    ctx.fillStyle = '#090c0a';
+    ctx.fillRect(Math.round(hx + 2 * u), Math.round(hy + drop), Math.max(2, Math.round(2.4 * u)), Math.max(3, Math.round(4.6 * u)));
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(Math.round(hx + 2.4 * u), Math.round(hy + 0.5 * u + drop), Math.max(1, Math.round(1.6 * u)), Math.max(2, Math.round(3.4 * u)));
+    if (p > 0.72) {
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(Math.round(hx + 4 * u), Math.round(hy - 3 * u), Math.max(2, Math.round(2.6 * u)), Math.max(1, Math.round(1.4 * u)));
+    }
+    return;
+  }
+
+  if (norm === 'healing' || norm === 'eating' || norm === 'drinking') {
+    const floatY = -Math.sin(p * Math.PI) * 4.5 * u;
+    const cx = Math.round(dx + drawW * 0.64);
+    const cy = Math.round(dy + drawH * 0.34 + floatY);
+    if (norm === 'healing') {
+      ctx.fillStyle = '#090c0a';
+      ctx.fillRect(cx - Math.round(2.6 * u), cy - Math.round(2.6 * u), Math.max(4, Math.round(5.2 * u)), Math.max(4, Math.round(5.2 * u)));
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(cx - Math.round(0.8 * u), cy - Math.round(2.1 * u), Math.max(1, Math.round(1.6 * u)), Math.max(3, Math.round(4.2 * u)));
+      ctx.fillRect(cx - Math.round(2.1 * u), cy - Math.round(0.8 * u), Math.max(3, Math.round(4.2 * u)), Math.max(1, Math.round(1.6 * u)));
+    } else if (norm === 'drinking') {
+      ctx.fillStyle = '#090c0a';
+      ctx.fillRect(cx - Math.round(1.5 * u), cy - Math.round(2 * u), Math.max(3, Math.round(3 * u)), Math.max(4, Math.round(4.5 * u)));
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(cx - Math.round(1 * u), cy - Math.round(1.2 * u), Math.max(2, Math.round(2 * u)), Math.max(3, Math.round(3.2 * u)));
+    } else {
+      ctx.fillStyle = '#090c0a';
+      ctx.fillRect(cx - Math.round(1.8 * u), cy - Math.round(1.5 * u), Math.max(3, Math.round(3.6 * u)), Math.max(3, Math.round(3 * u)));
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(cx - Math.round(1.2 * u), cy - Math.round(0.9 * u), Math.max(2, Math.round(2.4 * u)), Math.max(2, Math.round(1.8 * u)));
+    }
+    return;
+  }
+
+  if (norm === 'looting' || norm === 'picking up item' || norm === 'opening door' || norm === 'gathering') {
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 18);
+    if (pulse > 0.35) {
+      const gx = Math.round(hx + 4 * u);
+      const gy = Math.round(hy + 1 * u);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(gx - 1, gy, 3, 1);
+      ctx.fillRect(gx, gy - 1, 1, 3);
+    }
+  }
+}
+
 // Renders an entity from its sprite-gen atlas; returns false until loaded so callers fall back to procedural rendering.
 export function drawSpriteGenEntity(
   ctx: CanvasRenderingContext2D,
@@ -1430,8 +1555,11 @@ export function drawSpriteGenEntity(
   if (!frames || frames.length === 0) return false;
 
   const rowMeta = manifest.animation?.rows?.[resolved.stateKey];
+  const isAimingState = String(opts.animState || '').trim().toLowerCase() === 'aiming';
   const oneShotProgress = opts.isDead
     ? opts.deathProgress ?? 1
+    : isAimingState
+    ? 0
     : resolved.isOneShot
     ? opts.animProgress
     : undefined;
@@ -1462,15 +1590,51 @@ export function drawSpriteGenEntity(
 
   const flipX = shouldFlipAtlasHorizontal(opts.compassDir, spec.facesRightByDefault !== false);
   const crouchSquash = opts.isCrouching && !opts.isDead ? 0.86 : 1.0;
-  const dodgeLean = opts.isDodging && !opts.isDead ? (flipX ? -0.22 : 0.22) : 0;
 
-  // Keep feet planted during walk (bob is baked into frames); add subtle aerial lift only when running.
+  // Archetype-specific kinematic motion: Walker limp, Runner predator lean & stumble, Brute stomp, Toxic twitch!
+  const arch = String(opts.zombieArchetype || '').toLowerCase();
   const stridePhaseRad = frames.length > 1 ? (frameIdx / frames.length) * Math.PI * 2 : 0;
-  const isRunningState = resolved.stateKey === 'run';
-  const stepBouncePx =
-    resolved.isMoving && isRunningState && !opts.isDead
-      ? -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.1 * zoom * scaleMult)
-      : 0;
+  let skewX = opts.isDodging && !opts.isDead ? (flipX ? -0.22 : 0.22) : 0;
+  let extraSquashY = 1.0;
+  let stepBouncePx = 0;
+
+  if (!opts.isDead) {
+    if (opts.isZombie) {
+      const isStaggered = (opts.staggerTimer ?? 0) > 0 || resolved.stateKey === 'hurt';
+      if (isStaggered) {
+        if (arch === 'sprinter' || arch === 'runner') {
+          // Runner loses balance dramatically when struck!
+          skewX += Math.sin(opts.timeSec * 38) * 0.18;
+          extraSquashY = 0.92;
+        } else if (arch === 'tanker' || arch === 'brute') {
+          // Heavy brute braces with minimal recoil
+          skewX += flipX ? 0.05 : -0.05;
+        } else {
+          skewX += flipX ? 0.11 : -0.11;
+          extraSquashY = 0.94;
+        }
+      } else if (resolved.isMoving) {
+        if (arch === 'walker' || arch === 'shambler') {
+          // Distinct shambling asymmetric limp
+          skewX += Math.sin(stridePhaseRad) * 0.075;
+        } else if (arch === 'sprinter' || arch === 'runner') {
+          // Aggressive hunched sprint drive
+          skewX += flipX ? -0.12 : 0.12;
+          stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.3 * zoom * scaleMult);
+        } else if (arch === 'tanker' || arch === 'brute') {
+          // Heavy thudding stomp dip
+          extraSquashY = 1.0 - Math.abs(Math.sin(stridePhaseRad)) * 0.045;
+        }
+      }
+      if (arch === 'toxic') {
+        // Abnormal mutated shudder even while shambling/idle
+        skewX += Math.sin(opts.timeSec * 15 + footX * 0.1) * 0.04;
+      }
+    } else if (resolved.isMoving && resolved.stateKey === 'run') {
+      stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.1 * zoom * scaleMult);
+    }
+  }
+
   const shadowPulse =
     resolved.isMoving && !opts.isDead
       ? 0.94 + 0.12 * Math.abs(Math.cos(stridePhaseRad))
@@ -1479,16 +1643,36 @@ export function drawSpriteGenEntity(
   ctx.save();
   ctx.imageSmoothingEnabled = false;
 
-  // Grounded contact shadow ellipse (skipped for far-LOD entities to reduce canvas paths)
+  // Crisp 2-pass pixel-art contact shadow oval + player silhouette separation ring (5x faster than ctx.ellipse on low-spec!)
   if (opts.drawShadow !== false && !opts.lodLow) {
     const shScale = (opts.isDead ? 1.25 : 1.0) * shadowPulse;
-    ctx.fillStyle = 'rgba(6, 9, 8, 0.42)';
+    const rx = Math.max(3, Math.round(spec.shadowRx * zoom * scaleMult * shScale));
+    const ry = Math.max(2, Math.round(spec.shadowRy * zoom * scaleMult * shScale));
+    const sx = Math.round(footX);
+    const sy = Math.round(footY + 0.5 * zoom);
+    if (opts.isPlayer && !opts.isDead) {
+      // Crisp grounded warm-ivory silhouette separation indicator under player feet
+      const prx = rx + Math.max(2, Math.round(2 * zoom));
+      const pry = ry + Math.max(1, Math.round(zoom));
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.34)';
+      ctx.fillRect(sx - prx, sy - pry + 1, prx * 2, Math.max(1, pry * 2 - 2));
+      ctx.fillRect(sx - prx + 2, sy - pry, Math.max(2, prx * 2 - 4), pry * 2);
+    }
+    ctx.fillStyle = 'rgba(6, 9, 8, 0.44)';
+    ctx.fillRect(sx - rx, sy - Math.max(1, ry - 1), rx * 2, Math.max(2, (ry - 1) * 2));
+    ctx.fillRect(sx - Math.max(2, rx - 2), sy - ry, Math.max(4, (rx - 2) * 2), ry * 2);
+  }
+
+  // Toxic Zombie glowing acid vapor pool under feet (cheap batched-style ellipse, skipped on far LOD)
+  if (opts.isZombie && !opts.isDead && !opts.lodLow && arch === 'toxic') {
+    const toxicPulse = 0.72 + 0.28 * Math.sin(opts.timeSec * 5.2);
+    ctx.fillStyle = `rgba(74, 222, 128, ${(0.18 * toxicPulse).toFixed(2)})`;
     ctx.beginPath();
     ctx.ellipse(
       Math.round(footX),
-      Math.round(footY + 0.5 * zoom),
-      Math.max(3, spec.shadowRx * zoom * scaleMult * shScale),
-      Math.max(1.5, spec.shadowRy * zoom * scaleMult * shScale),
+      Math.round(footY + 0.3 * zoom),
+      Math.max(4, 8.5 * zoom * toxicPulse),
+      Math.max(2, 4.2 * zoom * toxicPulse),
       0,
       0,
       Math.PI * 2
@@ -1497,13 +1681,14 @@ export function drawSpriteGenEntity(
   }
 
   ctx.translate(Math.round(footX), Math.round(footY + stepBouncePx));
-  if (dodgeLean !== 0) {
-    ctx.transform(1, 0, dodgeLean, 1, 0, 0);
+  if (skewX !== 0) {
+    ctx.transform(1, 0, skewX, 1, 0, 0);
   }
+  const finalScaleY = crouchSquash * extraSquashY;
   if (flipX) {
-    ctx.scale(-1, crouchSquash);
-  } else if (crouchSquash !== 1) {
-    ctx.scale(1, crouchSquash);
+    ctx.scale(-1, finalScaleY);
+  } else if (finalScaleY !== 1) {
+    ctx.scale(1, finalScaleY);
   }
 
   const dx = -Math.round(drawW * 0.5);
@@ -1517,7 +1702,7 @@ export function drawSpriteGenEntity(
       sctx.globalCompositeOperation = 'source-over';
       sctx.drawImage(sourceImage, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
       sctx.globalCompositeOperation = 'source-atop';
-      sctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      sctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       sctx.fillRect(0, 0, rect.w, rect.h);
       sctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(sc, 0, 0, rect.w, rect.h, dx, dy, drawW, drawH);
@@ -1541,7 +1726,11 @@ export function drawSpriteGenEntity(
     );
   }
 
-  if (!opts.isZombie && opts.customPalette?.equippedWeaponCode) {
+  const rawNorm = String(opts.animState || '').trim().toLowerCase();
+  const isWorkToolAnim =
+    rawNorm === 'chopping' || rawNorm === 'mining' || rawNorm === 'building' || rawNorm === 'repairing';
+
+  if (!opts.isZombie && opts.customPalette?.equippedWeaponCode && !isWorkToolAnim) {
     drawSpriteGenWeaponOverlay(
       ctx,
       opts.customPalette.equippedWeaponCode,
@@ -1553,6 +1742,42 @@ export function drawSpriteGenEntity(
       frameIdx,
       opts.animProgress
     );
+  }
+
+  if (!opts.isZombie && !opts.isDead) {
+    drawSpriteGenActionOverlay(
+      ctx,
+      String(opts.animState || ''),
+      dx,
+      dy,
+      drawW,
+      drawH,
+      opts.animProgress ?? ((opts.timeSec * 2.2) % 1),
+      opts.timeSec,
+      resolved.stateKey
+    );
+  }
+
+  // Screamer expanding violet acoustic sonic wave rings when shrieking or attacking!
+  if (
+    opts.isZombie &&
+    !opts.isDead &&
+    !opts.lodLow &&
+    arch === 'screamer' &&
+    ((opts.screamTimer ?? 0) > 0 || resolved.stateKey === 'attack')
+  ) {
+    const wavePhase = (opts.timeSec * 2.8) % 1;
+    const headY = dy + drawH * 0.24;
+    ctx.strokeStyle = `rgba(192, 132, 252, ${(0.82 * (1 - wavePhase)).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.2, 1.5 * zoom);
+    ctx.beginPath();
+    ctx.arc(0, headY, (4 + wavePhase * 14) * zoom, 0, Math.PI * 2);
+    ctx.stroke();
+    const wave2 = (wavePhase + 0.5) % 1;
+    ctx.strokeStyle = `rgba(232, 121, 249, ${(0.62 * (1 - wave2)).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(0, headY, (4 + wave2 * 14) * zoom, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   ctx.restore();

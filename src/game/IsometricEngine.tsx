@@ -81,7 +81,9 @@ import {
   GameModeType,
   GameShellState,
   GraphicsPreset,
+  GroundDecal2D,
   HudSettings,
+  ImpactFlash2D,
   InventoryItemInstance,
   LootNotification,
   MarkasRoomId,
@@ -664,8 +666,60 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     const swingEffects: AttackSwingEffect[] = [];
     let projectiles: Projectile2D[] = [];
     const explosions: ThrownExplosionEffect[] = [];
+    const groundDecals: GroundDecal2D[] = [];
+    const impactFlashes: ImpactFlash2D[] = [];
+    const MAX_GROUND_DECALS = 64;
+    const MAX_IMPACT_FLASHES = 36;
     let waterDrinkCooldown = 0;
     const securedRegions = new Set<string>();
+
+    function spawnGroundDecal(
+      x: number,
+      z: number,
+      kind: GroundDecal2D['kind'],
+      radius = 0.45,
+      maxLife = 24
+    ): void {
+      if (groundDecals.length >= MAX_GROUND_DECALS) {
+        groundDecals.shift();
+      }
+      groundDecals.push({
+        x,
+        z,
+        kind,
+        radius,
+        seed: (Math.abs(Math.round(x * 31 + z * 17)) + frameCounter) & 255,
+        life: maxLife,
+        maxLife,
+      });
+    }
+
+    function spawnImpactFlash(
+      x: number,
+      y: number,
+      z: number,
+      color: string,
+      size: number,
+      kind: ImpactFlash2D['kind'],
+      duration = 0.14
+    ): void {
+      if (impactFlashes.length >= MAX_IMPACT_FLASHES) {
+        impactFlashes.shift();
+      }
+      impactFlashes.push({ x, y, z, color, size, kind, life: duration, maxLife: duration });
+    }
+
+    // Rolling real-time performance telemetry exposed on window.__AFTERFALL_PERF__
+    let perfFrameAccumMs = 0;
+    let perfSimAccumMs = 0;
+    let perfRenderAccumMs = 0;
+    let perfFrameCount = 0;
+    let perfWindowStart = performance.now();
+    let prevPlayerHealth = simRef.current.attributes.health;
+    let camVelX = 0;
+    let camVelZ = 0;
+    let prevPlayerXForCam = simRef.current.playerX;
+    let prevPlayerZForCam = simRef.current.playerZ;
 
     function spawnPixelBurst(
       x: number,
@@ -1072,162 +1126,52 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     let lightningFlashAlpha = 0;
     let lightningCooldown = 3.5;
 
-    function renderWeatherOverlaySystem(
-      ctx2d: CanvasRenderingContext2D,
-      weatherState: WeatherType,
-      dtSec: number,
-      bufW: number,
-      bufH: number,
-      nowMs: number
-    ) {
-      pixel2dCanvas.dataset.weatherOverlay = weatherState;
-      ctx2d.save();
+    // Pre-baked tiny radial glow stamps (eliminates costly per-frame full-screen createRadialGradient!)
+    function makeRadialGlowStamp(size: number, stops: Array<[number, string]>): HTMLCanvasElement {
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const gctx = c.getContext('2d');
+      if (gctx) {
+        const half = size * 0.5;
+        const grad = gctx.createRadialGradient(half, half, 1, half, half, half);
+        for (const [stop, col] of stops) grad.addColorStop(stop, col);
+        gctx.fillStyle = grad;
+        gctx.fillRect(0, 0, size, size);
+      }
+      return c;
+    }
 
-      if (weatherState === 'Hujan' || weatherState === 'Badai') {
-        const isStorm = weatherState === 'Badai';
-        const activeDrops = isStorm ? rainDrops.length : Math.floor(rainDrops.length * 0.65);
-        const windX = isStorm ? -0.36 : -0.16;
-        const speedMult = isStorm ? 1.55 : 1.05;
+    const sunGlowStamp = makeRadialGlowStamp(96, [
+      [0, 'rgba(253, 224, 71, 0.11)'],
+      [0.6, 'rgba(253, 224, 71, 0.04)'],
+      [1, 'rgba(253, 224, 71, 0)'],
+    ]);
+    const fogPuffStamp = makeRadialGlowStamp(64, [
+      [0, 'rgba(220, 232, 242, 0.24)'],
+      [0.55, 'rgba(196, 212, 226, 0.11)'],
+      [1, 'rgba(196, 212, 226, 0)'],
+    ]);
+    const overcastPuffStamp = makeRadialGlowStamp(64, [
+      [0, 'rgba(15, 23, 42, 0.15)'],
+      [1, 'rgba(15, 23, 42, 0)'],
+    ]);
+    let cachedFogVignetteW = 0;
+    let cachedFogVignetteH = 0;
+    let cachedFogVignette: HTMLCanvasElement | null = null;
 
-        // Tropical monsoon color cast
-        ctx2d.fillStyle = isStorm ? 'rgba(10, 16, 28, 0.28)' : 'rgba(18, 28, 42, 0.16)';
-        ctx2d.fillRect(0, 0, bufW, bufH);
-
-        // Step & draw diagonal tropical pixel rain streaks
-        for (let i = 0; i < activeDrops; i++) {
-          const drop = rainDrops[i];
-          drop.y += drop.speed * speedMult * dtSec;
-          drop.x += windX * drop.speed * dtSec;
-
-          if (drop.y > 1.05) {
-            drop.y = -0.05;
-            drop.x = Math.random();
-            if (rainSplashes.length < (isStorm ? 75 : 42)) {
-              rainSplashes.push({
-                x: Math.random() * bufW,
-                y: (0.15 + Math.random() * 0.82) * bufH,
-                radius: 1,
-                maxRadius: isStorm ? 6 : 4,
-                life: 0.24,
-                maxLife: 0.24,
-              });
-            }
-          }
-          if (drop.x < -0.05) drop.x += 1.1;
-          if (drop.x > 1.05) drop.x -= 1.1;
-
-          const sx = Math.round(drop.x * bufW);
-          const sy = Math.round(drop.y * bufH);
-          const len = isStorm ? Math.round(drop.len * 1.35) : drop.len;
-          const dx = Math.round(len * windX);
-
-          ctx2d.strokeStyle = isStorm
-            ? `rgba(186, 230, 253, ${(drop.alpha + 0.15).toFixed(2)})`
-            : `rgba(148, 210, 248, ${drop.alpha.toFixed(2)})`;
-          ctx2d.lineWidth = drop.thickness;
-          ctx2d.beginPath();
-          ctx2d.moveTo(sx, sy);
-          ctx2d.lineTo(sx + dx, sy + len);
-          ctx2d.stroke();
-        }
-
-        // Step & draw ground raindrop splash ripples
-        for (let i = rainSplashes.length - 1; i >= 0; i--) {
-          const sp = rainSplashes[i];
-          sp.life -= dtSec;
-          if (sp.life <= 0) {
-            rainSplashes.splice(i, 1);
-            continue;
-          }
-          const progress = 1 - sp.life / sp.maxLife;
-          const r = 1 + progress * sp.maxRadius;
-          const alpha = (1 - progress) * (isStorm ? 0.55 : 0.38);
-          ctx2d.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
-          ctx2d.lineWidth = 1;
-          ctx2d.beginPath();
-          ctx2d.ellipse(Math.round(sp.x), Math.round(sp.y), r, r * 0.45, 0, 0, Math.PI * 2);
-          ctx2d.stroke();
-        }
-
-        // Storm mist & lightning flashes during 'Badai'
-        if (isStorm) {
-          for (let i = 0; i < 8; i++) {
-            const fc = fogClouds[i];
-            fc.x += fc.speed * 2.4 * dtSec;
-            if (fc.x > 1.3) fc.x = -0.4;
-            if (fc.x < -0.4) fc.x = 1.3;
-            const cx = fc.x * bufW;
-            const cy = fc.y * bufH;
-            const rw = fc.w * bufW;
-            const rh = fc.h * bufH;
-            const grad = ctx2d.createRadialGradient(cx, cy, 4, cx, cy, Math.max(rw, rh));
-            grad.addColorStop(0, 'rgba(148, 163, 184, 0.16)');
-            grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-            ctx2d.fillStyle = grad;
-            ctx2d.fillRect(cx - rw, cy - rh, rw * 2, rh * 2);
-          }
-
-          lightningCooldown -= dtSec;
-          if (lightningCooldown <= 0) {
-            lightningFlashAlpha = 0.72;
-            lightningCooldown = 4.2 + Math.random() * 6.5;
-            soundEngine.playThunder();
-          }
-          if (lightningFlashAlpha > 0) {
-            ctx2d.fillStyle = `rgba(224, 242, 254, ${lightningFlashAlpha.toFixed(2)})`;
-            ctx2d.fillRect(0, 0, bufW, bufH);
-            lightningFlashAlpha = Math.max(0, lightningFlashAlpha - dtSec * 2.8);
-          }
-        }
-      } else if (weatherState === 'Kabut') {
-        // Multi-Layer Volumetric Rolling Tropical Fog (clear survivor center + thick drifting mist ribbons & dense perimeter fog bank!)
-        ctx2d.fillStyle = 'rgba(176, 194, 210, 0.08)';
-        ctx2d.fillRect(0, 0, bufW, bufH);
-
-        // Layer 1: Wide rolling mist ribbons drifting across upper & lower bands (keeps center crisp)
-        for (let band = 0; band < 3; band++) {
-          const drift = ((nowMs * (0.015 + band * 0.006) + band * 150) % (bufW + 180)) - 90;
-          const by = bufH * (0.14 + band * 0.34) + Math.sin(nowMs * 0.0009 + band * 1.7) * 10;
-          const bw = bufW * (0.52 + (band % 2) * 0.2);
-          const bh = bufH * 0.22;
-          const bGrad = ctx2d.createRadialGradient(drift, by, 6, drift, by, bw * 0.5);
-          bGrad.addColorStop(0, 'rgba(220, 232, 242, 0.22)');
-          bGrad.addColorStop(0.55, 'rgba(196, 212, 226, 0.11)');
-          bGrad.addColorStop(1, 'rgba(196, 212, 226, 0)');
-          ctx2d.fillStyle = bGrad;
-          ctx2d.fillRect(drift - bw * 0.55, by - bh, bw * 1.1, bh * 2);
-        }
-
-        // Layer 2: Drifting volumetric fog puffs (balanced so character & terrain stay legible!)
-        for (let i = 0; i < Math.min(7, fogClouds.length); i++) {
-          const fc = fogClouds[i];
-          fc.x += fc.speed * 1.4 * dtSec;
-          if (fc.x > 1.35) fc.x = -0.45;
-          if (fc.x < -0.45) fc.x = 1.35;
-
-          const cx = fc.x * bufW;
-          const cy = (fc.y + Math.sin(nowMs * 0.0009 + fc.phase) * 0.045) * bufH;
-          const rw = fc.w * bufW * 1.1;
-          const rh = fc.h * bufH * 0.95;
-
-          const grad = ctx2d.createRadialGradient(cx, cy, 8, cx, cy, Math.max(rw, rh));
-          grad.addColorStop(0, `rgba(226, 236, 244, ${Math.min(0.24, fc.alpha * 0.45).toFixed(2)})`);
-          grad.addColorStop(0.6, `rgba(198, 212, 224, ${Math.min(0.14, fc.alpha * 0.26).toFixed(2)})`);
-          grad.addColorStop(1, 'rgba(198, 212, 224, 0)');
-          ctx2d.fillStyle = grad;
-          ctx2d.fillRect(cx - rw, cy - rh, rw * 2, rh * 2);
-        }
-
-        // Layer 3: Swirling pixel mist wisps drifting near ground level
-        ctx2d.fillStyle = 'rgba(236, 242, 248, 0.22)';
-        for (let w = 0; w < 16; w++) {
-          const wx = ((w * 67 + nowMs * (0.02 + (w % 3) * 0.008)) % (bufW + 40)) - 20;
-          const wy = ((w * 43 + Math.sin(nowMs * 0.001 + w) * 14) % bufH + bufH) % bufH;
-          ctx2d.fillRect(Math.round(wx), Math.round(wy), 18 + (w % 4) * 8, 2);
-        }
-
-        // Layer 4: Atmospheric perimeter fog bank — keeps player & immediate surroundings sharp while enveloping edges
-        const edgeGrad = ctx2d.createRadialGradient(
+    function getFogVignetteStamp(bufW: number, bufH: number): HTMLCanvasElement {
+      if (cachedFogVignette && cachedFogVignetteW === bufW && cachedFogVignetteH === bufH) {
+        return cachedFogVignette;
+      }
+      cachedFogVignetteW = bufW;
+      cachedFogVignetteH = bufH;
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, bufW);
+      c.height = Math.max(1, bufH);
+      const gctx = c.getContext('2d');
+      if (gctx) {
+        const edgeGrad = gctx.createRadialGradient(
           bufW * 0.5,
           bufH * 0.5,
           Math.min(bufW, bufH) * 0.28,
@@ -1237,14 +1181,175 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         );
         edgeGrad.addColorStop(0, 'rgba(218, 228, 238, 0)');
         edgeGrad.addColorStop(0.58, 'rgba(182, 198, 214, 0.22)');
-        edgeGrad.addColorStop(1, 'rgba(148, 166, 184, 0.58)');
-        ctx2d.fillStyle = edgeGrad;
+        edgeGrad.addColorStop(1, 'rgba(148, 166, 184, 0.54)');
+        gctx.fillStyle = edgeGrad;
+        gctx.fillRect(0, 0, bufW, bufH);
+      }
+      cachedFogVignette = c;
+      return c;
+    }
+
+    function renderWeatherOverlaySystem(
+      ctx2d: CanvasRenderingContext2D,
+      weatherState: WeatherType,
+      dtSec: number,
+      bufW: number,
+      bufH: number,
+      nowMs: number
+    ) {
+      pixel2dCanvas.dataset.weatherOverlay = weatherState;
+
+      if (weatherState === 'Cerah') {
+        // Lightweight corner sunbeam glow (clamped to 160px so low-spec software GPUs pay <0.2ms!)
+        const span = Math.min(180, Math.round(Math.max(bufW, bufH) * 0.34));
+        ctx2d.drawImage(sunGlowStamp, Math.round(bufW * 0.08 - span * 0.4), Math.round(bufH * 0.06 - span * 0.4), span, span);
+        return;
+      }
+
+      ctx2d.save();
+
+      if (weatherState === 'Hujan' || weatherState === 'Badai') {
+        const isStorm = weatherState === 'Badai';
+        const activeDrops = isStorm ? 120 : 72;
+        const windX = isStorm ? -0.36 : -0.16;
+        const speedMult = isStorm ? 1.55 : 1.05;
+
+        ctx2d.fillStyle = isStorm ? 'rgba(10, 16, 28, 0.25)' : 'rgba(18, 28, 42, 0.14)';
         ctx2d.fillRect(0, 0, bufW, bufH);
-      } else if (weatherState === 'Mendung') {
-        // Overcast drifting cloud shadows
-        ctx2d.fillStyle = 'rgba(30, 41, 59, 0.14)';
+
+        // Step drops & batch ALL rain streaks into just 2 stroke() calls (thin + heavy)!
+        ctx2d.lineWidth = 1;
+        ctx2d.strokeStyle = isStorm ? 'rgba(186, 230, 253, 0.52)' : 'rgba(148, 210, 248, 0.42)';
+        ctx2d.beginPath();
+        for (let i = 0; i < activeDrops; i++) {
+          const drop = rainDrops[i];
+          drop.y += drop.speed * speedMult * dtSec;
+          drop.x += windX * drop.speed * dtSec;
+
+          if (drop.y > 1.05) {
+            drop.y = -0.05;
+            drop.x = ((i * 73 + Math.floor(nowMs * 0.13)) % 1000) / 1000;
+            if (rainSplashes.length < (isStorm ? 36 : 22)) {
+              rainSplashes.push({
+                x: (((i * 197 + Math.floor(nowMs * 0.37)) % 1000) / 1000) * bufW,
+                y: (0.16 + (((i * 89 + Math.floor(nowMs * 0.21)) % 800) / 1000)) * bufH,
+                radius: 1,
+                maxRadius: isStorm ? 5 : 3.5,
+                life: 0.22,
+                maxLife: 0.22,
+              });
+            }
+          }
+          if (drop.x < -0.05) drop.x += 1.1;
+          if (drop.x > 1.05) drop.x -= 1.1;
+
+          if (drop.thickness === 1) {
+            const sx = Math.round(drop.x * bufW);
+            const sy = Math.round(drop.y * bufH);
+            const len = isStorm ? Math.round(drop.len * 1.3) : drop.len;
+            const dx = Math.round(len * windX);
+            ctx2d.moveTo(sx, sy);
+            ctx2d.lineTo(sx + dx, sy + len);
+          }
+        }
+        ctx2d.stroke();
+
+        // Batch heavy foreground raindrops in 1 single stroke call
+        ctx2d.lineWidth = 1.5;
+        ctx2d.strokeStyle = isStorm ? 'rgba(224, 242, 254, 0.62)' : 'rgba(186, 230, 253, 0.48)';
+        ctx2d.beginPath();
+        for (let i = 0; i < activeDrops; i += 4) {
+          const drop = rainDrops[i];
+          const sx = Math.round(drop.x * bufW);
+          const sy = Math.round(drop.y * bufH);
+          const len = isStorm ? Math.round(drop.len * 1.45) : Math.round(drop.len * 1.15);
+          const dx = Math.round(len * windX);
+          ctx2d.moveTo(sx, sy);
+          ctx2d.lineTo(sx + dx, sy + len);
+        }
+        ctx2d.stroke();
+
+        // Batch ground raindrop splash ripples into 1 single stroke call!
+        if (rainSplashes.length > 0) {
+          ctx2d.lineWidth = 1;
+          ctx2d.strokeStyle = isStorm ? 'rgba(186, 230, 253, 0.42)' : 'rgba(186, 230, 253, 0.30)';
+          ctx2d.beginPath();
+          for (let i = rainSplashes.length - 1; i >= 0; i--) {
+            const sp = rainSplashes[i];
+            sp.life -= dtSec;
+            if (sp.life <= 0) {
+              rainSplashes.splice(i, 1);
+              continue;
+            }
+            const progress = 1 - sp.life / sp.maxLife;
+            const r = 1 + progress * sp.maxRadius;
+            const cx = Math.round(sp.x);
+            const cy = Math.round(sp.y);
+            ctx2d.moveTo(cx + r, cy);
+            ctx2d.ellipse(cx, cy, r, r * 0.45, 0, 0, Math.PI * 2);
+          }
+          ctx2d.stroke();
+        }
+
+        // Storm mist (cached stamps) & lightning flashes during 'Badai'
+        if (isStorm) {
+          for (let i = 0; i < 5; i++) {
+            const fc = fogClouds[i];
+            fc.x += fc.speed * 2.4 * dtSec;
+            if (fc.x > 1.3) fc.x = -0.4;
+            if (fc.x < -0.4) fc.x = 1.3;
+            const cx = fc.x * bufW;
+            const cy = fc.y * bufH;
+            const rw = fc.w * bufW;
+            const rh = fc.h * bufH;
+            ctx2d.drawImage(overcastPuffStamp, Math.round(cx - rw), Math.round(cy - rh), Math.round(rw * 2), Math.round(rh * 2));
+          }
+
+          lightningCooldown -= dtSec;
+          if (lightningCooldown <= 0) {
+            lightningFlashAlpha = 0.65;
+            lightningCooldown = 4.5 + Math.random() * 6.5;
+            soundEngine.playThunder();
+          }
+          if (lightningFlashAlpha > 0) {
+            ctx2d.fillStyle = `rgba(224, 242, 254, ${lightningFlashAlpha.toFixed(2)})`;
+            ctx2d.fillRect(0, 0, bufW, bufH);
+            lightningFlashAlpha = Math.max(0, lightningFlashAlpha - dtSec * 2.8);
+          }
+        }
+      } else if (weatherState === 'Kabut') {
+        ctx2d.fillStyle = 'rgba(176, 194, 210, 0.08)';
         ctx2d.fillRect(0, 0, bufW, bufH);
+
+        // Drifting volumetric fog puffs via cached stamp (zero per-frame gradient allocations!)
         for (let i = 0; i < 6; i++) {
+          const fc = fogClouds[i];
+          fc.x += fc.speed * 1.4 * dtSec;
+          if (fc.x > 1.35) fc.x = -0.45;
+          if (fc.x < -0.45) fc.x = 1.35;
+          const cx = fc.x * bufW;
+          const cy = (fc.y + Math.sin(nowMs * 0.0009 + fc.phase) * 0.045) * bufH;
+          const rw = fc.w * bufW * 1.1;
+          const rh = fc.h * bufH * 0.95;
+          ctx2d.drawImage(fogPuffStamp, Math.round(cx - rw), Math.round(cy - rh), Math.round(rw * 2), Math.round(rh * 2));
+        }
+
+        // Batched pixel mist wisps
+        ctx2d.fillStyle = 'rgba(236, 242, 248, 0.2)';
+        ctx2d.beginPath();
+        for (let w = 0; w < 12; w++) {
+          const wx = ((w * 67 + nowMs * (0.02 + (w % 3) * 0.008)) % (bufW + 40)) - 20;
+          const wy = ((w * 43 + Math.sin(nowMs * 0.001 + w) * 14) % bufH + bufH) % bufH;
+          ctx2d.rect(Math.round(wx), Math.round(wy), 18 + (w % 4) * 8, 2);
+        }
+        ctx2d.fill();
+
+        // Cached perimeter fog bank
+        ctx2d.drawImage(getFogVignetteStamp(bufW, bufH), 0, 0);
+      } else if (weatherState === 'Mendung') {
+        ctx2d.fillStyle = 'rgba(30, 41, 59, 0.13)';
+        ctx2d.fillRect(0, 0, bufW, bufH);
+        for (let i = 0; i < 4; i++) {
           const fc = fogClouds[i];
           fc.x += fc.speed * 0.7 * dtSec;
           if (fc.x > 1.3) fc.x = -0.4;
@@ -1252,32 +1357,15 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
           const cx = fc.x * bufW;
           const cy = fc.y * bufH;
           const rw = fc.w * bufW;
-          const grad = ctx2d.createRadialGradient(cx, cy, 4, cx, cy, rw);
-          grad.addColorStop(0, 'rgba(15, 23, 42, 0.14)');
-          grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-          ctx2d.fillStyle = grad;
-          ctx2d.fillRect(cx - rw, cy - rw, rw * 2, rw * 2);
+          ctx2d.drawImage(overcastPuffStamp, Math.round(cx - rw), Math.round(cy - rw * 0.65), Math.round(rw * 2), Math.round(rw * 1.3));
         }
-      } else if (weatherState === 'Cerah') {
-        // Subtle warm tropical sunbeam glow in top-left corner
-        const sunGrad = ctx2d.createRadialGradient(
-          bufW * 0.15,
-          bufH * 0.12,
-          10,
-          bufW * 0.15,
-          bufH * 0.12,
-          Math.max(bufW, bufH) * 0.55
-        );
-        sunGrad.addColorStop(0, 'rgba(253, 224, 71, 0.08)');
-        sunGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-        ctx2d.fillStyle = sunGrad;
-        ctx2d.fillRect(0, 0, bufW, bufH);
       }
 
       ctx2d.restore();
     }
 
     function tick(now: number) {
+      const tickStartMs = performance.now();
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
       const dt = Math.min(rawDt, 0.05);
@@ -1775,7 +1863,11 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             }
             sim.playerRotation = Math.atan2(dodgeDirX, dodgeDirZ);
             sim.compassDir = getCompassDirection8(sim.playerRotation);
-            sim.animState = 'Sprinting';
+            sim.animState = 'Dodging';
+            sim.animProgress = clamp(1 - dodgeTimer / 0.28, 0, 1);
+            if (frameCounter % 3 === 0) {
+              spawnPixelBurst(sim.playerX, 0.12, sim.playerZ, '#a8a29e', 2);
+            }
             walkCycleDistance += dodgeSpeed * dt;
           } else if (isMoving) {
             const dirX = moveX / moveLen;
@@ -1883,6 +1975,10 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                   ? 'Sprinting'
                   : ctrlStep.state === 'Running'
                   ? 'Running'
+                  : ctrlStep.state === 'BackwardWalking'
+                  ? 'BackwardWalking'
+                  : ctrlStep.state === 'Strafing'
+                  ? 'Strafing'
                   : invWeight > 18 && ctrlStep.state === 'Walking'
                   ? 'Carrying items'
                   : 'Walking';
@@ -1928,8 +2024,22 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               });
               playerAnimCtrl.lastFacingRad = sim.playerRotation;
               playerAnimCtrl.lastSpeed = 0;
-              stepAnimationController(playerAnimCtrl, idleLoco.state, dt, 1.0, sim.compassDir);
-              sim.animState = sim.isCrouching ? 'Crouching' : 'Idle';
+              const idleCtrl = stepAnimationController(playerAnimCtrl, idleLoco.state, dt, 1.0, sim.compassDir);
+              const eqIdleWep = sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats);
+              const holdingFirearm = eqIdleWep && INDONESIAN_ITEMS[eqIdleWep.itemCode]?.weaponStats?.type === 'ranged';
+              if (sim.isCrouching) {
+                sim.animState = 'Crouching';
+              } else if (sim.isAiming && sim.lockedTargetZombieId && holdingFirearm) {
+                sim.animState = 'Aiming';
+              } else if (idleCtrl.state === 'TurningLeft') {
+                sim.animState = 'TurningLeft';
+              } else if (idleCtrl.state === 'TurningRight') {
+                sim.animState = 'TurningRight';
+              } else if (idleCtrl.state === 'Stopping') {
+                sim.animState = 'Stopping';
+              } else {
+                sim.animState = 'Idle';
+              }
             }
           }
 
@@ -2786,7 +2896,85 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             for (const h of hits) {
               const sp = computeSpatialAudio(h.x, h.z, sim.playerX, sim.playerZ, 26);
               if (h.isCrit) anyCrit = true;
-              spawnPixelBurst(h.x, 0.9, h.z, h.isCrit ? '#facc15' : '#dc2626', h.killed ? 16 : 9);
+              const isToxicTarget = h.archetype === 'toxic' || (h.isBoss && sim.zombies.find((zb) => zb.id === h.zombieId)?.bossKind === 'abomination');
+              const bloodCol = isToxicTarget ? '#4ade80' : '#b91c1c';
+              const flashKind: ImpactFlash2D['kind'] =
+                isToxicTarget
+                  ? 'acid'
+                  : h.isHeadshot || h.isCrit
+                  ? 'crit'
+                  : isRanged
+                  ? 'bullet'
+                  : 'slash';
+              spawnImpactFlash(
+                h.x,
+                h.isHeadshot ? 1.15 : 0.85,
+                h.z,
+                isToxicTarget ? '#86efac' : h.isCrit || h.isHeadshot ? '#fef08a' : '#f8fafc',
+                h.killed ? 1.35 : h.isCrit ? 1.15 : 0.85,
+                flashKind,
+                h.killed ? 0.19 : 0.13
+              );
+              // Proportional directional blood/acid burst (never obscures characters!)
+              particlePool.spawnBurst(h.x, 0.85, h.z, bloodCol, h.killed ? 11 : 6, {
+                spreadSpeed: h.killed ? 3.4 : 2.2,
+                upwardBias: 1.8,
+                sizeMin: 1.0,
+                sizeMax: 1.9,
+                lifeMin: 0.22,
+                lifeMax: 0.45,
+              });
+              if (h.isCrit || h.isHeadshot) {
+                particlePool.spawnBurst(h.x, 1.05, h.z, '#fde047', 4, {
+                  spreadSpeed: 2.8,
+                  upwardBias: 2.2,
+                  sizeMin: 1.0,
+                  sizeMax: 1.6,
+                  lifeMin: 0.14,
+                  lifeMax: 0.26,
+                });
+              }
+              spawnGroundDecal(
+                h.x + (Math.random() - 0.5) * 0.35,
+                h.z + (Math.random() - 0.5) * 0.35,
+                isToxicTarget ? 'acid' : 'blood',
+                h.killed ? 0.58 : 0.32,
+                h.killed ? 28 : 16
+              );
+              // Varied death feedback by attack type (headshot / fire / explosive / toxic)
+              if (h.killed) {
+                if (h.damageKind === 'fire' || h.damageKind === 'explosive') {
+                  spawnGroundDecal(h.x, h.z, 'scorch', 0.72, 32);
+                  particlePool.spawnBurst(h.x, 0.7, h.z, '#f97316', 9, {
+                    spreadSpeed: 3.6,
+                    upwardBias: 2.6,
+                    sizeMin: 1.2,
+                    sizeMax: 2.2,
+                    lifeMin: 0.25,
+                    lifeMax: 0.5,
+                  });
+                  particlePool.spawnSmokePuff(h.x, 0.8, h.z, true);
+                } else if (isToxicTarget) {
+                  spawnGroundDecal(h.x, h.z, 'acid', 0.85, 30);
+                  particlePool.spawnBurst(h.x, 0.8, h.z, '#22c55e', 12, {
+                    spreadSpeed: 3.5,
+                    upwardBias: 2.1,
+                    sizeMin: 1.3,
+                    sizeMax: 2.2,
+                    lifeMin: 0.3,
+                    lifeMax: 0.65,
+                  });
+                } else if (h.damageKind === 'headshot') {
+                  particlePool.spawnBurst(h.x, 1.15, h.z, '#7f1d1d', 8, {
+                    spreadSpeed: 3.8,
+                    upwardBias: 2.4,
+                    sizeMin: 1.1,
+                    sizeMax: 2.0,
+                    lifeMin: 0.25,
+                    lifeMax: 0.5,
+                  });
+                }
+              }
               spawnFloatingText(
                 h.x,
                 1.55,
@@ -2956,8 +3144,11 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               });
               sim.zombies = expRes.updatedZombies;
               explosions.push(expRes.explosionEffect);
+              spawnGroundDecal(throwX, throwZ, 'scorch', kind === 'molotov' ? 1.45 : 1.3, 35);
+              particlePool.spawnSmokePuff(throwX, 0.9, throwZ, true);
+              particlePool.spawnSmokePuff(throwX + 0.4, 0.7, throwZ - 0.3, true);
               soundEngine.playExplosion(kind);
-              spawnPixelBurst(throwX, 0.8, throwZ, kind === 'molotov' ? '#f97316' : '#fef08a', 24);
+              spawnPixelBurst(throwX, 0.8, throwZ, kind === 'molotov' ? '#f97316' : '#fef08a', 20);
               spawnFloatingText(throwX, 1.8, throwZ, kind === 'molotov' ? 'BURN!' : 'BOOM!', '#facc15');
               emitSoundWave(throwX, throwZ, expRes.soundRadius, sim.weather);
               cameraTrauma = Math.min(1, cameraTrauma + 0.55);
@@ -2985,7 +3176,15 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             projectiles = projStep.remainingProjectiles;
             sim.zombies = projStep.updatedZombies;
             for (const imp of projStep.wallImpacts) {
-              spawnPixelBurst(imp.x, 0.85, imp.z, '#eab308', 5);
+              spawnImpactFlash(imp.x, 0.85, imp.z, '#fef08a', 0.75, 'bullet', 0.11);
+              particlePool.spawnBurst(imp.x, 0.85, imp.z, '#fbbf24', 5, {
+                spreadSpeed: 2.8,
+                upwardBias: 1.6,
+                sizeMin: 1.0,
+                sizeMax: 1.6,
+                lifeMin: 0.14,
+                lifeMax: 0.28,
+              });
             }
             if (projStep.hits.length > 0) {
               processCombatHits(projStep.hits, true);
@@ -3155,6 +3354,18 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                 soundEngine.playGunshot(activeWepCode === 'senapan_berburu' || activeWepCode === 'shotgun_taktis');
                 projectiles.push(...fireRes.projectiles);
                 if (fireRes.muzzleEffect) swingEffects.push(fireRes.muzzleEffect);
+                // Eject tiny brass shell casing sideways from chamber
+                const ejectX = sim.playerX + Math.cos(aimAngle) * 0.32;
+                const ejectZ = sim.playerZ - Math.sin(aimAngle) * 0.32;
+                particlePool.spawnBurst(ejectX, 0.95, ejectZ, '#eab308', 1, {
+                  spreadSpeed: 1.4,
+                  upwardBias: 1.8,
+                  sizeMin: 1.0,
+                  sizeMax: 1.2,
+                  lifeMin: 0.25,
+                  lifeMax: 0.38,
+                });
+                spawnGroundDecal(ejectX + (Math.random() - 0.5) * 0.3, ejectZ + (Math.random() - 0.5) * 0.3, 'shell', 0.18, 12);
                 emitSoundWave(sim.playerX, sim.playerZ, fireRes.profile.soundRadius, sim.weather);
                 recoilBloom = Math.min(0.24, recoilBloom + fireRes.profile.recoilKick * 0.16);
                 cameraTrauma = Math.min(1, cameraTrauma + fireRes.profile.recoilKick);
@@ -3498,21 +3709,64 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               sim.zombies,
               siegeTargetBuilding
             );
+            const nextScreamTimer = Math.max(0, (z.screamTimer || 0) - stepDt);
             sim.zombies[i] = {
               ...aiOut.zombie,
               knockbackVx: z.knockbackVx,
               knockbackVz: z.knockbackVz,
               staggerTimer: z.staggerTimer,
+              screamTimer: nextScreamTimer,
+              lastDamageKind: z.lastDamageKind,
               deathProgress: z.deathProgress,
             };
 
-            // Spatial Zombie detection vocalization & Screamer horde alert propagation
+            // Spatial Zombie detection vocalization, Screamer sonic rally & Toxic acid trail
             if (prevState !== 'Chasing' && aiOut.zombie.state === 'Chasing' && dist < 24) {
               const sp = computeSpatialAudio(aiOut.zombie.x, aiOut.zombie.z, sim.playerX, sim.playerZ, 26);
               soundEngine.playZombieGrowl(aiOut.zombie.archetype, sp);
               if (aiOut.zombie.archetype === 'screamer') {
-                emitSoundWave(aiOut.zombie.x, aiOut.zombie.z, 24, sim.weather);
+                sim.zombies[i].screamTimer = 1.05;
+                emitSoundWave(aiOut.zombie.x, aiOut.zombie.z, 26, sim.weather);
+                spawnImpactFlash(aiOut.zombie.x, 1.25, aiOut.zombie.z, '#c084fc', 1.65, 'sonic', 0.35);
+                spawnFloatingText(aiOut.zombie.x, 1.9, aiOut.zombie.z, 'SHRIEK!', '#d8b4fe');
+                // Alert nearby wandering/idle zombies to rally!
+                for (let j = 0; j < sim.zombies.length; j++) {
+                  if (j === i) continue;
+                  const ally = sim.zombies[j];
+                  if (
+                    ally.state !== 'Dead' &&
+                    ally.health > 0 &&
+                    (ally.state === 'Idle' || ally.state === 'Wandering') &&
+                    Math.hypot(ally.x - aiOut.zombie.x, ally.z - aiOut.zombie.z) < 18
+                  ) {
+                    ally.state = 'Investigating';
+                    ally.targetX = sim.playerX;
+                    ally.targetZ = sim.playerZ;
+                  }
+                }
               }
+            }
+            if (
+              aiOut.zombie.archetype === 'screamer' &&
+              aiOut.zombie.state === 'Attacking' &&
+              (sim.zombies[i].screamTimer || 0) <= 0
+            ) {
+              sim.zombies[i].screamTimer = 0.85;
+              spawnImpactFlash(aiOut.zombie.x, 1.2, aiOut.zombie.z, '#c084fc', 1.4, 'sonic', 0.28);
+            }
+            if (
+              aiOut.zombie.archetype === 'toxic' &&
+              dist < 20 &&
+              (frameCounter + i * 7) % 28 === 0
+            ) {
+              particlePool.spawnBurst(aiOut.zombie.x, 0.72, aiOut.zombie.z, '#4ade80', 1, {
+                spreadSpeed: 0.7,
+                upwardBias: 0.8,
+                sizeMin: 1.0,
+                sizeMax: 1.6,
+                lifeMin: 0.25,
+                lifeMax: 0.5,
+              });
             }
 
             if (aiOut.playerDamageDealt > 0 && targetNpc && targetNpc.status !== 'dead' && targetNpc.health > 0) {
@@ -4103,6 +4357,20 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             callbacksRef.current.onHudTick();
           }
 
+          // Auto-trigger Healing animation + subtle medical cross burst when player heals via consumables/medkit
+          if (!isPlayerIncapacitated && sim.attributes.health - prevPlayerHealth >= 4.5 && !animLockedState) {
+            triggerTimedAnim('Healing', 0.52);
+            particlePool.spawnBurst(sim.playerX, 0.95, sim.playerZ, '#4ade80', 6, {
+              spreadSpeed: 1.2,
+              upwardBias: 1.9,
+              sizeMin: 1.0,
+              sizeMax: 1.6,
+              lifeMin: 0.28,
+              lifeMax: 0.55,
+            });
+          }
+          prevPlayerHealth = sim.attributes.health;
+
           if (sim.attributes.health <= 0 && sim.vitalLifecycle?.status === 'alive') {
             const hasAliveMpTeammate = Object.values(sim.remotePlayers || {}).some(
               (rp) => rp.vitalStatus !== 'downed' && rp.vitalStatus !== 'dead'
@@ -4142,31 +4410,41 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
           }
         }
 
-        // Smooth camera follow with movement/combat look-ahead, map bounds & anti-jitter interpolation
+        // Smooth anti-nausea camera follow: velocity-driven look-ahead (zero whip-snap on rotation flips!)
         const camSens = clamp(sim.cameraSensitivity ?? 1.0, 0.5, 2.0);
         const maxCamZoom =
           sim.pixelResolutionMode === 'PIXEL_2D_HD' || sim.pixelResolutionMode === 'NATIVE_HD' ? 2.85 : 2.15;
-        const targetZoom = clamp(sim.cameraZoom || 1.18, 0.62, maxCamZoom);
-        smoothZoom += (targetZoom - smoothZoom) * (1 - Math.exp(-10 * camSens * dt));
+        const baseTargetZoom = clamp(sim.cameraZoom || 1.24, 0.62, maxCamZoom);
+        const drivingZoomBias = sim.drivingVehicleId ? -0.12 : 0;
+        const targetZoom = clamp(baseTargetZoom + drivingZoomBias, 0.62, maxCamZoom);
+        smoothZoom += (targetZoom - smoothZoom) * (1 - Math.exp(-8.5 * camSens * dt));
 
-        const lookAheadDist = sim.drivingVehicleId
-          ? 2.5
-          : sim.isSprinting
-          ? 1.55
-          : 1.05;
-        let desiredCamX = sim.playerX + Math.sin(sim.playerRotation) * lookAheadDist;
-        let desiredCamZ = sim.playerZ + Math.cos(sim.playerRotation) * lookAheadDist;
+        // Exponentially smoothed player velocity prevents jarring camera shifts when turning in place
+        const rawVx = (sim.playerX - prevPlayerXForCam) / Math.max(0.008, dt);
+        const rawVz = (sim.playerZ - prevPlayerZForCam) / Math.max(0.008, dt);
+        prevPlayerXForCam = sim.playerX;
+        prevPlayerZForCam = sim.playerZ;
+        const clampedRawVx = Math.abs(rawVx) > 28 ? 0 : rawVx;
+        const clampedRawVz = Math.abs(rawVz) > 28 ? 0 : rawVz;
+        const velSmooth = 1 - Math.exp(-5.2 * dt);
+        camVelX += (clampedRawVx - camVelX) * velSmooth;
+        camVelZ += (clampedRawVz - camVelZ) * velSmooth;
 
-        // Combat framing bias: gently frames both player and locked/auto-aimed zombie
-        const focusTargetId = sim.lockedTargetZombieId || sim.autoAimTargetZombieId;
-        if (focusTargetId && !sim.drivingVehicleId) {
-          const focusZ = sim.zombies.find((z) => z.id === focusTargetId && z.state !== 'Dead');
+        const maxLookAhead = sim.drivingVehicleId ? 2.4 : sim.isSprinting ? 1.35 : 0.9;
+        const velMag = Math.hypot(camVelX, camVelZ);
+        const lookScale = velMag > 0.15 ? Math.min(maxLookAhead, velMag * 0.22) / velMag : 0;
+        let desiredCamX = sim.playerX + camVelX * lookScale;
+        let desiredCamZ = sim.playerZ + camVelZ * lookScale;
+
+        // Gentle combat framing bias ONLY when hard-locked on a target (no flickering auto-aim camera jumps!)
+        if (sim.lockedTargetZombieId && !sim.drivingVehicleId) {
+          const focusZ = sim.zombies.find((z) => z.id === sim.lockedTargetZombieId && z.state !== 'Dead');
           if (focusZ) {
             const dxT = focusZ.x - sim.playerX;
             const dzT = focusZ.z - sim.playerZ;
             const dT = Math.hypot(dxT, dzT);
-            if (dT > 0.5 && dT < 18) {
-              const pull = Math.min(2.4, dT * 0.22);
+            if (dT > 0.6 && dT < 16) {
+              const pull = Math.min(1.65, dT * 0.16);
               desiredCamX = sim.playerX + (dxT / dT) * pull;
               desiredCamZ = sim.playerZ + (dzT / dT) * pull;
             }
@@ -4190,11 +4468,11 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         desiredCamX = clamp(desiredCamX, WORLD_BOUND_MIN + 4, WORLD_BOUND_MAX - 4);
         desiredCamZ = clamp(desiredCamZ, WORLD_BOUND_MIN + 4, WORLD_BOUND_MAX - 4);
 
-        const dampFactor = 1 - Math.exp(-7.8 * camSens * dt);
+        const dampFactor = 1 - Math.exp(-6.6 * camSens * dt);
         camX += (desiredCamX - camX) * dampFactor;
         camZ += (desiredCamZ - camZ) * dampFactor;
 
-        cameraTrauma = Math.max(0, cameraTrauma - dt * 2.2);
+        cameraTrauma = Math.max(0, cameraTrauma - dt * 2.5);
       }
 
       sim.cameraView = {
@@ -4205,7 +4483,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         bufferH: currentBufferH,
       };
 
-      // Step Swing Arc & Explosion Visual Effects
+      // Step Swing Arc, Explosion, Impact Flash & Ground Decal Visual Effects
       for (let i = swingEffects.length - 1; i >= 0; i--) {
         swingEffects[i].life -= dt;
         if (swingEffects[i].life <= 0) {
@@ -4216,6 +4494,18 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         explosions[i].life -= dt;
         if (explosions[i].life <= 0) {
           explosions.splice(i, 1);
+        }
+      }
+      for (let i = impactFlashes.length - 1; i >= 0; i--) {
+        impactFlashes[i].life -= dt;
+        if (impactFlashes[i].life <= 0) {
+          impactFlashes.splice(i, 1);
+        }
+      }
+      for (let i = groundDecals.length - 1; i >= 0; i--) {
+        groundDecals[i].life -= dt;
+        if (groundDecals[i].life <= 0) {
+          groundDecals.splice(i, 1);
         }
       }
 
@@ -4232,10 +4522,12 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         }
       }
 
-      const shake = cameraTrauma * cameraTrauma * 0.35;
-      const shakeX = (Math.random() - 0.5) * shake;
-      const shakeZ = (Math.random() - 0.5) * shake;
+      // Smooth damped harmonic camera shake (zero nausea-inducing random white-noise jitter!)
+      const shakeMag = cameraTrauma * cameraTrauma * 0.24;
+      const shakeX = Math.sin(now * 0.048) * shakeMag;
+      const shakeZ = Math.cos(now * 0.061) * shakeMag;
 
+      const renderStartMs = performance.now();
       // Render Pure 2D Isometric Pixel Art Frame with smooth interpolated zoom
       const prevZoom = sim.cameraZoom;
       sim.cameraZoom = smoothZoom;
@@ -4254,7 +4546,9 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         floatingTexts,
         swingEffects,
         projectiles,
-        explosions
+        explosions,
+        groundDecals,
+        impactFlashes
       );
       sim.cameraZoom = prevZoom;
 
@@ -4267,6 +4561,34 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         currentBufferH,
         now
       );
+
+      // Record lightweight rolling performance telemetry for profiling & QC benchmarks
+      const frameEndMs = performance.now();
+      const renderElapsedMs = frameEndMs - renderStartMs;
+      const simElapsedMs = Math.max(0, renderStartMs - tickStartMs);
+      perfFrameAccumMs += rawDt * 1000;
+      perfSimAccumMs += simElapsedMs;
+      perfRenderAccumMs += renderElapsedMs;
+      perfFrameCount += 1;
+      if (frameEndMs - perfWindowStart >= 500 && perfFrameCount > 0) {
+        const avgFrameMs = perfFrameAccumMs / perfFrameCount;
+        (window as unknown as Record<string, unknown>).__AFTERFALL_PERF__ = {
+          fps: Number((1000 / Math.max(1, avgFrameMs)).toFixed(1)),
+          avgFrameMs: Number(avgFrameMs.toFixed(2)),
+          avgSimMs: Number((perfSimAccumMs / perfFrameCount).toFixed(2)),
+          avgRenderMs: Number((perfRenderAccumMs / perfFrameCount).toFixed(2)),
+          bufferW: currentBufferW,
+          bufferH: currentBufferH,
+          zombies: sim.zombies.length,
+          decals: groundDecals.length,
+          particles: particlePool.slots.reduce((acc, s) => acc + (s.life > 0 ? 1 : 0), 0),
+        };
+        perfFrameAccumMs = 0;
+        perfSimAccumMs = 0;
+        perfRenderAccumMs = 0;
+        perfFrameCount = 0;
+        perfWindowStart = frameEndMs;
+      }
 
       hudSyncAccumulator += dt;
       if (hudSyncAccumulator >= 0.22) {

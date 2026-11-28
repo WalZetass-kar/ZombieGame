@@ -16,6 +16,7 @@ export type CanonicalAnimState =
   | 'TurningLeft'
   | 'TurningRight'
   | 'Stopping'
+  | 'Aiming'
   | 'Attacking'
   | 'HeavyAttack'
   | 'Shooting'
@@ -88,6 +89,20 @@ export const ANIMATION_CLIP_METADATA: Record<CanonicalAnimState, AnimationClipMe
     priority: 15,
     blendMs: 80,
     events: [{ frameIndex: 0, event: 'footstep_right' }],
+    interruptibleBy: 'higher_priority',
+  },
+  Aiming: {
+    name: 'Aiming',
+    atlasRow: 'shoot',
+    upAtlasRow: 'up_idle',
+    frameCount: 1,
+    frameDurationMs: 160,
+    playbackSpeed: 1.0,
+    looping: true,
+    directions: 8,
+    priority: 34,
+    blendMs: 65,
+    events: [],
     interruptibleBy: 'higher_priority',
   },
   TurningLeft: {
@@ -551,6 +566,7 @@ export function mapPlayerLegacyAnimState(
   if (norm === 'knockback') return 'Knockback';
   if (norm === 'taking damage' || norm === 'hurt' || norm === 'falling') return 'TakingDamage';
   if (norm === 'dodging' || norm === 'dodge') return 'Dodging';
+  if (norm === 'aiming' || norm === 'aim') return 'Aiming';
   if (norm === 'shooting' || norm === 'shoot') return 'Shooting';
   if (norm === 'heavy attack' || norm === 'heavyattack') return 'HeavyAttack';
   if (norm === 'attacking' || norm === 'attack' || norm === 'breakingdoor' || norm === 'breakingwall') return 'Attacking';
@@ -577,6 +593,8 @@ export function mapPlayerLegacyAnimState(
   if (norm === 'crouch walking' || norm === 'crouchwalk') return 'CrouchWalking';
   if (norm === 'backward walking' || norm === 'backwardwalking') return 'BackwardWalking';
   if (norm === 'strafing') return 'Strafing';
+  if (norm === 'turningleft' || norm === 'turning left') return 'TurningLeft';
+  if (norm === 'turningright' || norm === 'turning right') return 'TurningRight';
   if (
     norm === 'walking' ||
     norm === 'carrying items' ||

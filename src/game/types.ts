@@ -299,11 +299,17 @@ export interface CharacterSkills {
 
 export type PlayerAnimationState =
   | 'Idle'
+  | 'Stopping'
+  | 'TurningLeft'
+  | 'TurningRight'
   | 'Walking'
+  | 'BackwardWalking'
+  | 'Strafing'
   | 'Running'
   | 'Sprinting'
   | 'Crouching'
   | 'Crouch walking'
+  | 'Aiming'
   | 'Attacking'
   | 'Shooting'
   | 'Reloading'
@@ -672,6 +678,8 @@ export interface ZombieInstance {
   knockbackVx?: number;
   knockbackVz?: number;
   staggerTimer?: number;
+  screamTimer?: number;
+  lastDamageKind?: 'melee' | 'ranged' | 'headshot' | 'explosive' | 'fire' | 'toxic';
   deathProgress?: number; // 0..1 gradual death fall animation
   bossKind?: BossKind;
   bossPhase?: 1 | 2 | 3;
@@ -1294,6 +1302,27 @@ export interface ThrownExplosionEffect {
   kind: 'grenade' | 'molotov';
   life: number;
   maxLife: number;
+}
+
+export interface GroundDecal2D {
+  x: number;
+  z: number;
+  kind: 'blood' | 'acid' | 'scorch' | 'shell';
+  radius: number;
+  seed: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface ImpactFlash2D {
+  x: number;
+  y: number;
+  z: number;
+  color: string;
+  size: number;
+  life: number;
+  maxLife: number;
+  kind: 'slash' | 'bullet' | 'crit' | 'sonic' | 'acid';
 }
 
 export interface QuickSlotBinding {

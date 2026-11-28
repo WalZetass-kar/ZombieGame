@@ -847,8 +847,11 @@ export function drawPixelBoss2D(
       isZombie: true,
       bossKind: kind,
     });
+    const isStaggered = (z.staggerTimer ?? 0) > 0;
     const bossState = isDead
       ? 'Dead'
+      : isStaggered
+      ? 'Knockback'
       : z.state === 'Attacking' || z.state === 'BreakingDoor' || z.state === 'BreakingWall' || windup
       ? 'Attacking'
       : z.state === 'Chasing' ||
@@ -865,8 +868,12 @@ export function drawPixelBoss2D(
       compassDir: getCompassDirection8(z.rotation),
       animState: bossState,
       timeSec: now * 0.001,
-      animProgress: bossState === 'Attacking' ? attackProg : undefined,
+      animProgress: isStaggered ? Math.min(0.95, 1 - (z.staggerTimer ?? 0) * 3.2) : bossState === 'Attacking' ? attackProg : undefined,
       isDead,
+      isZombie: true,
+      zombieArchetype: kind,
+      staggerTimer: z.staggerTimer,
+      screamTimer: z.screamTimer,
       deathProgress: deathP,
       hitFlash: flash,
       drawShadow: false,
