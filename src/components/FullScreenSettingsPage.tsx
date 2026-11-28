@@ -16,6 +16,8 @@ import {
   CheckCircle2,
   Sliders,
   Info,
+  Globe,
+  Maximize2,
 } from 'lucide-react';
 import { getPixelResolutionMeta } from '../game/rules';
 import { getSpriteAtlasMode, setSpriteAtlasMode, SpriteAtlasMode } from '../game/spriteAtlasLoader';
@@ -35,7 +37,7 @@ import { CloudSyncState } from '../lib/firebaseSync';
 import { MainMenuTabBar, MainMenuTabId } from './MainMenuTabBar';
 import { GameButton } from './ui/GameUI';
 
-type SettingsSectionId = 'audio' | 'graphics' | 'controls' | 'gameplay' | 'account';
+type SettingsSectionId = 'audio' | 'graphics' | 'controls' | 'gameplay' | 'language' | 'account';
 
 interface FullScreenSettingsPageProps {
   isOpen: boolean;
@@ -78,9 +80,10 @@ const SECTIONS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'audio', label: 'Audio & Suara', desc: 'Volume, SFX, Musik & Preset', icon: Volume2 },
-  { id: 'graphics', label: 'Grafis & Kamera', desc: 'Resolusi, Zoom 285%, Sprite', icon: Monitor },
+  { id: 'graphics', label: 'Grafis & Kamera', desc: 'Resolusi, Fullscreen, Sprite', icon: Monitor },
   { id: 'controls', label: 'Kontrol & Combat', desc: 'Auto-Aim, Sensitivitas, Tombol', icon: Gamepad2 },
-  { id: 'gameplay', label: 'Gameplay & Panduan', desc: 'Interval Raid, Tutorial, Prolog', icon: Shield },
+  { id: 'gameplay', label: 'Gameplay & Panduan', desc: 'Interval Raid, Tutorial, Reset', icon: Shield },
+  { id: 'language', label: 'Bahasa / Language', desc: 'Bahasa Indonesia & English', icon: Globe },
   { id: 'account', label: 'Akun & Tentang', desc: 'Cloud Sync, Privasi & Credits', icon: User },
 ];
 
@@ -119,8 +122,73 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
 }) => {
   const [section, setSection] = useState<SettingsSectionId>('audio');
   const [spriteStyleMode, setSpriteStyleModeState] = useState<SpriteAtlasMode>(() => getSpriteAtlasMode());
+  const [gameLang, setGameLang] = useState<'ID' | 'EN'>(() => {
+    try {
+      return window.localStorage.getItem('pz_game_language') === 'EN' ? 'EN' : 'ID';
+    } catch {
+      return 'ID';
+    }
+  });
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const handleToggleFullscreen = async () => {
+    soundEngine.playButtonClick();
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    }
+  };
+
+  const handleSelectLanguage = (lang: 'ID' | 'EN') => {
+    setGameLang(lang);
+    try {
+      window.localStorage.setItem('pz_game_language', lang);
+    } catch {
+      // ignore storage errors
+    }
+    soundEngine.playButtonClick();
+  };
+
+  const handleResetAllSettings = () => {
+    soundEngine.playButtonClick();
+    onUpdateAudioSettings({
+      isMuted: false,
+      masterVolume: 0.78,
+      sfxVolume: 0.85,
+      ambientVolume: 0.55,
+      musicVolume: 0.48,
+    });
+    onUpdateControlSettings({
+      defaultCameraZoom: 1.18,
+      cameraSensitivity: 1.0,
+      aimSensitivity: 1.0,
+      joystickSensitivity: 1.0,
+      autoAimMode: 'high',
+      autoTargetAssist: true,
+      targetLockEnabled: true,
+      targetPriority: 'facing',
+    });
+    setGraphicsPreset('HIGH');
+    setPixelResolutionMode('PIXEL_2D_STD');
+    handleSelectSpriteMode('atlas_hd');
+    setResetNotice(
+      gameLang === 'EN'
+        ? 'All Graphics, Audio, Camera & Control settings have been restored to default.'
+        : 'Seluruh pengaturan Grafis, Audio, Kamera & Kontrol berhasil dikembalikan ke standar default.'
+    );
+  };
 
   const handleSelectSpriteMode = (next: SpriteAtlasMode) => {
     setSpriteAtlasMode(next);
@@ -285,13 +353,24 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
 
             {section === 'graphics' && (
               <>
-                <div className="border-b border-[#243028] pb-3">
-                  <h2 className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#7dd3fc]">
-                    Grafis Pixel, Resolusi & Kamera
-                  </h2>
-                  <p className="text-[11px] text-[#94a3b8]">
-                    Sesuaikan ketajaman pixel-art, jarak pandang kamera hingga 285%, dan performa perangkat.
-                  </p>
+                <div className="border-b border-[#243028] pb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#7dd3fc]">
+                      Grafis Pixel, Resolusi & Kamera
+                    </h2>
+                    <p className="text-[11px] text-[#94a3b8]">
+                      Sesuaikan ketajaman pixel-art, jarak pandang kamera hingga 285%, mode layar penuh, dan performa perangkat.
+                    </p>
+                  </div>
+                  <GameButton
+                    size="sm"
+                    variant={isFullscreen ? 'success' : 'secondary'}
+                    icon={<Maximize2 className="w-3.5 h-3.5" />}
+                    data-testid="settings-fullscreen-toggle"
+                    onClick={() => void handleToggleFullscreen()}
+                  >
+                    {isFullscreen ? 'Fullscreen: ON' : 'Layar Penuh (Fullscreen)'}
+                  </GameButton>
                 </div>
 
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-3">
@@ -553,14 +632,41 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
 
             {section === 'gameplay' && (
               <>
-                <div className="border-b border-[#243028] pb-3">
-                  <h2 className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#4ade80]">
-                    Gameplay, Raid & Panduan Survival
-                  </h2>
-                  <p className="text-[11px] text-[#94a3b8]">
-                    Atur tempo serangan gelombang zombie dan ulangi tutorial atau prolog cerita kapan saja.
-                  </p>
+                <div className="border-b border-[#243028] pb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#4ade80]">
+                      Gameplay, Raid & Panduan Survival
+                    </h2>
+                    <p className="text-[11px] text-[#94a3b8]">
+                      Atur tempo serangan gelombang zombie, ulangi tutorial, atau kembalikan seluruh pengaturan ke default.
+                    </p>
+                  </div>
+                  <GameButton
+                    size="sm"
+                    variant="danger"
+                    icon={<RotateCcw className="w-3.5 h-3.5" />}
+                    data-testid="settings-reset-all-btn"
+                    onClick={handleResetAllSettings}
+                  >
+                    Reset Semua Pengaturan
+                  </GameButton>
                 </div>
+
+                {resetNotice && (
+                  <div
+                    data-testid="settings-reset-notice"
+                    className="p-3 bg-[#102418] border border-[#22c55e] rounded text-xs text-[#bbf7d0] flex items-center justify-between gap-2"
+                  >
+                    <span>✓ {resetNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setResetNotice(null)}
+                      className="text-[10px] underline cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                )}
 
                 {onSetSiegeCycleMinutes && (
                   <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md flex flex-wrap items-center justify-between gap-3">
@@ -664,6 +770,69 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                     </div>
                   </div>
                 )}
+              </>
+            )}
+
+            {section === 'language' && (
+              <>
+                <div className="border-b border-[#243028] pb-3">
+                  <h2 className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#fde047]">
+                    {gameLang === 'EN' ? 'Language & Regional Preferences' : 'Bahasa & Preferensi Regional'}
+                  </h2>
+                  <p className="text-[11px] text-[#94a3b8]">
+                    {gameLang === 'EN'
+                      ? 'Choose your preferred interface language for AFTERFALL.'
+                      : 'Pilih bahasa antarmuka utama untuk AFTERFALL.'}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    data-testid="settings-lang-id"
+                    onClick={() => handleSelectLanguage('ID')}
+                    className={`p-4 rounded-md border text-left transition-colors cursor-pointer space-y-1.5 ${
+                      gameLang === 'ID'
+                        ? 'bg-[#1a261d] border-[#4ade80] text-white'
+                        : 'bg-[#111714] border-[#26322a] text-[#94a3b8] hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-white">Bahasa Indonesia (ID)</span>
+                      {gameLang === 'ID' && (
+                        <span className="px-2 py-0.5 rounded bg-[#15803d] text-[10px] font-bold text-white">
+                          AKTIF
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#94a3b8]">
+                      Bahasa bawaan Nusantara lengkap dengan istilah lokal Wanasurya, Puskesmas, dan logistik markas.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="settings-lang-en"
+                    onClick={() => handleSelectLanguage('EN')}
+                    className={`p-4 rounded-md border text-left transition-colors cursor-pointer space-y-1.5 ${
+                      gameLang === 'EN'
+                        ? 'bg-[#1a261d] border-[#4ade80] text-white'
+                        : 'bg-[#111714] border-[#26322a] text-[#94a3b8] hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-white">English (EN)</span>
+                      {gameLang === 'EN' && (
+                        <span className="px-2 py-0.5 rounded bg-[#15803d] text-[10px] font-bold text-white">
+                          ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#94a3b8]">
+                      International English survival terminology for menus, HUD indicators, and combat actions.
+                    </p>
+                  </button>
+                </div>
               </>
             )}
 

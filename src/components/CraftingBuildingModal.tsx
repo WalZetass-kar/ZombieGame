@@ -45,6 +45,7 @@ import {
 } from '../game/rules';
 import { createInitialBuildingParts, createInitialMarkasRooms } from '../game/worldGen';
 import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
+import { PixelItemIcon } from './ui/PixelItemIcon';
 
 export type CraftingModalTab = 'crafting' | 'building' | 'markas_upgrade' | 'farming';
 
@@ -80,6 +81,7 @@ interface CraftingBuildingModalProps {
   onRepairBuildingHealth?: (buildingId: string) => void;
   onBarricadeWindows?: (buildingId: string) => void;
   onRepairStructure?: (structureId: string) => void;
+  onUpgradeStructure?: (structureId: string) => void;
   onDemolishStructure?: (structureId: string) => void;
   onMoveStructure?: (structureId: string) => void;
   onUnlockOrUpgradeRoom?: (buildingId: string, roomId: MarkasRoomId) => void;
@@ -117,6 +119,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
   onRepairBuildingHealth,
   onBarricadeWindows,
   onRepairStructure,
+  onUpgradeStructure,
   onDemolishStructure,
   onMoveStructure,
   onUnlockOrUpgradeRoom,
@@ -187,11 +190,11 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
       icon={<Hammer className="w-5 h-5" />}
       testId="crafting-building-modal"
       headerRight={
-        <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-[#a8a29e]">
-          <span>🪵 {getItemCount('kayu_papan')}</span>
-          <span>🪨 {getItemCount('batu_bata')}</span>
-          <span>⚙️ {getItemCount('besi_logam')}</span>
-          <span>🔌 {getItemCount('komponen_elektronik')}</span>
+        <div className="hidden sm:flex items-center gap-2.5 text-[11px] font-mono text-[#a8a29e]">
+          <span className="flex items-center gap-1"><PixelItemIcon itemCode="kayu_papan" size={13} /> {getItemCount('kayu_papan')}</span>
+          <span className="flex items-center gap-1"><PixelItemIcon itemCode="batu_bata" size={13} /> {getItemCount('batu_bata')}</span>
+          <span className="flex items-center gap-1"><PixelItemIcon itemCode="besi_logam" size={13} /> {getItemCount('besi_logam')}</span>
+          <span className="flex items-center gap-1"><PixelItemIcon itemCode="komponen_elektronik" size={13} /> {getItemCount('komponen_elektronik')}</span>
         </div>
       }
     >
@@ -312,7 +315,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                             >
                               {def ? (
                                 <>
-                                  <span className="text-xl leading-none">{def.icon}</span>
+                                  <PixelItemIcon itemCode={slotCode} category={def.category} size={22} />
                                   <span className="text-[8px] font-mono truncate max-w-[56px] text-[#d6d3cd]">
                                     {def.name.split(' ')[0]}
                                   </span>
@@ -341,9 +344,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                         >
                           {matchedPattern ? (
                             <>
-                              <span className="text-3xl leading-none">
-                                {INDONESIAN_ITEMS[matchedPattern.resultItemCode]?.icon || '⚒️'}
-                              </span>
+                              <PixelItemIcon itemCode={matchedPattern.resultItemCode} size={30} />
                               <span className="text-[10px] font-mono font-bold text-white mt-1 leading-tight">
                                 {matchedPattern.resultQuantity}× {INDONESIAN_ITEMS[matchedPattern.resultItemCode]?.name.split(' ').slice(0, 2).join(' ')}
                               </span>
@@ -400,7 +401,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                                   : 'bg-[#111512] border-[#222824] text-[#647066]'
                               }`}
                             >
-                              <span>{def.icon}</span>
+                              <PixelItemIcon itemCode={code} category={def.category} size={13} />
                               <span className="truncate max-w-[90px]">{def.name.split(' ')[0]}</span>
                               <span className={count > 0 ? 'text-[#86efac]' : 'text-[#f87171]'}>({count})</span>
                             </button>
@@ -432,8 +433,9 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                              <span className="font-bold text-white">
-                                {INDONESIAN_ITEMS[pat.resultItemCode]?.icon} {pat.name}
+                              <span className="font-bold text-white flex items-center gap-1.5">
+                                <PixelItemIcon itemCode={pat.resultItemCode} size={14} />
+                                <span>{pat.name}</span>
                               </span>
                               <span className={ready ? 'text-[#4ade80] text-[9px]' : 'text-[#949e95] text-[9px]'}>
                                 {ready ? 'SIAP' : 'Pola'}
@@ -706,8 +708,9 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-white truncate">
-                          {resultDef?.icon} {resultDef?.name || recipe.name}
+                        <span className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                          <PixelItemIcon itemCode={recipe.resultItemCode} category={resultDef?.category} size={16} />
+                          <span className="truncate">{resultDef?.name || recipe.name}</span>
                         </span>
                         <span className="text-[11px] font-mono text-[#fde047] shrink-0">
                           x{recipe.resultQuantity}
@@ -794,8 +797,9 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-white truncate">
-                          {bp.icon} {bp.name.split(' (')[0]}
+                        <span className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                          <PixelItemIcon structureType={bp.type} size={16} />
+                          <span className="truncate">{bp.name.split(' (')[0]}</span>
                         </span>
                         <span className="text-[10px] font-mono text-[#86efac]">
                           HP {bp.maxHealth}
@@ -807,13 +811,13 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] font-mono">
                         <span
-                          className={`px-1.5 py-0.5 rounded border ${
+                          className={`px-1.5 py-0.5 rounded border inline-flex items-center gap-1 ${
                             haveWood >= bp.woodCost
                               ? 'bg-[#112416] border-[#265430] text-[#86efac]'
                               : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
                           }`}
                         >
-                          🪵 {haveWood}/{bp.woodCost}
+                          <PixelItemIcon itemCode="kayu_papan" size={11} /> {haveWood}/{bp.woodCost}
                         </span>
                         {(bp.extraIngredients || []).map((ex) => {
                           const haveEx = getItemCount(ex.itemCode);
@@ -821,13 +825,13 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                           return (
                             <span
                               key={ex.itemCode}
-                              className={`px-1.5 py-0.5 rounded border ${
+                              className={`px-1.5 py-0.5 rounded border inline-flex items-center gap-1 ${
                                 okEx
                                   ? 'bg-[#112416] border-[#265430] text-[#86efac]'
                                   : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
                               }`}
                             >
-                              {INDONESIAN_ITEMS[ex.itemCode]?.icon} {haveEx}/{ex.quantity}
+                              <PixelItemIcon itemCode={ex.itemCode} size={11} /> {haveEx}/{ex.quantity}
                             </span>
                           );
                         })}
@@ -856,6 +860,25 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {structures.map((st) => {
                     const isDamaged = st.health < st.maxHealth;
+                    const curTier =
+                      st.materialTier ||
+                      (st.type === 'iron_wall' || st.type === 'reinforced_door' || st.type === 'reinforced_gate'
+                        ? 'Besi'
+                        : st.type === 'stone_wall' || st.type === 'dinding_bata'
+                        ? 'Batu'
+                        : 'Kayu');
+                    const isUpgradeableWall =
+                      (st.type === 'barikade_kayu' ||
+                        st.type === 'wooden_fence' ||
+                        st.type === 'pagar_bambu' ||
+                        st.type === 'dinding_bata' ||
+                        st.type === 'stone_wall' ||
+                        st.type === 'pintu_kayu') &&
+                      curTier !== 'Besi' &&
+                      curTier !== 'Baja';
+                    const nextTierLabel = curTier === 'Kayu' ? 'Batu' : 'Besi';
+                    const reqMatCode = curTier === 'Kayu' ? 'batu_bata' : 'besi_logam';
+                    const canUpgradeStruct = isUpgradeableWall && getItemCount(reqMatCode) >= 2;
                     return (
                       <div
                         key={st.id}
@@ -863,13 +886,31 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                         className="p-2.5 bg-[#121714] border border-[#253028] rounded flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-white truncate">{st.name}</div>
+                          <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                            <PixelItemIcon structureType={st.type} size={14} />
+                            <span className="truncate">{st.name}</span>
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#18211b] border border-[#2d3b31] text-[#fde047]">
+                              {curTier}
+                            </span>
+                          </div>
                           <div className="text-[10px] font-mono text-[#949e95]">
                             HP {Math.round(st.health)}/{st.maxHealth} · ({Math.round(st.x)}, {Math.round(st.z)})
                             {st.type === 'water_storage' ? ` · Air ${Math.round(st.waterStored ?? 65)}%` : ''}
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          {isUpgradeableWall && onUpgradeStructure && (
+                            <GameButton
+                              size="sm"
+                              variant={canUpgradeStruct ? 'amber' : 'secondary'}
+                              disabled={!canUpgradeStruct}
+                              data-testid={`upgrade-structure-${st.id}`}
+                              onClick={() => onUpgradeStructure(st.id)}
+                              title={`Upgrade ke ${nextTierLabel} (Butuh 2x ${INDONESIAN_ITEMS[reqMatCode]?.name || reqMatCode})`}
+                            >
+                              ↑ {nextTierLabel}
+                            </GameButton>
+                          )}
                           {isDamaged && onRepairStructure && (
                             <GameButton size="sm" variant="success" onClick={() => onRepairStructure(st.id)}>
                               Repair

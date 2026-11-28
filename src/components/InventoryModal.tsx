@@ -21,6 +21,7 @@ import { calculateEquipmentBonuses, calculateInventoryWeight } from '../game/rul
 import { soundEngine } from '../game/sound';
 import { calculateItemListWeight } from '../game/tradingStorage';
 import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
+import { PixelItemIcon } from './ui/PixelItemIcon';
 
 export type InventoryRightTab = 'loot' | 'personal' | 'shared';
 
@@ -90,7 +91,15 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
 
   const filteredInventory = inventory.filter((item) => {
     if (filterCategory === 'ALL') return true;
-    return INDONESIAN_ITEMS[item.itemCode]?.category === filterCategory;
+    const cat = INDONESIAN_ITEMS[item.itemCode]?.category;
+    if (!cat) return false;
+    if (filterCategory === 'Weapons') return cat === 'Weapons' || cat === 'Ammunition';
+    if (filterCategory === 'Materials') return cat === 'Materials' || cat === 'Electronics';
+    if (filterCategory === 'Medical') return cat === 'Medical';
+    if (filterCategory === 'Drink') return cat === 'Drink';
+    if (filterCategory === 'Equipment') return cat === 'Clothing' || Boolean(INDONESIAN_ITEMS[item.itemCode]?.equipmentStats);
+    if (filterCategory === 'Misc') return cat === 'Tools' || cat === 'Miscellaneous';
+    return cat === filterCategory;
   });
 
   const activeStorage = rightTab === 'shared' ? sharedStorage : personalStorage;
@@ -104,7 +113,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
     { slot: 'secondary_weapon', label: 'Sidearm' },
   ];
 
-  const categories = ['ALL', 'Weapons', 'Food', 'Drink', 'Medical', 'Materials', 'Tools', 'Clothing'];
+  const categories = ['ALL', 'Food', 'Drink', 'Materials', 'Weapons', 'Medical', 'Equipment', 'Misc'];
 
   return (
     <GameModal
@@ -156,8 +165,15 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               }`}
             >
               <div className="text-[9px] sm:text-[10px] uppercase text-[#949e95]">{label}</div>
-              <div className="font-bold text-[11px] sm:text-xs truncate">
-                {def ? `${def.icon} ${def.name}` : 'Empty'}
+              <div className="font-bold text-[11px] sm:text-xs truncate flex items-center gap-1">
+                {def ? (
+                  <>
+                    <PixelItemIcon itemCode={inst?.itemCode} category={def.category} size={13} />
+                    <span className="truncate">{def.name}</span>
+                  </>
+                ) : (
+                  'Empty'
+                )}
               </div>
             </div>
           );
@@ -210,8 +226,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1">
-                    <span className="text-xs font-bold text-[#f5f5f4] leading-snug line-clamp-2">
-                      {def.icon} {def.name}
+                    <span className="text-xs font-bold text-[#f5f5f4] leading-snug line-clamp-2 flex items-center gap-1.5">
+                      <PixelItemIcon itemCode={item.itemCode} category={def.category} size={16} />
+                      <span>{def.name}</span>
                     </span>
                     <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-[#0d100e] border border-[#28322a] rounded text-[#fde047] shrink-0">
                       x{item.quantity}
@@ -238,8 +255,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-white truncate">
-                    {selectedDef.icon} {selectedDef.name}
+                  <div className="text-sm font-bold text-white truncate flex items-center gap-1.5">
+                    <PixelItemIcon itemCode={selectedItem.itemCode} category={selectedDef.category} size={18} />
+                    <span className="truncate">{selectedDef.name}</span>
                   </div>
                   <div className="text-[11px] font-mono text-[#a8a29e] mt-0.5">
                     {selectedDef.weight}kg · {selectedDef.category}
@@ -247,6 +265,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     {selectedDef.consumableEffects?.health ? ` · +${selectedDef.consumableEffects.health} HP` : ''}
                     {selectedDef.consumableEffects?.hunger ? ` · +${selectedDef.consumableEffects.hunger} Food` : ''}
                     {selectedDef.consumableEffects?.thirst ? ` · +${selectedDef.consumableEffects.thirst} Water` : ''}
+                  </div>
+                  <div className="text-[10px] font-mono text-[#7c8a80] mt-0.5 line-clamp-1">
+                    {selectedDef.description}
                   </div>
                 </div>
 
@@ -331,7 +352,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           }`}
                         >
                           <span>{slotIdx + 1}</span>
-                          {boundIcon && <span className="text-[11px]">{boundIcon}</span>}
+                          {bound?.itemCode && <PixelItemIcon itemCode={bound.itemCode} size={11} />}
                         </button>
                       );
                     })}
@@ -408,8 +429,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                             key={cItem.id}
                             className="px-3 py-2 bg-[#151a17] border border-[#252f27] rounded flex items-center justify-between gap-2 text-xs font-mono"
                           >
-                            <span className="truncate text-[#e7e5df]">
-                              {def.icon} {def.name} x{cItem.quantity}
+                            <span className="truncate text-[#e7e5df] flex items-center gap-1.5">
+                              <PixelItemIcon itemCode={cItem.itemCode} category={def.category} size={15} />
+                              <span className="truncate">{def.name} x{cItem.quantity}</span>
                             </span>
                             <GameButton
                               size="sm"
@@ -452,8 +474,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           key={sItem.id}
                           className="px-3 py-2 bg-[#151a17] border border-[#252f27] rounded flex items-center justify-between gap-2 text-xs font-mono"
                         >
-                          <span className="truncate text-[#e7e5df]">
-                            {def.icon} {def.name} x{sItem.quantity}
+                          <span className="truncate text-[#e7e5df] flex items-center gap-1.5">
+                            <PixelItemIcon itemCode={sItem.itemCode} category={def.category} size={15} />
+                            <span className="truncate">{def.name} x{sItem.quantity}</span>
                           </span>
                           <GameButton
                             size="sm"

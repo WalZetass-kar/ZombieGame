@@ -16,8 +16,9 @@ import {
   QuestDefinition,
 } from '../game/types';
 import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
+import { PixelItemIcon } from './ui/PixelItemIcon';
 
-export type JournalTab = 'main' | 'side' | 'daily' | 'events' | 'achievements' | 'stats';
+export type JournalTab = 'main' | 'side' | 'daily' | 'history' | 'events' | 'achievements' | 'stats';
 
 interface JournalModalProps {
   isOpen: boolean;
@@ -60,12 +61,14 @@ export const JournalModal: React.FC<JournalModalProps> = ({
   if (!isOpen) return null;
 
   const filteredQuests = quests.filter((q) => {
+    if (activeTab === 'history') return q.status === 'completed';
     if (activeTab === 'main') return q.type === 'main';
     if (activeTab === 'side') return q.type === 'side';
     if (activeTab === 'daily') return q.type === 'daily';
     return false;
   });
 
+  const completedQuestsCount = quests.filter((q) => q.status === 'completed').length;
   const unlockedAchCount = achievements.filter((a) => a.unlocked).length;
   const activeEventsCount = dynamicEvents.filter((e) => e.active && !e.resolved && !e.failed).length;
 
@@ -89,6 +92,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
           { id: 'main', label: 'Main', badge: quests.filter((q) => q.type === 'main').length },
           { id: 'side', label: 'Side', badge: quests.filter((q) => q.type === 'side').length },
           { id: 'daily', label: 'Daily', icon: <Calendar className="w-3.5 h-3.5" />, badge: quests.filter((q) => q.type === 'daily').length },
+          { id: 'history', label: 'History', icon: <CheckCircle2 className="w-3.5 h-3.5" />, badge: completedQuestsCount },
           { id: 'events', label: 'Events', icon: <AlertTriangle className="w-3.5 h-3.5" />, badge: activeEventsCount },
           { id: 'achievements', label: 'Achievements', icon: <Trophy className="w-3.5 h-3.5" />, badge: `${unlockedAchCount}/${achievements.length}` },
           { id: 'stats', label: 'Stats', icon: <BarChart3 className="w-3.5 h-3.5" /> },
@@ -237,18 +241,24 @@ export const JournalModal: React.FC<JournalModalProps> = ({
           </div>
         )}
 
-        {/* MAIN / SIDE / DAILY QUESTS */}
-        {(activeTab === 'main' || activeTab === 'side' || activeTab === 'daily') && (
+        {/* MAIN / SIDE / DAILY / HISTORY QUESTS */}
+        {(activeTab === 'main' || activeTab === 'side' || activeTab === 'daily' || activeTab === 'history') && (
           <div className="space-y-2.5">
             {filteredQuests.length === 0 ? (
               <div className="py-10 text-center text-xs font-mono text-[#6e7870]">
-                No quests in this category.
+                {activeTab === 'history' ? 'Belum ada misi yang diselesaikan.' : 'No quests in this category.'}
               </div>
             ) : (
               filteredQuests.map((q) => {
                 const isTracked = q.id === trackedQuestId;
                 const done = q.objectives.filter((o) => o.completed).length;
                 const kpn = q.reward.currency ?? (q.type === 'main' ? 50 : 30);
+                const diffBadge =
+                  q.type === 'main' && q.objectives.length >= 2
+                    ? 'HARD'
+                    : q.type === 'side'
+                    ? 'MEDIUM'
+                    : 'NORMAL';
 
                 return (
                   <div
@@ -274,6 +284,9 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                           }`}
                         >
                           {q.status}
+                        </span>
+                        <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-[#0c100d] border border-[#2c362e] text-[#fde047]">
+                          {diffBadge}
                         </span>
                         <span className="text-sm font-bold text-white truncate">{q.title}</span>
                       </div>
@@ -335,9 +348,10 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                         return (
                           <span
                             key={ri.itemCode}
-                            className="px-1.5 py-0.5 bg-[#0e120f] border border-[#2a342c] rounded text-[#e7e5df]"
+                            className="px-1.5 py-0.5 bg-[#0e120f] border border-[#2a342c] rounded text-[#e7e5df] inline-flex items-center gap-1"
                           >
-                            {def?.icon} {def?.name.split(' ')[0]} x{ri.quantity}
+                            <PixelItemIcon itemCode={ri.itemCode} category={def?.category} size={11} />
+                            <span>{def?.name.split(' ')[0]} x{ri.quantity}</span>
                           </span>
                         );
                       })}

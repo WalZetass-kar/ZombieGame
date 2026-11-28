@@ -125,61 +125,61 @@ const REGION_PROFILES: Record<WorldLocationId, RegionProceduralProfile> = {
     treeCount: 7,
     rockCount: 2,
     bushCount: 3,
-    propCount: 10,
+    propCount: 11,
     crateChance: 0.25,
     treeKinds: ['tree_wood', 'tree_wood', 'tree_bamboo', 'tree_coconut'],
     rockKinds: ['rock_stone', 'rock_stone', 'rock_iron'],
-    propKinds: ['grass_tuft', 'wildflower', 'puddle', 'ruin_wall', 'signpost'],
+    propKinds: ['grass_tuft', 'wildflower', 'puddle', 'dead_tree', 'broken_fence', 'ruin_wall', 'signpost'],
   },
   residential: {
     treeCount: 2,
     rockCount: 1,
     bushCount: 2,
-    propCount: 7,
+    propCount: 9,
     crateChance: 0.3,
     treeKinds: ['tree_wood', 'tree_coconut'],
     rockKinds: ['rock_stone'],
-    propKinds: ['grass_tuft', 'wildflower', 'puddle', 'cracked_crate', 'barrel'],
+    propKinds: ['grass_tuft', 'wildflower', 'puddle', 'broken_fence', 'trash_scatter', 'abandoned_car', 'cracked_crate', 'barrel'],
   },
   city: {
     treeCount: 1,
     rockCount: 1,
     bushCount: 1,
-    propCount: 8,
+    propCount: 10,
     crateChance: 0.45,
     treeKinds: ['tree_wood'],
     rockKinds: ['rock_stone', 'rock_iron'],
-    propKinds: ['road_cone', 'barrel', 'cracked_crate', 'puddle', 'ruin_wall'],
+    propKinds: ['abandoned_car', 'rubble_pile', 'trash_scatter', 'road_cone', 'barrel', 'cracked_crate', 'puddle', 'ruin_wall'],
   },
   industrial: {
     treeCount: 1,
     rockCount: 4,
     bushCount: 1,
-    propCount: 9,
+    propCount: 11,
     crateChance: 0.5,
     treeKinds: ['tree_wood'],
     rockKinds: ['rock_iron', 'rock_iron', 'rock_stone'],
-    propKinds: ['barrel', 'cracked_crate', 'road_cone', 'ruin_wall', 'puddle'],
+    propKinds: ['supply_pile', 'rubble_pile', 'abandoned_car', 'barrel', 'cracked_crate', 'road_cone', 'ruin_wall', 'puddle'],
   },
   hospital: {
     treeCount: 2,
     rockCount: 1,
     bushCount: 2,
-    propCount: 7,
-    crateChance: 0.35,
+    propCount: 10,
+    crateChance: 0.4,
     treeKinds: ['tree_wood', 'tree_coconut'],
     rockKinds: ['rock_stone'],
-    propKinds: ['road_cone', 'puddle', 'grass_tuft', 'cracked_crate', 'signpost'],
+    propKinds: ['supply_pile', 'abandoned_car', 'trash_scatter', 'broken_fence', 'road_cone', 'puddle', 'cracked_crate', 'signpost'],
   },
   military_base: {
     treeCount: 2,
     rockCount: 3,
     bushCount: 1,
-    propCount: 9,
+    propCount: 11,
     crateChance: 0.55,
     treeKinds: ['tree_wood'],
     rockKinds: ['rock_iron', 'rock_stone'],
-    propKinds: ['barrel', 'road_cone', 'ruin_wall', 'cracked_crate', 'signpost'],
+    propKinds: ['supply_pile', 'rubble_pile', 'broken_fence', 'barrel', 'road_cone', 'ruin_wall', 'cracked_crate', 'signpost'],
   },
   riverside_farmland: {
     treeCount: 4,
@@ -189,7 +189,7 @@ const REGION_PROFILES: Record<WorldLocationId, RegionProceduralProfile> = {
     crateChance: 0.4,
     treeKinds: ['tree_coconut', 'tree_bamboo', 'tree_wood'],
     rockKinds: ['rock_stone'],
-    propKinds: ['wildflower', 'grass_tuft', 'hay_bale', 'scarecrow', 'puddle', 'signpost'],
+    propKinds: ['wildflower', 'grass_tuft', 'hay_bale', 'scarecrow', 'broken_fence', 'dead_tree', 'puddle', 'signpost'],
   },
 };
 
@@ -243,6 +243,18 @@ function getPropColor(kind: ChunkPropKind, rand: () => number): string {
       return '#92400e';
     case 'signpost':
       return '#78350f';
+    case 'dead_tree':
+      return '#574131';
+    case 'broken_fence':
+      return '#78350f';
+    case 'abandoned_car':
+      return rand() > 0.5 ? '#475569' : '#7f1d1d';
+    case 'rubble_pile':
+      return '#78716c';
+    case 'trash_scatter':
+      return '#94a3b8';
+    case 'supply_pile':
+      return '#15803d';
   }
 }
 
@@ -347,8 +359,16 @@ export function generateChunkContent(params: {
     const variant = Math.floor(rand() * 4);
 
     if (destroyedPropSet.has(id)) continue;
-    const isSolid = kind === 'ruin_wall' || kind === 'hay_bale' || kind === 'barrel' || kind === 'cracked_crate';
-    const allowFarm = kind === 'hay_bale' || kind === 'scarecrow' || kind === 'wildflower';
+    const isSolid =
+      kind === 'ruin_wall' ||
+      kind === 'hay_bale' ||
+      kind === 'barrel' ||
+      kind === 'cracked_crate' ||
+      kind === 'dead_tree' ||
+      kind === 'abandoned_car' ||
+      kind === 'rubble_pile' ||
+      kind === 'supply_pile';
+    const allowFarm = kind === 'hay_bale' || kind === 'scarecrow' || kind === 'wildflower' || kind === 'broken_fence';
     if (!isClearOfRoadsAndPOIs(px, pz, buildings, placedCoords, isSolid ? 3.2 : 1.6, allowFarm, boundMin, boundMax)) continue;
 
     if (isSolid) placedCoords.push({ x: px, z: pz });
@@ -362,7 +382,13 @@ export function generateChunkContent(params: {
       color,
       variant,
       solid: isSolid,
-      destructible: kind === 'cracked_crate' || kind === 'barrel' || kind === 'ruin_wall',
+      destructible:
+        kind === 'cracked_crate' ||
+        kind === 'barrel' ||
+        kind === 'ruin_wall' ||
+        kind === 'broken_fence' ||
+        kind === 'rubble_pile' ||
+        kind === 'supply_pile',
       health: isSolid ? 80 : undefined,
       maxHealth: isSolid ? 80 : undefined,
     });

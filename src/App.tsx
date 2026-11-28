@@ -116,6 +116,7 @@ import {
   repairBuildingHealth,
   repairBuildingPart,
   repairPlayerStructure,
+  upgradePlayerStructureTier,
   spawnSiegeZombieWave,
   transferContainerItemToInventory,
   unlockOrUpgradeMarkasRoom,
@@ -3382,6 +3383,39 @@ export default function App() {
     handleHudTick();
   };
 
+  const handleUpgradeStructure = (structureId: string) => {
+    const sim = simRef.current;
+    const res = upgradePlayerStructureTier(structureId, sim.structures, sim.inventory);
+    if (!res.success) {
+      pushToast(sim, res.message, 'warning');
+      return;
+    }
+    const target = res.updatedStructures.find((s) => s.id === structureId);
+    sim.structures = res.updatedStructures;
+    sim.inventory = res.updatedInventory;
+    sim.statistics.baseUpgrades += 1;
+    if (target) {
+      sim.activeTimedActivity = {
+        kind: 'upgrading',
+        label: `⚒️ Upgrade ${target.name} (${res.newTier})...`,
+        x: target.x,
+        z: target.z,
+        elapsed: 0,
+        duration: 1.3,
+        canSkip: true,
+        targetId: target.id,
+      };
+    }
+    soundEngine.playBuildHammer();
+    soundEngine.playSkillLevelUp(true);
+    pushToast(sim, res.message, 'success');
+    triggerQuestAction(sim, 'upgrade_base', 'structure', 1);
+    triggerCharacterSkillGain(sim, 'Carpentry', 0.4, `Upgrade ${res.newTier}`);
+    checkAndUnlockAchievements(sim);
+    persistLocalSave();
+    handleHudTick();
+  };
+
   const handleDemolishStructure = (structureId: string) => {
     const sim = simRef.current;
     const res = demolishPlayerStructure(structureId, sim.structures, sim.inventory);
@@ -5447,6 +5481,7 @@ export default function App() {
         onRepairBuildingHealth={handleRepairBuildingHealth}
         onBarricadeWindows={handleBarricadeWindows}
         onRepairStructure={handleRepairStructure}
+        onUpgradeStructure={handleUpgradeStructure}
         onDemolishStructure={handleDemolishStructure}
         onMoveStructure={handleMoveStructure}
         onUpgradeWeaponTier={handleUpgradeWeaponTier}

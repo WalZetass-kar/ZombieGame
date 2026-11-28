@@ -48,6 +48,7 @@ import {
   RAIN_EXPOSURE_SAKIT_THRESHOLD,
   repairBuildingHealth,
   repairBuildingPart,
+  upgradePlayerStructureTier,
   repairPlayerStructure,
   resolvePlayerAttack,
   rollBiomeExplorationLoot,
@@ -3218,6 +3219,36 @@ test('Gameplay Polish Overhaul: 3x3 Minecraft Grid Craft, Toroidal Wrap-Around, 
   assert.equal(p1.unlockedLevel, 2, 'Defeating Level 1 Boss must unlock Level 2');
   assert.ok(p1.coins > p0.coins, 'Clearing Level 1 must award KPN coins');
   assert.ok(p1.ownedShopWeapons.includes(getCampaignLevelSpec(1).rewardItemCode));
+
+  // 8. Placed Player Wall/Fence Structure Upgrade Progression: Wooden (Kayu) -> Stone (Batu) -> Iron (Besi)
+  const initialStructures = [
+    {
+      id: 'wall_test_1',
+      type: 'wooden_fence' as const,
+      name: 'Wooden Fence',
+      x: -10,
+      z: -10,
+      health: 320,
+      maxHealth: 320,
+      builderName: 'Raka',
+      materialTier: 'Kayu' as const,
+    },
+  ];
+  const invWithMats = [
+    { id: 'm1', itemCode: 'batu_bata', quantity: 3, slotIndex: 0, durability: 100, isEquipped: false },
+    { id: 'm2', itemCode: 'besi_logam', quantity: 3, slotIndex: 1, durability: 100, isEquipped: false },
+  ];
+  const upToStone = upgradePlayerStructureTier('wall_test_1', initialStructures, invWithMats);
+  assert.equal(upToStone.success, true);
+  assert.equal(upToStone.newTier, 'Batu');
+  assert.equal(upToStone.updatedStructures[0].type, 'stone_wall');
+  assert.ok(upToStone.updatedStructures[0].maxHealth >= 520);
+
+  const upToIron = upgradePlayerStructureTier('wall_test_1', upToStone.updatedStructures, upToStone.updatedInventory);
+  assert.equal(upToIron.success, true);
+  assert.equal(upToIron.newTier, 'Besi');
+  assert.equal(upToIron.updatedStructures[0].type, 'iron_wall');
+  assert.ok(upToIron.updatedStructures[0].maxHealth >= 850);
 });
 
 

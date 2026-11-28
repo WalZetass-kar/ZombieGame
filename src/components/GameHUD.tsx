@@ -69,6 +69,7 @@ import { getHudElementTransform, patchHudElement } from './HudEditorOverlay';
 import { MobileLandscapeHUD, useMobileDeviceState } from './MobileLandscapeHUD';
 import { PixelMinimap } from './PixelMinimap';
 import { ToastOverlay } from './ui/GameUI';
+import { PixelItemIcon } from './ui/PixelItemIcon';
 
 interface GameHUDProps {
   sim: SimulationSharedState;
@@ -472,7 +473,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <span className="absolute top-0.5 left-1 text-[8px] text-[#78827a] font-bold">
           {qs.slotIndex + 1}
         </span>
-        <span className="text-sm leading-none relative z-10">{def?.icon || '·'}</span>
+        <span className="text-sm leading-none relative z-10 flex items-center justify-center">
+          {def ? <PixelItemIcon itemCode={qs.itemCode} category={def.category} size={15} /> : '·'}
+        </span>
         {def && (
           <span className="text-[9px] tabular-nums leading-none mt-0.5 text-[#cbd5e1] relative z-10">
             {liveQty}
@@ -1652,7 +1655,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   className="flex items-center gap-2 pr-1 text-left cursor-pointer group"
                 >
                   <span className="w-8 h-8 rounded bg-[#161c18] border border-[#2d3630] flex items-center justify-center text-base shrink-0">
-                    {equippedDef?.icon || '🔪'}
+                    <PixelItemIcon itemCode={equippedWeapon?.itemCode || 'parang_baja'} category={equippedDef?.category} size={18} />
                   </span>
                   <div className="min-w-0 font-mono">
                     <div className="flex items-center gap-1 text-[11px] font-bold text-white leading-tight">

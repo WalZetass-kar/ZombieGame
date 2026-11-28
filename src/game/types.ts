@@ -1248,7 +1248,13 @@ export type ChunkPropKind =
   | 'scarecrow'
   | 'barrel'
   | 'road_cone'
-  | 'signpost';
+  | 'signpost'
+  | 'dead_tree'
+  | 'broken_fence'
+  | 'abandoned_car'
+  | 'rubble_pile'
+  | 'trash_scatter'
+  | 'supply_pile';
 
 export interface ChunkProceduralProp {
   id: string;

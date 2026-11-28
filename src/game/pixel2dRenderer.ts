@@ -38,6 +38,7 @@ import {
   drawImpactFlashes2D,
   getCachedRadialGlowStamp,
   getPixelTreeStamp,
+  prewarmWorldPixelStamps,
   type PixelTreeStampKind,
 } from './worldPixelStamps';
 import {
@@ -2649,6 +2650,8 @@ function pushFlatRenderItem(depth: number, kind: RenderItemKind, index: number):
  * Main 2D Isometric Pixel Art Frame Renderer.
  * Renders the complete AFTERFALL survival world in pure 2D Isometric Pixel Art.
  */
+let stampsPrewarmed = false;
+
 export function renderPixel2DWorld(
   ctx: CanvasRenderingContext2D,
   sim: SimulationSharedState,
@@ -2668,6 +2671,10 @@ export function renderPixel2DWorld(
   groundDecals: GroundDecal2D[] = [],
   impactFlashes: ImpactFlash2D[] = []
 ): void {
+  if (!stampsPrewarmed) {
+    stampsPrewarmed = true;
+    prewarmWorldPixelStamps();
+  }
   ctx.imageSmoothingEnabled = false;
   const zoom = clamp(sim.cameraZoom || 1.24, 0.58, 2.85);
 
@@ -3144,11 +3151,22 @@ export function renderPixel2DWorld(
           drawIsoBox(ctx, s.x - 0.72, s.z - 0.45, s.x + 0.72, s.z + 0.45, 0, 0.48, camX, camZ, bufferW, bufferH, zoom, '#22c55e', '#15803d', '#14532d');
           drawIsoBox(ctx, s.x - 0.66, s.z - 0.38, s.x - 0.2, s.z + 0.38, 0.48, 0.62, camX, camZ, bufferW, bufferH, zoom, '#f8fafc', '#e2e8f0', '#cbd5e1');
         } else {
-          const isIron = s.type === 'iron_wall';
-          const isStone = s.type === 'dinding_bata' || s.type === 'stone_wall';
-          const topC = isIron ? '#94a3b8' : isStone ? '#a8a29e' : '#b45309';
-          const leftC = isIron ? '#475569' : isStone ? '#78716c' : '#854d0e';
-          const rightC = isIron ? '#1e293b' : isStone ? '#57534e' : '#422006';
+          // 3-Tier Visual Progression: Wooden Wall (Kayu) -> Stone Wall (Batu) -> Iron Wall (Besi/Baja)
+          const resolvedTier =
+            s.materialTier ||
+            (s.type === 'iron_wall' || (s.upgradeLevel ?? 1) >= 3
+              ? 'Besi'
+              : s.type === 'dinding_bata' || s.type === 'stone_wall' || s.upgradeLevel === 2
+              ? 'Batu'
+              : 'Kayu');
+          const isIron = resolvedTier === 'Besi' || resolvedTier === 'Baja';
+          const isStone = resolvedTier === 'Batu';
+          const wallH = hpRatio < 0.35 ? 0.72 : isIron ? 1.32 : isStone ? 1.24 : 1.12;
+          const topC = isIron ? '#94a3b8' : isStone ? '#d6d3d1' : '#b45309';
+          const leftC = isIron ? '#475569' : isStone ? '#a8a29e' : '#854d0e';
+          const rightC = isIron ? '#1e293b' : isStone ? '#78716c' : '#422006';
+
+          // Main wall core
           drawIsoBox(
             ctx,
             s.x - 0.75,
@@ -3156,7 +3174,7 @@ export function renderPixel2DWorld(
             s.x + 0.75,
             s.z + 0.22,
             0,
-            hpRatio < 0.35 ? 0.72 : 1.15,
+            wallH,
             camX,
             camZ,
             bufferW,
@@ -3166,6 +3184,28 @@ export function renderPixel2DWorld(
             leftC,
             rightC
           );
+
+          if (isIron) {
+            // Tier 3 Iron Wall: Reinforced steel I-beam end-pillars + hazard stripe + top steel rail
+            drawIsoBox(ctx, s.x - 0.82, s.z - 0.28, s.x - 0.56, s.z + 0.28, 0, wallH + 0.16, camX, camZ, bufferW, bufferH, zoom, '#facc15', '#334155', '#0f172a');
+            drawIsoBox(ctx, s.x + 0.56, s.z - 0.28, s.x + 0.82, s.z + 0.28, 0, wallH + 0.16, camX, camZ, bufferW, bufferH, zoom, '#facc15', '#334155', '#0f172a');
+            const midPt = worldToIsoPixel(s.x, wallH * 0.55, s.z + 0.24, camX, camZ, bufferW, bufferH, zoom);
+            fillPixelRect(ctx, midPt.px - 6 * sc, midPt.py - sc, 12 * sc, 2 * sc, '#eab308', '#090c0a');
+            fillPixelRect(ctx, midPt.px - 4 * sc, midPt.py - 3 * sc, 2 * sc, 1.5 * sc, '#38bdf8');
+            fillPixelRect(ctx, midPt.px + 2 * sc, midPt.py - 3 * sc, 2 * sc, 1.5 * sc, '#38bdf8');
+          } else if (isStone) {
+            // Tier 2 Stone Wall: Masonry stone battlements (crenellations) & dark mortar courses
+            drawIsoBox(ctx, s.x - 0.72, s.z - 0.24, s.x - 0.36, s.z + 0.24, wallH, wallH + 0.18, camX, camZ, bufferW, bufferH, zoom, '#e7e5e4', '#a8a29e', '#57534e');
+            drawIsoBox(ctx, s.x - 0.14, s.z - 0.24, s.x + 0.14, s.z + 0.24, wallH, wallH + 0.18, camX, camZ, bufferW, bufferH, zoom, '#e7e5e4', '#a8a29e', '#57534e');
+            drawIsoBox(ctx, s.x + 0.36, s.z - 0.24, s.x + 0.72, s.z + 0.24, wallH, wallH + 0.18, camX, camZ, bufferW, bufferH, zoom, '#e7e5e4', '#a8a29e', '#57534e');
+            const seamPt = worldToIsoPixel(s.x, wallH * 0.5, s.z + 0.23, camX, camZ, bufferW, bufferH, zoom);
+            fillPixelRect(ctx, seamPt.px - 6 * sc, seamPt.py, 12 * sc, 1, '#292524');
+          } else {
+            // Tier 1 Wooden Wall: Vertical sharpened log stakes & iron nails
+            for (const ox of [-0.55, 0, 0.55]) {
+              drawIsoBox(ctx, s.x + ox - 0.12, s.z - 0.25, s.x + ox + 0.12, s.z + 0.25, 0, wallH + 0.15, camX, camZ, bufferW, bufferH, zoom, '#d97706', '#92400e', '#451a03');
+            }
+          }
         }
         if (hpRatio < 0.99) {
           const hpPt = worldToIsoPixel(s.x, 1.45, s.z, camX, camZ, bufferW, bufferH, zoom);
@@ -3246,6 +3286,43 @@ export function renderPixel2DWorld(
         } else if (prop.kind === 'signpost') {
           fillPixelRect(ctx, base.px - s, base.py - 10 * s, 2 * s, 10 * s, '#78350f', '#090c0a');
           fillPixelRect(ctx, base.px - 4 * s, base.py - 11 * s, 8 * s, 4 * s, '#d97706', '#090c0a');
+        } else if (prop.kind === 'dead_tree') {
+          const isFg = prop.x + prop.z > playerDepth + 0.1;
+          const overlaps =
+            isFg &&
+            Math.abs(base.px - playerScreenPt.px) < 13 * s &&
+            playerScreenPt.py <= base.py + 3 * s &&
+            playerScreenPt.py >= base.py - 26 * s;
+          drawPixelTreeStampWithSway(ctx, 'dead_tree', prop.variant, base.px, base.py, s, sway * 0.015, overlaps ? 0.38 : 1);
+        } else if (prop.kind === 'broken_fence') {
+          // Jagged broken wooden perimeter fence posts & snapped rail
+          fillPixelRect(ctx, base.px - 6 * s, base.py - 7 * s, 2 * s, 7 * s, '#78350f', '#090c0a');
+          fillPixelRect(ctx, base.px + 4 * s, base.py - 5 * s, 2 * s, 5 * s, '#5c3a21', '#090c0a');
+          fillPixelRect(ctx, base.px - 6 * s, base.py - 5 * s, 7 * s, 1.8 * s, '#92400e', '#090c0a');
+          fillPixelRect(ctx, base.px - 1 * s, base.py - 2.5 * s, 6 * s, 1.6 * s, '#78350f', '#090c0a');
+        } else if (prop.kind === 'abandoned_car') {
+          // Post-apocalyptic rusted/burned car wreck with broken windows & weeds
+          drawIsoBox(ctx, prop.x - 1.05, prop.z - 0.62, prop.x + 1.05, prop.z + 0.62, 0.1, 0.56, camX, camZ, bufferW, bufferH, zoom, prop.color, '#334155', '#1c1917');
+          drawIsoBox(ctx, prop.x - 0.52, prop.z - 0.56, prop.x + 0.42, prop.z + 0.56, 0.56, 0.92, camX, camZ, bufferW, bufferH, zoom, '#475569', '#0f172a', '#090c0a');
+          // Rusted patches & weed tufts around wheels
+          fillPixelRect(ctx, base.px - 6 * s, base.py - 3 * s, 4 * s, 2 * s, '#7c2d12');
+          fillPixelRect(ctx, base.px + 3 * s, base.py - 2 * s, 2 * s, 3 * s, '#3f6212');
+        } else if (prop.kind === 'rubble_pile') {
+          // Collapsed concrete masonry blocks & exposed steel rebar
+          drawIsoBox(ctx, prop.x - 0.58, prop.z - 0.44, prop.x + 0.22, prop.z + 0.36, 0, 0.42, camX, camZ, bufferW, bufferH, zoom, '#a8a29e', '#78716c', '#44403c');
+          drawIsoBox(ctx, prop.x - 0.12, prop.z - 0.28, prop.x + 0.56, prop.z + 0.48, 0, 0.32, camX, camZ, bufferW, bufferH, zoom, '#78716c', '#57534e', '#292524');
+          fillPixelRect(ctx, base.px - 2 * s, base.py - 8 * s, 1.2 * s, 4 * s, '#dc2626');
+          fillPixelRect(ctx, base.px + 2 * s, base.py - 7 * s, 1.2 * s, 3.5 * s, '#64748b');
+        } else if (prop.kind === 'trash_scatter') {
+          // Scattered papers, ration wrappers & crushed cans
+          fillPixelRect(ctx, base.px - 4 * s, base.py - 1 * s, 3 * s, 2 * s, '#cbd5e1', '#090c0a');
+          fillPixelRect(ctx, base.px + 1 * s, base.py - 2 * s, 2.5 * s, 1.8 * s, '#dc2626', '#090c0a');
+          fillPixelRect(ctx, base.px - 1 * s, base.py + 1 * s, 2.5 * s, 1.5 * s, '#eab308');
+        } else if (prop.kind === 'supply_pile') {
+          // Tarped quarantine/industrial supply stack with hazard stencil
+          drawIsoBox(ctx, prop.x - 0.62, prop.z - 0.52, prop.x + 0.62, prop.z + 0.52, 0, 0.74, camX, camZ, bufferW, bufferH, zoom, prop.color, '#14532d', '#052e16');
+          const topPt = worldToIsoPixel(prop.x, 0.76, prop.z, camX, camZ, bufferW, bufferH, zoom);
+          fillPixelRect(ctx, topPt.px - 3 * s, topPt.py - 1 * s, 6 * s, 1.6 * s, '#facc15', '#090c0a');
         }
         break;
       }
@@ -4357,8 +4434,37 @@ export function renderPixel2DWorld(
     ctx.restore();
   }
 
-  // 10. Ambient Living Atmosphere: Drifting Golden Fireflies at Dusk/Night & Sunlit Dust Motes by Day
-  // (Rain, Storm & Volumetric Fog are rendered cleanly in one batched pass by renderWeatherOverlaySystem!)
+  // 10. Ambient Living Atmosphere: Localized Thin Fog Wisps in Quarantine/Riverside/Forest/Night + Fireflies & Dust Motes
+  const activeLoc = getLocationAt(camX, camZ);
+  const hasLocalizedFog =
+    activeLoc.id === 'hospital' ||
+    activeLoc.id === 'riverside_farmland' ||
+    activeLoc.id === 'forest' ||
+    isNight ||
+    isDuskOrDawn ||
+    sim.gameState === 'title';
+
+  if (hasLocalizedFog) {
+    const fogTint =
+      activeLoc.id === 'hospital'
+        ? 'rgba(167, 243, 208, 0.065)'
+        : activeLoc.id === 'riverside_farmland'
+        ? 'rgba(186, 230, 253, 0.06)'
+        : 'rgba(203, 213, 225, 0.055)';
+    const tFog = now * 0.00028;
+    ctx.save();
+    ctx.fillStyle = fogTint;
+    for (let fi = 0; fi < 5; fi++) {
+      const fx = Math.round(((fi * 173 + tFog * (55 + fi * 14)) % (bufferW + 180)) - 90);
+      const fy = Math.round(((fi * 89 + Math.sin(tFog * 3 + fi) * 24) % bufferH));
+      const fw = Math.round((110 + (fi % 3) * 45) * zoom);
+      const fh = Math.round((18 + (fi % 2) * 10) * zoom);
+      ctx.fillRect(fx, fy, fw, fh);
+      ctx.fillRect(fx + Math.round(fw * 0.15), fy - Math.round(fh * 0.35), Math.round(fw * 0.7), Math.round(fh * 0.5));
+    }
+    ctx.restore();
+  }
+
   if (sim.weather !== 'Badai') {
     const moteCount = isNight ? 18 : 10;
     const tSec = now * 0.001;

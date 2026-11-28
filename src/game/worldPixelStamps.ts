@@ -119,9 +119,44 @@ export type PixelTreeStampKind =
   | 'coconut'
   | 'banana'
   | 'bamboo'
+  | 'dead_tree'
   | 'bush_berry'
   | 'bush_herb'
   | 'bush_depleted';
+
+/**
+ * Pre-warms all offscreen pixel tree, shrub, and radial light glow stamps asynchronously
+ * so the first camera pan in gameplay never experiences a stamp-bake frame spike.
+ */
+export function prewarmWorldPixelStamps(): void {
+  if (typeof document === 'undefined') return;
+  const kinds: PixelTreeStampKind[] = [
+    'banyan',
+    'timber',
+    'coconut',
+    'banana',
+    'bamboo',
+    'dead_tree',
+    'bush_berry',
+    'bush_herb',
+    'bush_depleted',
+  ];
+  for (const k of kinds) {
+    for (let v = 0; v < 3; v++) {
+      getPixelTreeStamp(k, v);
+    }
+  }
+  const glows: Array<'fire' | 'lamp' | 'generator' | 'acid' | 'sonic'> = [
+    'fire',
+    'lamp',
+    'generator',
+    'acid',
+    'sonic',
+  ];
+  for (const g of glows) {
+    getCachedRadialGlowStamp(g);
+  }
+}
 
 /**
  * Returns a pre-baked crisp pixel-art tree/shrub offscreen canvas stamp (1 drawImage per tree!).
@@ -172,6 +207,39 @@ export function getPixelTreeStamp(kind: PixelTreeStampKind, variant = 0): PixelS
     }
     apply1pxPixelOutline(canvas);
     const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 18, logicalH: 12 };
+    TREE_STAMP_CACHE.set(key, entry);
+    return entry;
+  }
+
+  if (kind === 'dead_tree') {
+    const w = 48;
+    const h = 56;
+    const { canvas, ctx } = createCanvas(w, h);
+    if (!ctx) return null;
+    const cx = 24;
+    const baseY = 52;
+    // Gnarled dead root flare
+    ctx.fillStyle = '#3f2e21';
+    ctx.fillRect(cx - 6, baseY - 4, 12, 4);
+    // Weathered leafless trunk
+    ctx.fillStyle = '#574131';
+    ctx.fillRect(cx - 3, baseY - 26, 6, 24);
+    ctx.fillStyle = '#785c46';
+    ctx.fillRect(cx - 2, baseY - 25, 2, 22);
+    // Forked dry skeletal branches
+    const dir = v === 1 ? -1 : 1;
+    for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = '#574131';
+      ctx.fillRect(cx - 2 - i * dir, baseY - 24 - i * 2, 3, 3);
+      ctx.fillRect(cx + 1 + i * dir, baseY - 22 - i * 2, 3, 3);
+      if (i > 4) {
+        ctx.fillStyle = '#785c46';
+        ctx.fillRect(cx - 2 - i * dir, baseY - 28 - i, 2, 2);
+        ctx.fillRect(cx + 2 + i * dir, baseY - 26 - i, 2, 2);
+      }
+    }
+    apply1pxPixelOutline(canvas);
+    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 24, logicalH: 28 };
     TREE_STAMP_CACHE.set(key, entry);
     return entry;
   }

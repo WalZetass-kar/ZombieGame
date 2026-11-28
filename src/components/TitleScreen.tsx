@@ -945,8 +945,37 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     else setActiveSubModal('creator');
                   }}
                 >
-                  Customize
+                  Character · Customize
                 </GameButton>
+              </div>
+
+              {/* Concise World Status Info Strip (World Status, Survivors, Difficulty, Version) */}
+              <div
+                data-testid="main-menu-world-info-panel"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-[#242f28] font-mono text-[10px]"
+              >
+                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
+                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Status Dunia</div>
+                  <div className="text-[#86efac] font-bold truncate">
+                    {savedWorlds[0]?.worldName || activeWorldConfig.worldName || 'Wanasurya'} · Day {savedWorlds[0]?.currentDay || 1}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
+                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Jumlah Survivor</div>
+                  <div className="text-[#7dd3fc] font-bold truncate">
+                    {Math.max(1, squadMemberCount)}/4 Squad · {CHARACTER_PRESET_SKINS.length} Kru
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
+                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Tingkat Kesulitan</div>
+                  <div className="text-[#fde047] font-bold truncate">
+                    {savedWorlds[0]?.difficulty || difficulty || 'Normal'}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
+                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Versi Game</div>
+                  <div className="text-[#e7e5df] font-bold truncate">AFTERFALL v3.2</div>
+                </div>
               </div>
             </div>
           </div>

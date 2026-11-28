@@ -2339,6 +2339,128 @@ export function repairPlayerStructure(
 }
 
 /**
+ * Upgrades a placed player wall/fence/door structure across Wooden (Kayu) -> Stone (Batu) -> Iron (Besi)
+ * with visual model progression, higher maxHealth, and increased damage resistance.
+ */
+export function upgradePlayerStructureTier(
+  structureId: string,
+  structures: PlayerStructure[],
+  inventory: InventoryItemInstance[]
+): {
+  success: boolean;
+  updatedStructures: PlayerStructure[];
+  updatedInventory: InventoryItemInstance[];
+  newTier: UpgradeMaterialTier;
+  message: string;
+} {
+  const target = structures.find((s) => s.id === structureId);
+  if (!target) {
+    return {
+      success: false,
+      updatedStructures: structures,
+      updatedInventory: inventory,
+      newTier: 'Kayu',
+      message: 'Struktur tidak ditemukan.',
+    };
+  }
+
+  const curTier: UpgradeMaterialTier =
+    target.materialTier ||
+    (target.type === 'iron_wall' || target.type === 'reinforced_door' || target.type === 'reinforced_gate'
+      ? 'Besi'
+      : target.type === 'stone_wall' || target.type === 'dinding_bata'
+      ? 'Batu'
+      : 'Kayu');
+
+  if (curTier === 'Besi' || curTier === 'Baja') {
+    return {
+      success: false,
+      updatedStructures: structures,
+      updatedInventory: inventory,
+      newTier: curTier,
+      message: `${target.name} sudah berada pada tingkat maksimal (${curTier})!`,
+    };
+  }
+
+  const nextTier: UpgradeMaterialTier = curTier === 'Kayu' ? 'Batu' : 'Besi';
+  const reqCode = nextTier === 'Batu' ? 'batu_bata' : 'besi_logam';
+  const reqQty = 2;
+  const owned = inventory
+    .filter((i) => i.itemCode === reqCode && !i.isEquipped)
+    .reduce((sum, i) => sum + i.quantity, 0);
+
+  if (owned < reqQty) {
+    const matName = INDONESIAN_ITEMS[reqCode]?.name || reqCode;
+    return {
+      success: false,
+      updatedStructures: structures,
+      updatedInventory: inventory,
+      newTier: curTier,
+      message: `Butuh ${reqQty}x ${matName} untuk upgrade ${target.name} ke tingkat ${nextTier}.`,
+    };
+  }
+
+  let rem = reqQty;
+  const nextInv = inventory
+    .map((slot) => {
+      if (slot.itemCode === reqCode && !slot.isEquipped && rem > 0) {
+        const take = Math.min(slot.quantity, rem);
+        rem -= take;
+        return { ...slot, quantity: slot.quantity - take };
+      }
+      return slot;
+    })
+    .filter((i) => i.quantity > 0);
+
+  const isWallOrFence =
+    target.type === 'barikade_kayu' ||
+    target.type === 'wooden_fence' ||
+    target.type === 'pagar_bambu' ||
+    target.type === 'dinding_bata' ||
+    target.type === 'stone_wall';
+
+  const nextType: PlayerStructure['type'] = isWallOrFence
+    ? nextTier === 'Besi'
+      ? 'iron_wall'
+      : 'stone_wall'
+    : target.type === 'pintu_kayu'
+    ? 'reinforced_door'
+    : target.type;
+
+  const nextName = isWallOrFence
+    ? nextTier === 'Besi'
+      ? 'Iron Wall (Dinding Besi)'
+      : 'Stone Wall (Dinding Batu)'
+    : `${target.name.replace(/\s*\(Batu\)|\s*\(Besi\)/g, '')} (${nextTier})`;
+
+  const nextMaxHp = nextTier === 'Besi' ? Math.max(850, Math.round(target.maxHealth * 1.65)) : Math.max(520, Math.round(target.maxHealth * 1.6));
+  const nextRes = nextTier === 'Besi' ? 0.5 : 0.3;
+
+  const updatedStructures = structures.map((s) =>
+    s.id === structureId
+      ? {
+          ...s,
+          type: nextType,
+          name: nextName,
+          materialTier: nextTier,
+          upgradeLevel: nextTier === 'Besi' ? 3 : 2,
+          maxHealth: nextMaxHp,
+          health: nextMaxHp,
+          damageResistance: nextRes,
+        }
+      : s
+  );
+
+  return {
+    success: true,
+    updatedStructures,
+    updatedInventory: nextInv,
+    newTier: nextTier,
+    message: `${target.name} berhasil di-upgrade menjadi ${nextName} (${nextMaxHp} HP)!`,
+  };
+}
+
+/**
  * Demolishes a player-built structure and refunds 50% of base building materials.
  */
 export function demolishPlayerStructure(
