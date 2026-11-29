@@ -55,10 +55,11 @@ export type WeatherType = 'Cerah' | 'Mendung' | 'Hujan' | 'Kabut' | 'Badai';
 export type GraphicsPreset = 'LOW' | 'MEDIUM' | 'HIGH' | 'AUTO';
 
 export type PixelResolutionMode =
-  | 'PIXEL_2D_RETRO' // 200p (16-bit Retro Pixel 2D)
-  | 'PIXEL_2D_STD'   // 270p (Standar Pixel 2D Isometric - Default)
-  | 'PIXEL_2D_HD'    // 360p (Tajam Pixel 2D HD)
-  | 'NATIVE_HD';     // Native Smooth HD
+  | 'PIXEL_32BIT_WATERCOLOR' // 540p (32-Bit Chibi Anime Watercolor 3D - Default)
+  | 'PIXEL_2D_RETRO'         // 200p (16-bit Retro Pixel 2D)
+  | 'PIXEL_2D_STD'           // 270p (Standar Pixel 2D Isometric)
+  | 'PIXEL_2D_HD'            // 360p (Tajam Pixel 2D HD)
+  | 'NATIVE_HD';             // Native Smooth HD
 
 export interface PixelResolutionMeta {
   mode: PixelResolutionMode;

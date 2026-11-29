@@ -181,8 +181,8 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
       targetPriority: 'facing',
     });
     setGraphicsPreset('HIGH');
-    setPixelResolutionMode('PIXEL_2D_STD');
-    handleSelectSpriteMode('atlas_hd');
+    setPixelResolutionMode('PIXEL_32BIT_WATERCOLOR');
+    handleSelectSpriteMode('chibi_watercolor_3d');
     setResetNotice(
       gameLang === 'EN'
         ? 'All Graphics, Audio, Camera & Control settings have been restored to default.'
@@ -425,16 +425,23 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                 </div>
 
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
-                  <div className="font-bold text-[#86efac]">RESOLUSI PIXEL RENDERING</div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="font-bold text-[#86efac]">RESOLUSI & GRAFIS (DEFAULT 32-BIT CHIBI WATERCOLOR 3D)</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {(
-                      ['PIXEL_2D_RETRO', 'PIXEL_2D_STD', 'PIXEL_2D_HD', 'NATIVE_HD'] as PixelResolutionMode[]
+                      [
+                        'PIXEL_32BIT_WATERCOLOR',
+                        'PIXEL_2D_RETRO',
+                        'PIXEL_2D_STD',
+                        'PIXEL_2D_HD',
+                        'NATIVE_HD',
+                      ] as PixelResolutionMode[]
                     ).map((mode) => {
                       const meta = getPixelResolutionMeta(mode);
                       return (
                         <GameButton
                           key={mode}
                           size="sm"
+                          data-testid={`settings-res-${mode.toLowerCase()}`}
                           variant={pixelResolutionMode === mode ? 'success' : 'secondary'}
                           onClick={() => setPixelResolutionMode(mode)}
                         >
@@ -465,6 +472,14 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
                     <div className="font-bold text-[#fde047]">GAYA SPRITE ZOMBIE & KARAKTER</div>
                     <div className="grid grid-cols-1 gap-1.5">
+                      <GameButton
+                        size="sm"
+                        data-testid="title-sprite-mode-chibi32"
+                        variant={spriteStyleMode === 'chibi_watercolor_3d' ? 'success' : 'secondary'}
+                        onClick={() => handleSelectSpriteMode('chibi_watercolor_3d')}
+                      >
+                        Chibi Anime Watercolor 3D (32-Bit Default)
+                      </GameButton>
                       <GameButton
                         size="sm"
                         data-testid="title-sprite-mode-atlas"

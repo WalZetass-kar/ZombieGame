@@ -13,6 +13,7 @@ import {
   getSpriteAtlasMode,
   resolveEntitySpriteAtlasId,
 } from './spriteAtlasLoader';
+import { drawChibiWatercolorBoss3D } from './chibiWatercolorRenderer';
 
 export interface IsoProjectFn {
   (
@@ -842,7 +843,14 @@ export function drawPixelBoss2D(
   }
 
   // Render baked `sprite-gen` Boss Atlas when available & enabled (keeps unique aura + sonic/dash FX!)
-  if (getSpriteAtlasMode() === 'atlas_hd') {
+  const spriteMode = getSpriteAtlasMode();
+  if (spriteMode === 'chibi_watercolor_3d') {
+    ctx.restore();
+    drawChibiWatercolorBoss3D(ctx, z, px, py, zoom, now);
+    return;
+  }
+
+  if (spriteMode === 'atlas_hd') {
     const bossAtlasId = resolveEntitySpriteAtlasId({
       isZombie: true,
       bossKind: kind,

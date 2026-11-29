@@ -51,7 +51,7 @@ export interface SpriteGenManifest {
   };
 }
 
-export type SpriteAtlasMode = 'atlas_hd' | 'custom_pixel';
+export type SpriteAtlasMode = 'chibi_watercolor_3d' | 'atlas_hd' | 'custom_pixel';
 
 export type SpriteAtlasId =
   | 'survivor_male'
@@ -233,7 +233,7 @@ export const SPRITE_ATLAS_REGISTRY: Record<SpriteAtlasId, SpriteAtlasAssetSpec> 
   },
 };
 
-const SPRITE_MODE_STORAGE_KEY = 'afterfall_sprite_atlas_mode';
+const SPRITE_MODE_STORAGE_KEY = 'afterfall_sprite_atlas_mode_v32';
 let cachedSpriteMode: SpriteAtlasMode | null = null;
 
 export function getSpriteAtlasMode(): SpriteAtlasMode {
@@ -241,7 +241,7 @@ export function getSpriteAtlasMode(): SpriteAtlasMode {
   if (typeof window !== 'undefined') {
     try {
       const saved = window.localStorage.getItem(SPRITE_MODE_STORAGE_KEY);
-      if (saved === 'atlas_hd' || saved === 'custom_pixel') {
+      if (saved === 'chibi_watercolor_3d' || saved === 'atlas_hd' || saved === 'custom_pixel') {
         cachedSpriteMode = saved;
         return saved;
       }
@@ -249,7 +249,7 @@ export function getSpriteAtlasMode(): SpriteAtlasMode {
       // Ignore storage errors in private browsing
     }
   }
-  cachedSpriteMode = 'atlas_hd';
+  cachedSpriteMode = 'chibi_watercolor_3d';
   return cachedSpriteMode;
 }
 

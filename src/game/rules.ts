@@ -1129,6 +1129,17 @@ export function appendSurvivalLog(
 
 export function getPixelResolutionMeta(mode: PixelResolutionMode): PixelResolutionMeta {
   switch (mode) {
+    case 'PIXEL_32BIT_WATERCOLOR':
+      return {
+        mode: 'PIXEL_32BIT_WATERCOLOR',
+        label: '32-BIT CHIBI WATERCOLOR 3D (960×540)',
+        shortLabel: '32-BIT · CHIBI 3D',
+        targetHeight: 540,
+        isPixel2D: false,
+        scanlines: false,
+        description:
+          'Grafis 32-Bit Chibi Anime Watercolor 3D (Default · Warna 32-Bit Kaya, Cel-Shading 3D & Tekstur Cat Air)',
+      };
     case 'PIXEL_2D_RETRO':
       return {
         mode: 'PIXEL_2D_RETRO',
@@ -1186,6 +1197,19 @@ export function calculatePixelBufferDimensions(
   const safeH = Math.max(200, Math.floor(viewportHeight || 900));
   const meta = getPixelResolutionMeta(mode);
 
+  if (mode === 'PIXEL_32BIT_WATERCOLOR') {
+    const aspect = safeW / safeH;
+    const bufferHeight = Math.min(safeH, meta.targetHeight);
+    const bufferWidth = Math.max(320, Math.round(bufferHeight * aspect));
+    const pixelScale = Math.round((safeH / bufferHeight) * 100) / 100;
+    return {
+      bufferWidth,
+      bufferHeight,
+      pixelScale,
+      isPixel2D: false,
+    };
+  }
+
   if (!meta.isPixel2D) {
     return {
       bufferWidth: safeW,
@@ -1209,6 +1233,9 @@ export function calculatePixelBufferDimensions(
 }
 
 export function cycleNextPixelResolution(current: PixelResolutionMode): PixelResolutionMode {
+  if (current === 'PIXEL_32BIT_WATERCOLOR') {
+    return 'PIXEL_2D_HD';
+  }
   const order: PixelResolutionMode[] = [
     'PIXEL_2D_STD',
     'PIXEL_2D_RETRO',

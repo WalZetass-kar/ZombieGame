@@ -3249,6 +3249,16 @@ test('Gameplay Polish Overhaul: 3x3 Minecraft Grid Craft, Toroidal Wrap-Around, 
   assert.equal(upToIron.newTier, 'Besi');
   assert.equal(upToIron.updatedStructures[0].type, 'iron_wall');
   assert.ok(upToIron.updatedStructures[0].maxHealth >= 850);
+
+  // 9. 32-Bit Chibi Anime Watercolor 3D Default Resolution & Buffer Scaling
+  const wcMeta = getPixelResolutionMeta('PIXEL_32BIT_WATERCOLOR');
+  assert.equal(wcMeta.targetHeight, 540);
+  assert.equal(wcMeta.scanlines, false);
+  assert.equal(wcMeta.isPixel2D, false);
+  const wcDims = calculatePixelBufferDimensions(1280, 720, 'PIXEL_32BIT_WATERCOLOR');
+  assert.equal(wcDims.bufferHeight, 540);
+  assert.equal(wcDims.bufferWidth, 960);
+  assert.equal(wcDims.isPixel2D, false);
 });
 
 

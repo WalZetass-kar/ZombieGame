@@ -413,7 +413,7 @@ export default function App() {
   const [appearance, setAppearance] = useState<CharacterAppearance>(loadStoredAppearance);
   const [graphicsPreset, setGraphicsPreset] = useState<GraphicsPreset>('HIGH');
   const [pixelResolutionMode, setPixelResolutionMode] =
-    useState<PixelResolutionMode>('PIXEL_2D_HD');
+    useState<PixelResolutionMode>('PIXEL_32BIT_WATERCOLOR');
   const [spriteAtlasMode, setSpriteAtlasModeState] = useState<SpriteAtlasMode>(() =>
     getSpriteAtlasMode()
   );
@@ -575,7 +575,7 @@ export default function App() {
     dayCount: 1,
     weather: 'Cerah',
     graphicsPreset: 'HIGH',
-    pixelResolutionMode: 'PIXEL_2D_HD',
+    pixelResolutionMode: 'PIXEL_32BIT_WATERCOLOR',
     appearance: loadStoredAppearance(),
     attributes: {
       health: 100,
@@ -2229,7 +2229,7 @@ export default function App() {
         handleActivateQuickSlot(5);
       } else if (e.code === 'KeyV') {
         e.preventDefault();
-        const nextMode = cycleNextPixelResolution(simRef.current.pixelResolutionMode || 'PIXEL_2D_STD');
+        const nextMode = cycleNextPixelResolution(simRef.current.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR');
         simRef.current.pixelResolutionMode = nextMode;
         setPixelResolutionMode(nextMode);
         pushToast(simRef.current, `Display: ${getPixelResolutionMeta(nextMode).shortLabel}`, 'info');
@@ -4973,7 +4973,7 @@ export default function App() {
           }}
           onCyclePixelResolution={() => {
             const nextMode = cycleNextPixelResolution(
-              simRef.current.pixelResolutionMode || 'PIXEL_2D_STD'
+              simRef.current.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR'
             );
             simRef.current.pixelResolutionMode = nextMode;
             setPixelResolutionMode(nextMode);

@@ -1646,10 +1646,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
             {/* Pixel Resolution */}
             <div className="space-y-1.5 text-xs font-mono">
-              <div className="text-[#86efac] font-bold">PIXEL RESOLUTION</div>
+              <div className="text-[#86efac] font-bold">RESOLUTION & 32-BIT GRAPHICS</div>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
-                  ['PIXEL_2D_RETRO', 'PIXEL_2D_STD', 'PIXEL_2D_HD', 'NATIVE_HD'] as PixelResolutionMode[]
+                  [
+                    'PIXEL_32BIT_WATERCOLOR',
+                    'PIXEL_2D_RETRO',
+                    'PIXEL_2D_STD',
+                    'PIXEL_2D_HD',
+                    'NATIVE_HD',
+                  ] as PixelResolutionMode[]
                 ).map((mode) => {
                   const meta = getPixelResolutionMeta(mode);
                   return (
@@ -1666,26 +1672,36 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Sprite Renderer Mode (Sprite-Gen HD Atlas vs Custom Pixel Avatar) */}
+            {/* Sprite Renderer Mode (32-Bit Chibi Watercolor 3D Default vs Sprite-Gen HD Atlas vs Classic Pixel) */}
             <div className="space-y-1.5 text-xs font-mono">
-              <div className="text-[#fde047] font-bold">CHARACTER & ZOMBIE SPRITES</div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="text-[#fde047] font-bold">CHARACTER & ZOMBIE ART STYLE</div>
+              <div className="grid grid-cols-1 gap-1.5">
                 <GameButton
                   size="sm"
-                  data-testid="title-sprite-mode-atlas"
-                  variant={spriteStyleMode === 'atlas_hd' ? 'success' : 'secondary'}
-                  onClick={() => handleSelectSpriteMode('atlas_hd')}
+                  data-testid="title-sprite-mode-chibi32"
+                  variant={spriteStyleMode === 'chibi_watercolor_3d' ? 'success' : 'secondary'}
+                  onClick={() => handleSelectSpriteMode('chibi_watercolor_3d')}
                 >
-                  Sprite-Gen HD Atlas
+                  Chibi Anime Watercolor 3D (32-Bit Default)
                 </GameButton>
-                <GameButton
-                  size="sm"
-                  data-testid="title-sprite-mode-custom"
-                  variant={spriteStyleMode === 'custom_pixel' ? 'success' : 'secondary'}
-                  onClick={() => handleSelectSpriteMode('custom_pixel')}
-                >
-                  Custom Pixel Avatar
-                </GameButton>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <GameButton
+                    size="sm"
+                    data-testid="title-sprite-mode-atlas"
+                    variant={spriteStyleMode === 'atlas_hd' ? 'success' : 'secondary'}
+                    onClick={() => handleSelectSpriteMode('atlas_hd')}
+                  >
+                    Sprite-Gen HD Atlas
+                  </GameButton>
+                  <GameButton
+                    size="sm"
+                    data-testid="title-sprite-mode-custom"
+                    variant={spriteStyleMode === 'custom_pixel' ? 'success' : 'secondary'}
+                    onClick={() => handleSelectSpriteMode('custom_pixel')}
+                  >
+                    Custom Pixel Avatar
+                  </GameButton>
+                </div>
               </div>
             </div>
 

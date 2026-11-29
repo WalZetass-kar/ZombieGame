@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { drawChibiWatercolorCharacter3D } from '../game/chibiWatercolorRenderer';
 import { drawAnatomicalPixelCharacter } from '../game/pixelCharacterRenderer';
 import { fillPixelRect } from '../game/pixel2dRenderer';
 import {
@@ -6,6 +7,7 @@ import {
   getSpriteAtlasMode,
   preloadCoreSpriteAtlases,
 } from '../game/spriteAtlasLoader';
+import { getWatercolorPaperOverlay } from '../game/worldPixelStamps';
 import { CharacterAppearance, CompassDirection8 } from '../game/types';
 
 export type CharacterPreviewPose =
@@ -59,23 +61,66 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
     const render = (now: number) => {
       const w = canvas.width;
       const h = canvas.height;
-      ctx.imageSmoothingEnabled = false;
+      const spriteMode = getSpriteAtlasMode();
+      const isWatercolor32 = spriteMode === 'chibi_watercolor_3d';
+      ctx.imageSmoothingEnabled = isWatercolor32;
 
-      const skyBands =
-        variant === 'studio'
-          ? ['#0b0d0d', '#101413', '#151a18', '#1b201d']
-          : ['#090b0d', '#111318', '#1c1518', '#2a1819', '#3a1d1c'];
       const horizonY = Math.round(h * (variant === 'studio' ? 0.64 : 0.56));
-      const bandH = Math.ceil(horizonY / skyBands.length);
-      skyBands.forEach((col, i) => {
-        ctx.fillStyle = col;
-        ctx.fillRect(0, i * bandH, w, bandH + 1);
-      });
+      if (isWatercolor32) {
+        // Lush 32-Bit Anime Watercolor Sky Wash (Warm Sunset-Indigo Diorama / Painterly Atelier Studio)
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+        if (variant === 'studio') {
+          skyGrad.addColorStop(0, '#1e2736');
+          skyGrad.addColorStop(0.55, '#2b3648');
+          skyGrad.addColorStop(1, '#3d4554');
+        } else {
+          skyGrad.addColorStop(0, '#1f2342');
+          skyGrad.addColorStop(0.45, '#4c3557');
+          skyGrad.addColorStop(0.8, '#9e5352');
+          skyGrad.addColorStop(1, '#e8a87c');
+        }
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, horizonY + 2);
+
+        if (variant === 'diorama') {
+          // Soft painterly sunset clouds & glowing crescent sun/moon wash
+          const sunGrad = ctx.createRadialGradient(w - 56, 36, 4, w - 56, 36, 46);
+          sunGrad.addColorStop(0, 'rgba(255, 243, 196, 0.92)');
+          sunGrad.addColorStop(0.4, 'rgba(251, 146, 60, 0.45)');
+          sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = sunGrad;
+          ctx.beginPath();
+          ctx.arc(w - 56, 36, 46, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(255, 234, 212, 0.24)';
+          const cDrift = Math.sin(now * 0.0003) * 14;
+          ctx.beginPath();
+          ctx.ellipse(w * 0.22 + cDrift, 42, 34, 11, 0, 0, Math.PI * 2);
+          ctx.ellipse(w * 0.29 + cDrift, 38, 28, 13, 0, 0, Math.PI * 2);
+          ctx.ellipse(w * 0.35 + cDrift, 43, 24, 9, 0, 0, Math.PI * 2);
+          ctx.ellipse(w * 0.62 - cDrift * 0.7, 56, 38, 12, 0, 0, Math.PI * 2);
+          ctx.ellipse(w * 0.70 - cDrift * 0.7, 51, 30, 14, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        const skyBands =
+          variant === 'studio'
+            ? ['#0b0d0d', '#101413', '#151a18', '#1b201d']
+            : ['#090b0d', '#111318', '#1c1518', '#2a1819', '#3a1d1c'];
+        const bandH = Math.ceil(horizonY / skyBands.length);
+        skyBands.forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(0, i * bandH, w, bandH + 1);
+        });
+      }
 
       if (variant === 'diorama') {
-        fillPixelRect(ctx, w - 48, 14, 16, 16, '#641717');
-        fillPixelRect(ctx, w - 46, 16, 12, 12, '#991b1b');
-        fillPixelRect(ctx, w - 44, 18, 5, 4, '#dc2626');
+        if (!isWatercolor32) {
+          fillPixelRect(ctx, w - 48, 14, 16, 16, '#641717');
+          fillPixelRect(ctx, w - 46, 16, 12, 12, '#991b1b');
+          fillPixelRect(ctx, w - 44, 18, 5, 4, '#dc2626');
+        }
 
         const skyline = [
           [4, 42, 26],
@@ -168,46 +213,70 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
         const z2X = Math.round(w * 0.72 + Math.cos(now * 0.00055) * 14);
         const z1Dir: CompassDirection8 = Math.cos(now * 0.0007) > 0 ? 'E' : 'W';
         const z2Dir: CompassDirection8 = Math.sin(now * 0.00055) < 0 ? 'E' : 'W';
-        const useAtlasDiorama = getSpriteAtlasMode() === 'atlas_hd';
-        const drewZ1 =
-          useAtlasDiorama &&
-          drawSpriteGenEntity(ctx, z1X, horizonY + 17, 0.92, {
-            atlasId: 'zombie_walker',
-            compassDir: z1Dir,
-            animState: 'Walking',
-            timeSec: now * 0.001,
-          });
-        if (!drewZ1) {
-          drawAnatomicalPixelCharacter(ctx, z1X, horizonY + 17, 0.82, {
+        const useAtlasDiorama = spriteMode === 'atlas_hd';
+        if (isWatercolor32) {
+          drawChibiWatercolorCharacter3D(ctx, z1X, horizonY + 18, 0.92, {
             isZombie: true,
-            skinColor: '#56644d',
-            shirtColor: '#374151',
-            pantsColor: '#1f2937',
-            hairColor: '#18181b',
+            skinColor: '#7d9270',
+            shirtColor: '#475569',
+            pantsColor: '#27303d',
+            hairColor: '#1e1b22',
             compassDir: z1Dir,
             animState: 'Walking',
             walkPhase: now * 0.0055,
           });
-        }
-        const drewZ2 =
-          useAtlasDiorama &&
-          drawSpriteGenEntity(ctx, z2X, horizonY + 15, 0.86, {
-            atlasId: 'zombie_sprinter',
-            compassDir: z2Dir,
-            animState: 'Walking',
-            timeSec: now * 0.001 + 0.5,
-          });
-        if (!drewZ2) {
-          drawAnatomicalPixelCharacter(ctx, z2X, horizonY + 15, 0.76, {
+          drawChibiWatercolorCharacter3D(ctx, z2X, horizonY + 16, 0.86, {
             isZombie: true,
-            skinColor: '#5f6d54',
-            shirtColor: '#4b5563',
-            pantsColor: '#111827',
-            hairColor: '#18181b',
+            skinColor: '#819773',
+            shirtColor: '#64748b',
+            pantsColor: '#1e293b',
+            hairColor: '#221d26',
             compassDir: z2Dir,
             animState: 'Walking',
-            walkPhase: now * 0.0048 + 2.2,
+            zombieArchetype: 'sprinter',
+            walkPhase: now * 0.0052 + 2.2,
           });
+        } else {
+          const drewZ1 =
+            useAtlasDiorama &&
+            drawSpriteGenEntity(ctx, z1X, horizonY + 17, 0.92, {
+              atlasId: 'zombie_walker',
+              compassDir: z1Dir,
+              animState: 'Walking',
+              timeSec: now * 0.001,
+            });
+          if (!drewZ1) {
+            drawAnatomicalPixelCharacter(ctx, z1X, horizonY + 17, 0.82, {
+              isZombie: true,
+              skinColor: '#56644d',
+              shirtColor: '#374151',
+              pantsColor: '#1f2937',
+              hairColor: '#18181b',
+              compassDir: z1Dir,
+              animState: 'Walking',
+              walkPhase: now * 0.0055,
+            });
+          }
+          const drewZ2 =
+            useAtlasDiorama &&
+            drawSpriteGenEntity(ctx, z2X, horizonY + 15, 0.86, {
+              atlasId: 'zombie_sprinter',
+              compassDir: z2Dir,
+              animState: 'Walking',
+              timeSec: now * 0.001 + 0.5,
+            });
+          if (!drewZ2) {
+            drawAnatomicalPixelCharacter(ctx, z2X, horizonY + 15, 0.76, {
+              isZombie: true,
+              skinColor: '#5f6d54',
+              shirtColor: '#4b5563',
+              pantsColor: '#111827',
+              hairColor: '#18181b',
+              compassDir: z2Dir,
+              animState: 'Walking',
+              walkPhase: now * 0.0048 + 2.2,
+            });
+          }
         }
 
         const fireX = Math.round(w * 0.27);
@@ -271,44 +340,14 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
           ? 'pistol_g2'
           : equippedWeaponCode;
 
-      const drewHeroAtlas =
-        getSpriteAtlasMode() === 'atlas_hd' &&
-        drawSpriteGenEntity(ctx, charX, charY, atlasScale, {
-          atlasId: appearance.gender === 'Wanita' ? 'survivor_female' : 'survivor_male',
-          compassDir,
-          animState,
-          timeSec: now * 0.001,
-          animProgress: animCycle,
-          hitFlash: pose === 'hurt' && animCycle < 0.28,
-          customPalette: {
-            jacketColor: appearance.jacketColor,
-            jacketStyle: appearance.jacketStyle,
-            shirtColor: appearance.shirtColor,
-            topStyle: appearance.topStyle,
-            pantsColor: appearance.pantsColor,
-            pantsStyle: appearance.pantsStyle,
-            shoesColor: appearance.shoesColor,
-            backpackColor: appearance.backpackColor,
-            backpackStyle: appearance.backpackStyle,
-            hairColor: appearance.hairColor,
-            hairStyle: appearance.hairStyle,
-            faceStyle: appearance.faceStyle,
-            skinColor: appearance.skinColor,
-            accessory: appearance.accessory,
-            armorStyle: appearance.armorStyle,
-            hasArmor,
-            hasHelmet,
-            equippedWeaponCode: effectiveWeaponCode,
-          },
-        });
-
-      if (!drewHeroAtlas) {
-        drawAnatomicalPixelCharacter(ctx, charX, charY, procScale, {
+      if (isWatercolor32) {
+        const chibiScale = Math.max(1.5, targetBodyPx / 32);
+        drawChibiWatercolorCharacter3D(ctx, charX, charY, chibiScale, {
           isZombie: false,
           isPlayer: true,
           appearance,
           gender: appearance.gender,
-          skinColor: appearance.skinColor || '#c68642',
+          skinColor: appearance.skinColor || '#f2c29b',
           shirtColor: appearance.shirtColor || '#8c2d23',
           pantsColor: appearance.pantsColor || '#252d36',
           shoesColor: appearance.shoesColor || '#1c1917',
@@ -334,6 +373,87 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
           hitFlash: pose === 'hurt' && animCycle < 0.28,
           equippedWeaponCode: effectiveWeaponCode,
         });
+      } else {
+        const drewHeroAtlas =
+          spriteMode === 'atlas_hd' &&
+          drawSpriteGenEntity(ctx, charX, charY, atlasScale, {
+            atlasId: appearance.gender === 'Wanita' ? 'survivor_female' : 'survivor_male',
+            compassDir,
+            animState,
+            timeSec: now * 0.001,
+            animProgress: animCycle,
+            hitFlash: pose === 'hurt' && animCycle < 0.28,
+            customPalette: {
+              jacketColor: appearance.jacketColor,
+              jacketStyle: appearance.jacketStyle,
+              shirtColor: appearance.shirtColor,
+              topStyle: appearance.topStyle,
+              pantsColor: appearance.pantsColor,
+              pantsStyle: appearance.pantsStyle,
+              shoesColor: appearance.shoesColor,
+              backpackColor: appearance.backpackColor,
+              backpackStyle: appearance.backpackStyle,
+              hairColor: appearance.hairColor,
+              hairStyle: appearance.hairStyle,
+              faceStyle: appearance.faceStyle,
+              skinColor: appearance.skinColor,
+              accessory: appearance.accessory,
+              armorStyle: appearance.armorStyle,
+              hasArmor,
+              hasHelmet,
+              equippedWeaponCode: effectiveWeaponCode,
+            },
+          });
+
+        if (!drewHeroAtlas) {
+          drawAnatomicalPixelCharacter(ctx, charX, charY, procScale, {
+            isZombie: false,
+            isPlayer: true,
+            appearance,
+            gender: appearance.gender,
+            skinColor: appearance.skinColor || '#c68642',
+            shirtColor: appearance.shirtColor || '#8c2d23',
+            pantsColor: appearance.pantsColor || '#252d36',
+            shoesColor: appearance.shoesColor || '#1c1917',
+            hairColor: appearance.hairColor || '#1c1917',
+            hairStyle: appearance.hairStyle,
+            faceStyle: appearance.faceStyle,
+            topStyle: appearance.topStyle,
+            jacketStyle: appearance.jacketStyle,
+            jacketColor: appearance.jacketColor,
+            pantsStyle: appearance.pantsStyle,
+            shoesStyle: appearance.shoesStyle,
+            backpackStyle: appearance.backpackStyle,
+            backpackColor: appearance.backpackColor,
+            accessory: appearance.accessory,
+            armorStyle: appearance.armorStyle,
+            hasArmor,
+            hasHelmet,
+            hasBackpack,
+            compassDir,
+            animState,
+            walkPhase: now * walkSpeed,
+            animProgress: animCycle,
+            hitFlash: pose === 'hurt' && animCycle < 0.28,
+            equippedWeaponCode: effectiveWeaponCode,
+          });
+        }
+      }
+
+      // Subtle 32-bit watercolor cold-press paper texture overlay
+      if (isWatercolor32) {
+        const paper = getWatercolorPaperOverlay();
+        if (paper) {
+          ctx.save();
+          ctx.globalAlpha = 0.065;
+          ctx.globalCompositeOperation = 'overlay';
+          const pat = ctx.createPattern(paper, 'repeat');
+          if (pat) {
+            ctx.fillStyle = pat;
+            ctx.fillRect(0, 0, w, h);
+          }
+          ctx.restore();
+        }
       }
 
       const emberCount = variant === 'studio' ? 6 : 16;
@@ -356,6 +476,7 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
     };
   }, [appearance, equippedWeaponCode, hasArmor, hasHelmet, hasBackpack, compassDir, pose, variant]);
 
+  const isWatercolorPreview = getSpriteAtlasMode() === 'chibi_watercolor_3d';
   return (
     <canvas
       ref={canvasRef}
@@ -363,7 +484,7 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       height={height}
       data-testid="pixel-character-preview-canvas"
       className={`block w-full h-auto rounded border border-[#2a322d] ${className}`}
-      style={{ imageRendering: 'pixelated' }}
+      style={{ imageRendering: isWatercolorPreview ? 'auto' : 'pixelated' }}
     />
   );
 };

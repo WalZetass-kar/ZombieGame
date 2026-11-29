@@ -5,6 +5,7 @@ import {
   drawAnatomicalPixelCharacter,
   type CharacterSpriteOptions,
 } from './pixelCharacterRenderer';
+import { drawChibiWatercolorCharacter3D } from './chibiWatercolorRenderer';
 import {
   drawSpriteGenEntity,
   getSpriteAtlasMode,
@@ -25,6 +26,7 @@ import type {
   FallingTreeEffect,
   GroundDecal2D,
   ImpactFlash2D,
+  PixelResolutionMode,
   PlayerAnimationState,
   Projectile2D,
   ThrownExplosionEffect,
@@ -38,6 +40,8 @@ import {
   drawImpactFlashes2D,
   getCachedRadialGlowStamp,
   getPixelTreeStamp,
+  getWatercolorPaperOverlay,
+  getWatercolorTreeStamp,
   prewarmWorldPixelStamps,
   type PixelTreeStampKind,
 } from './worldPixelStamps';
@@ -107,6 +111,18 @@ export function worldToIsoPixel(
   const px = Math.round(bufferW * 0.5 + (dx - dz) * halfW);
   const py = Math.round(bufferH * 0.5 + (dx + dz) * halfH - wy * ISO_HEIGHT_SCALE * zoom);
   return { px, py };
+}
+
+export function getEffectiveRenderZoom(
+  baseZoom: number,
+  bufferH: number,
+  mode?: PixelResolutionMode
+): number {
+  const safeBase = clamp(baseZoom || 1.24, 0.58, 2.85);
+  if (mode === 'PIXEL_32BIT_WATERCOLOR' && bufferH > 380) {
+    return clamp(safeBase * (bufferH / 340), 0.72, 4.6);
+  }
+  return safeBase;
 }
 
 /**
@@ -355,7 +371,9 @@ function drawIsoDiamond(
   }
 }
 
-// Helper: Draw a 2.5D isometric pixel block with crisp 1px pixel art borders
+let activeWatercolor32Bit = false;
+
+// Helper: Draw a 2.5D isometric block (crisp 1px pixel art OR 32-bit 3D cel-shaded watercolor!)
 function drawIsoBox(
   ctx: CanvasRenderingContext2D,
   minX: number,
@@ -384,7 +402,7 @@ function drawIsoBox(
   const tFront = worldToIsoPixel(maxX, topY, maxZ, camX, camZ, bufferW, bufferH, zoom);
   const tLeft = worldToIsoPixel(minX, topY, maxZ, camX, camZ, bufferW, bufferH, zoom);
 
-  // Left-front face (South-West face)
+  // Left-front face (South-West sunlit side)
   ctx.beginPath();
   ctx.moveTo(bLeft.px, bLeft.py);
   ctx.lineTo(bFront.px, bFront.py);
@@ -393,8 +411,13 @@ function drawIsoBox(
   ctx.closePath();
   ctx.fillStyle = leftColor;
   ctx.fill();
+  if (activeWatercolor32Bit) {
+    // Warm sunlit top-left watercolor wash
+    ctx.fillStyle = 'rgba(255, 246, 224, 0.14)';
+    ctx.fill();
+  }
 
-  // Right-front face (South-East face)
+  // Right-front face (South-East cool bounce-shadow side)
   ctx.beginPath();
   ctx.moveTo(bFront.px, bFront.py);
   ctx.lineTo(bRight.px, bRight.py);
@@ -403,6 +426,11 @@ function drawIsoBox(
   ctx.closePath();
   ctx.fillStyle = rightColor;
   ctx.fill();
+  if (activeWatercolor32Bit) {
+    // Cool indigo-plum watercolor core shadow for 3D depth
+    ctx.fillStyle = 'rgba(30, 26, 52, 0.18)';
+    ctx.fill();
+  }
 
   // Top face
   ctx.beginPath();
@@ -413,8 +441,12 @@ function drawIsoBox(
   ctx.closePath();
   ctx.fillStyle = topColor;
   ctx.fill();
+  if (activeWatercolor32Bit) {
+    ctx.fillStyle = 'rgba(255, 250, 232, 0.18)';
+    ctx.fill();
+  }
 
-  // Batched 1-pass silhouette & edge outline for all 3 visible faces (66% fewer stroke calls!)
+  // Batched 1-pass silhouette & edge outline for all 3 visible faces
   if (outlineColor) {
     ctx.beginPath();
     ctx.moveTo(bLeft.px, bLeft.py);
@@ -429,9 +461,20 @@ function drawIsoBox(
     ctx.lineTo(tRight.px, tRight.py);
     ctx.moveTo(tFront.px, tFront.py);
     ctx.lineTo(bFront.px, bFront.py);
-    ctx.strokeStyle = outlineColor;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = activeWatercolor32Bit && outlineColor === '#0b0e0c' ? '#2c2228' : outlineColor;
+    ctx.lineWidth = activeWatercolor32Bit ? 1.15 : 1;
     ctx.stroke();
+
+    if (activeWatercolor32Bit) {
+      // Crisp 3D cel-shaded sunlit rim bevel along top ridge
+      ctx.beginPath();
+      ctx.moveTo(tLeft.px, tLeft.py);
+      ctx.lineTo(tFront.px, tFront.py);
+      ctx.lineTo(tRight.px, tRight.py);
+      ctx.strokeStyle = 'rgba(255, 252, 236, 0.34)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
   }
 }
 
@@ -477,6 +520,11 @@ export function drawPixelCharacterSprite(
   }
 
   const mode = getSpriteAtlasMode();
+  if (mode === 'chibi_watercolor_3d') {
+    drawChibiWatercolorCharacter3D(ctx, footX, footY, scale, opts);
+    return;
+  }
+
   // Use crisp Sprite-Gen HD atlases for ALL entities (Player with live palette recolor + weapon overlay, NPCs, Zombies & Bosses!)
   const useAtlas = mode === 'atlas_hd';
   if (useAtlas) {
@@ -2186,7 +2234,9 @@ function drawPixelTreeStampWithSway(
   occludeAlpha = 1,
   hitFlash = false
 ): boolean {
-  const stamp = getPixelTreeStamp(kind, variant);
+  const stamp = activeWatercolor32Bit
+    ? getWatercolorTreeStamp(kind, variant) || getPixelTreeStamp(kind, variant)
+    : getPixelTreeStamp(kind, variant);
   if (!stamp) return false;
   const dw = Math.max(8, Math.round(stamp.logicalW * s));
   const dh = Math.max(8, Math.round(stamp.logicalH * s));
@@ -2197,7 +2247,7 @@ function drawPixelTreeStampWithSway(
   if (occludeAlpha < 0.99) {
     ctx.globalAlpha = occludeAlpha;
   }
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = activeWatercolor32Bit;
   ctx.translate(Math.round(px), Math.round(py));
   if (swayRad !== 0) {
     ctx.transform(1, 0, swayRad, 1, 0, 0);
@@ -2675,11 +2725,14 @@ export function renderPixel2DWorld(
     stampsPrewarmed = true;
     prewarmWorldPixelStamps();
   }
-  ctx.imageSmoothingEnabled = false;
-  const zoom = clamp(sim.cameraZoom || 1.24, 0.58, 2.85);
+  const activeResMode: PixelResolutionMode = sim.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR';
+  activeWatercolor32Bit =
+    activeResMode === 'PIXEL_32BIT_WATERCOLOR' || getSpriteAtlasMode() === 'chibi_watercolor_3d';
+  ctx.imageSmoothingEnabled = activeWatercolor32Bit;
+  const zoom = getEffectiveRenderZoom(sim.cameraZoom || 1.24, bufferH, activeResMode);
 
-  // 1. Clear background with balanced sunlit tropical survival turf tone
-  ctx.fillStyle = '#334925';
+  // 1. Clear background with lush sunlit watercolor meadow OR classic survival turf tone
+  ctx.fillStyle = activeWatercolor32Bit ? '#496839' : '#334925';
   ctx.fillRect(0, 0, bufferW, bufferH);
 
   // 2. Render Visible 2D Isometric Ground Tiles (Frustum-Culled + Cached Tile Info + Color-Batched Paths!)
@@ -2872,7 +2925,19 @@ export function renderPixel2DWorld(
     }
   }
 
-  // 4. Draw Farming Plots
+  // 4. Draw Farming Plots (plus soft sunlit 32-bit watercolor ground meadow wash before structures & entities!)
+  if (activeWatercolor32Bit) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    const meadowGrad = ctx.createLinearGradient(0, 0, bufferW, bufferH);
+    meadowGrad.addColorStop(0, 'rgba(224, 248, 178, 0.36)');
+    meadowGrad.addColorStop(0.55, 'rgba(170, 224, 152, 0.22)');
+    meadowGrad.addColorStop(1, 'rgba(124, 168, 198, 0.24)');
+    ctx.fillStyle = meadowGrad;
+    ctx.fillRect(0, 0, bufferW, bufferH);
+    ctx.restore();
+  }
+
   for (const plot of sim.farmingPlots) {
     drawIsoBox(
       ctx,
@@ -3487,7 +3552,7 @@ export function renderPixel2DWorld(
         const isUnderAttack = npc.state === 'Fleeing' || npc.actionLabel?.includes('Diserang');
         const barW = 14;
         const bx = pt.px - Math.floor(barW / 2);
-        const by = pt.py - Math.round(21 * zoom);
+        const by = pt.py - Math.round((activeWatercolor32Bit ? 33 : 21) * zoom);
         fillPixelRect(ctx, bx, by, barW, 2, '#090c0a', isUnderAttack ? '#ef4444' : '#090c0a');
         fillPixelRect(
           ctx,
@@ -3634,7 +3699,12 @@ export function renderPixel2DWorld(
         }
 
         if (z.state !== 'Dead') {
-          const headY = pt.py - Math.round((z.archetype === 'tanker' || z.archetype === 'brute' ? 24 : 21) * zoom);
+          const isBigZ = z.archetype === 'tanker' || z.archetype === 'brute';
+          const headY =
+            pt.py -
+            Math.round(
+              (activeWatercolor32Bit ? (isBigZ ? 38 : 32) : isBigZ ? 24 : 21) * zoom
+            );
           if (z.health < z.maxHealth || z.state === 'Chasing' || z.state === 'Attacking') {
             const barW = 13;
             const bx = pt.px - Math.floor(barW / 2);
@@ -4480,9 +4550,31 @@ export function renderPixel2DWorld(
     ctx.restore();
   }
 
-  // 11. Authentic 2D Retro Pixel Scanline Pass (Batched into 1 draw call!)
-  const pixelMeta = getPixelResolutionMeta(sim.pixelResolutionMode || 'PIXEL_2D_STD');
-  if (pixelMeta.scanlines) {
+  // 11. 32-Bit Chibi Anime Watercolor 3D Atmospheric Glaze & Cold-Press Paper Grain (OR Retro Scanlines)
+  const pixelMeta = getPixelResolutionMeta(activeResMode);
+  if (activeWatercolor32Bit) {
+    ctx.save();
+    // Warm sunlit top-left to cool indigo bottom-right 3D painterly directional wash
+    const wcGrad = ctx.createLinearGradient(0, 0, bufferW, bufferH);
+    wcGrad.addColorStop(0, 'rgba(255, 245, 214, 0.11)');
+    wcGrad.addColorStop(0.55, 'rgba(255, 250, 240, 0.03)');
+    wcGrad.addColorStop(1, 'rgba(34, 42, 74, 0.13)');
+    ctx.fillStyle = wcGrad;
+    ctx.fillRect(0, 0, bufferW, bufferH);
+
+    // Cached 256x256 cold-press watercolor paper grain texture (1 fast tiled pass!)
+    const paperCanvas = getWatercolorPaperOverlay();
+    if (paperCanvas) {
+      const paperPat = ctx.createPattern(paperCanvas, 'repeat');
+      if (paperPat) {
+        ctx.globalAlpha = 0.065;
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.fillStyle = paperPat;
+        ctx.fillRect(0, 0, bufferW, bufferH);
+      }
+    }
+    ctx.restore();
+  } else if (pixelMeta.scanlines) {
     ctx.beginPath();
     for (let sy = 0; sy < bufferH; sy += 2) {
       ctx.rect(0, sy, bufferW, 1);

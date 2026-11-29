@@ -9,7 +9,230 @@ export interface PixelStampEntry {
 }
 
 const TREE_STAMP_CACHE = new Map<string, PixelStampEntry>();
+const WATERCOLOR_TREE_STAMP_CACHE = new Map<string, PixelStampEntry>();
 const GLOW_STAMP_CACHE = new Map<string, HTMLCanvasElement>();
+let WATERCOLOR_PAPER_CANVAS: HTMLCanvasElement | null = null;
+
+/**
+ * Generates and caches a tileable 256x256 cold-press watercolor paper grain canvas
+ * for the 32-bit Chibi Anime Watercolor 3D renderer (1 fast draw/pattern fill per frame!).
+ */
+export function getWatercolorPaperOverlay(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (WATERCOLOR_PAPER_CANVAS) return WATERCOLOR_PAPER_CANVAS;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  let seed = 948271;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const n = (seed >>> 24) / 255;
+      // Soft organic cold-press tooth wave + fine paper fiber
+      const tooth = Math.sin(x * 0.21 + y * 0.13) * 0.5 + Math.cos(y * 0.27 - x * 0.09) * 0.5;
+      const v = Math.max(0, Math.min(255, Math.round(234 + (n - 0.5) * 34 + tooth * 11)));
+      const idx = (y * size + x) * 4;
+      d[idx] = Math.min(255, v + 5);     // Warm cream paper tint
+      d[idx + 1] = v;
+      d[idx + 2] = Math.max(0, v - 10);
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  WATERCOLOR_PAPER_CANVAS = canvas;
+  return canvas;
+}
+
+/**
+ * Returns a pre-baked 32-Bit Painterly Watercolor 3D tree/shrub offscreen stamp
+ * with translucent botanical washes, sunlit cream-green highlights, cool shadows & sepia ink arcs!
+ */
+export function getWatercolorTreeStamp(kind: PixelTreeStampKind, variant = 0): PixelStampEntry | null {
+  if (typeof document === 'undefined') return null;
+  const v = Math.abs(variant) % 3;
+  const key = `wc_${kind}_${v}`;
+  const cached = WATERCOLOR_TREE_STAMP_CACHE.get(key);
+  if (cached) return cached;
+
+  const isBush = kind === 'bush_berry' || kind === 'bush_herb' || kind === 'bush_depleted';
+  const w = isBush ? 72 : kind === 'banyan' ? 140 : 116;
+  const h = isBush ? 52 : kind === 'banyan' ? 140 : 132;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+
+  const cx = w * 0.5;
+  const baseY = h - 8;
+  const ink = '#292226';
+
+  const paintBlob = (bx: number, by: number, rx: number, ry: number, hi: string, mid: string, sh: string) => {
+    const g = ctx.createRadialGradient(bx - rx * 0.34, by - ry * 0.38, rx * 0.1, bx, by, Math.max(rx, ry) * 1.15);
+    g.addColorStop(0, hi);
+    g.addColorStop(0.58, mid);
+    g.addColorStop(1, sh);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(41, 34, 38, 0.52)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  };
+
+  if (isBush) {
+    const hi = kind === 'bush_depleted' ? '#8c9c6b' : '#9ae66e';
+    const mid = kind === 'bush_depleted' ? '#5e6d47' : '#4fa357';
+    const sh = kind === 'bush_depleted' ? '#3a4630' : '#29634b';
+    paintBlob(cx - 12, baseY - 12, 14, 11, hi, mid, sh);
+    paintBlob(cx + 12, baseY - 11, 13, 10, hi, mid, sh);
+    paintBlob(cx, baseY - 17, 17, 13, hi, mid, sh);
+    if (kind !== 'bush_depleted') {
+      const bCol = kind === 'bush_herb' ? '#6ee7b7' : '#fb7185';
+      for (const [ox, oy] of [[-12, -14], [9, -18], [-2, -11], [12, -10], [-6, -20]]) {
+        ctx.fillStyle = bCol;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(cx + ox, baseY + oy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 19, logicalH: 13.5 };
+    WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
+    return entry;
+  }
+
+  if (kind === 'dead_tree') {
+    ctx.strokeStyle = ink;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Trunk
+    const tGrad = ctx.createLinearGradient(cx - 8, baseY - 56, cx + 8, baseY);
+    tGrad.addColorStop(0, '#9c7c63');
+    tGrad.addColorStop(0.55, '#6e5340');
+    tGrad.addColorStop(1, '#45332a');
+    ctx.fillStyle = tGrad;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, baseY);
+    ctx.quadraticCurveTo(cx - 5, baseY - 26, cx - 4, baseY - 54);
+    ctx.lineTo(cx + 4, baseY - 54);
+    ctx.quadraticCurveTo(cx + 5, baseY - 26, cx + 9, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Expressive dry branches
+    ctx.strokeStyle = '#5c4435';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, baseY - 46);
+    ctx.quadraticCurveTo(cx - 18, baseY - 62, cx - 26, baseY - 82);
+    ctx.moveTo(cx, baseY - 42);
+    ctx.quadraticCurveTo(cx + 16, baseY - 58, cx + 24, baseY - 76);
+    ctx.stroke();
+    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 25, logicalH: 29 };
+    WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
+    return entry;
+  }
+
+  // Sunlit Watercolor Painted Trunk (all lush tree species)
+  const trunkH = kind === 'coconut' ? 76 : kind === 'bamboo' ? 74 : kind === 'banana' ? 42 : 52;
+  const trunkW = kind === 'banyan' ? 16 : kind === 'bamboo' ? 7 : 12;
+  const lean = kind === 'coconut' ? (v === 1 ? -14 : 14) : 0;
+
+  if (kind === 'bamboo') {
+    for (const [ox, bh] of [[-12, 64], [-4, 78], [5, 70], [13, 58]]) {
+      const g = ctx.createLinearGradient(cx + ox - 3, baseY, cx + ox + 3, baseY);
+      g.addColorStop(0, '#bef264');
+      g.addColorStop(0.6, '#65a30d');
+      g.addColorStop(1, '#365314');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(cx + ox - 3, baseY - bh, 6, bh, 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    paintBlob(cx - 14, baseY - 68, 16, 12, '#d9f99d', '#84cc16', '#3f6212');
+    paintBlob(cx + 12, baseY - 72, 16, 12, '#ecfccb', '#84cc16', '#3f6212');
+    paintBlob(cx, baseY - 82, 19, 13, '#fef9c3', '#a3e635', '#4d7c0f');
+    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 23, logicalH: 29 };
+    WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
+    return entry;
+  }
+
+  const tGrad = ctx.createLinearGradient(cx - trunkW, baseY - trunkH, cx + trunkW, baseY);
+  tGrad.addColorStop(0, '#b5845a');
+  tGrad.addColorStop(0.55, '#7c5134');
+  tGrad.addColorStop(1, '#4a3026');
+  ctx.fillStyle = tGrad;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(cx - trunkW * 0.78, baseY);
+  ctx.quadraticCurveTo(cx - trunkW * 0.4 + lean * 0.5, baseY - trunkH * 0.5, cx - trunkW * 0.35 + lean, baseY - trunkH);
+  ctx.lineTo(cx + trunkW * 0.35 + lean, baseY - trunkH);
+  ctx.quadraticCurveTo(cx + trunkW * 0.4 + lean * 0.5, baseY - trunkH * 0.5, cx + trunkW * 0.78, baseY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Lush Ghibli-style 32-bit watercolor foliage clusters
+  const palettes = [
+    { hi: '#d9f99d', mid: '#4ade80', sh: '#1e6448' },
+    { hi: '#fef08a', mid: '#65a30d', sh: '#285234' },
+    { hi: '#a7f3d0', mid: '#34d399', sh: '#1b4f4a' },
+  ];
+  const pal = palettes[v];
+  const crownX = cx + lean;
+  const crownY = baseY - trunkH - 8;
+
+  if (kind === 'coconut' || kind === 'banana') {
+    const frondCount = kind === 'coconut' ? 6 : 5;
+    for (let i = 0; i < frondCount; i++) {
+      const ang = -Math.PI * 0.92 + (i / (frondCount - 1)) * Math.PI * 1.1;
+      const fx = crownX + Math.cos(ang) * 28;
+      const fy = crownY + Math.sin(ang) * 14 + 6;
+      paintBlob((crownX + fx) * 0.5, (crownY + fy) * 0.5 - 4, 16, 7, pal.hi, pal.mid, pal.sh);
+    }
+    paintBlob(crownX, crownY - 6, 15, 11, pal.hi, pal.mid, pal.sh);
+  } else if (kind === 'banyan') {
+    paintBlob(crownX - 28, crownY + 4, 24, 18, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX + 28, crownY + 6, 23, 17, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX, crownY + 8, 28, 20, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX - 18, crownY - 12, 24, 18, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX + 18, crownY - 10, 23, 18, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX, crownY - 22, 26, 19, '#fef9c3', pal.hi, pal.mid);
+  } else {
+    paintBlob(crownX - 20, crownY + 4, 20, 15, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX + 20, crownY + 5, 20, 15, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX, crownY + 6, 23, 16, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX - 11, crownY - 12, 19, 15, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX + 11, crownY - 11, 19, 15, pal.hi, pal.mid, pal.sh);
+    paintBlob(crownX, crownY - 22, 20, 15, '#fef9c3', pal.hi, pal.mid);
+  }
+
+  const entry: PixelStampEntry = {
+    canvas,
+    anchorX: cx,
+    anchorY: baseY,
+    logicalW: kind === 'banyan' ? 35 : 29,
+    logicalH: kind === 'banyan' ? 35 : 33,
+  };
+  WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
+  return entry;
+}
 
 function createCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
   const canvas = document.createElement('canvas');
@@ -144,8 +367,10 @@ export function prewarmWorldPixelStamps(): void {
   for (const k of kinds) {
     for (let v = 0; v < 3; v++) {
       getPixelTreeStamp(k, v);
+      getWatercolorTreeStamp(k, v);
     }
   }
+  getWatercolorPaperOverlay();
   const glows: Array<'fire' | 'lamp' | 'generator' | 'acid' | 'sonic'> = [
     'fire',
     'lamp',

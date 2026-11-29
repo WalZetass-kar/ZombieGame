@@ -324,7 +324,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
   const weatherMeta = getWeatherIndicatorMeta(sim.weather);
   const dayPhaseMeta = getDayNightPhaseMeta(sim.timeOfDay);
-  const pixelMeta = getPixelResolutionMeta(sim.pixelResolutionMode || 'PIXEL_2D_STD');
+  const pixelMeta = getPixelResolutionMeta(sim.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR');
 
   const mainBase = (sim.buildings || []).find((b) => b.isMainBase) || (sim.buildings || [])[0];
   const selectedBuilding =
