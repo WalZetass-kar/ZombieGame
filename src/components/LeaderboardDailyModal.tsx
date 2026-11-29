@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Gift, RefreshCw, Trophy, UploadCloud, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Gift, RefreshCw, Trophy, UploadCloud, CheckCircle2, Package, Coins, Award } from 'lucide-react';
 import { INDONESIAN_ITEMS } from '../game/itemsData';
 import {
   DAILY_REWARD_TIERS,
@@ -10,6 +10,7 @@ import { DailyRewardState, LeaderboardEntry } from '../game/types';
 import { getApiUrl } from '../lib/endpoints';
 import { fetchGlobalLeaderboardFromCloud } from '../lib/firebaseSync';
 import { MainMenuTabBar, MainMenuTabId } from './MainMenuTabBar';
+import { ConfirmActionModal, ConfirmActionRequest } from './ui/ConfirmActionModal';
 import { GameButton, GameTabs } from './ui/GameUI';
 
 interface LeaderboardDailyModalProps {
@@ -48,6 +49,7 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmActionRequest | null>(null);
 
   useEffect(() => {
     if (isOpen) setTab(initialTab);
@@ -143,14 +145,22 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
               variant="primary"
               data-testid="sync-my-leaderboard-btn"
               disabled={syncing}
-              onClick={async () => {
-                setSyncing(true);
-                try {
-                  await onSyncMyScore();
-                  await loadLeaderboard();
-                } finally {
-                  setSyncing(false);
-                }
+              onClick={() => {
+                setConfirmRequest({
+                  title: 'Kirim Skor ke Leaderboard?',
+                  message: `Skor terbaru akun ${currentDisplayName} akan dipublikasikan ke papan peringkat global AFTERFALL.`,
+                  confirmLabel: 'Kirim Sekarang',
+                  variant: 'primary',
+                  onConfirm: async () => {
+                    setSyncing(true);
+                    try {
+                      await onSyncMyScore();
+                      await loadLeaderboard();
+                    } finally {
+                      setSyncing(false);
+                    }
+                  },
+                });
               }}
               icon={<UploadCloud className="w-3.5 h-3.5" />}
             >
@@ -172,24 +182,24 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
         <div className="max-w-5xl mx-auto">
           {tab === 'daily' ? (
             <div className="space-y-4">
-              <div className="p-4 sm:p-5 bg-gradient-to-r from-[#131d16] via-[#1a2216] to-[#261c0a] border border-[#d97706]/60 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+              <div className="p-4 sm:p-5 bg-[#111714] border border-[#2d3830] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
                 <div className="flex items-start gap-3">
-                  <div className="w-11 h-11 rounded-lg bg-[#2a1f0a] border border-[#eab308] flex items-center justify-center shrink-0">
-                    <Gift className="w-6 h-6 text-[#fde047]" />
+                  <div className="w-11 h-11 rounded-lg bg-[#241313] border border-[#b91c1c] flex items-center justify-center shrink-0">
+                    <Gift className="w-6 h-6 text-[#fca5a5]" />
                   </div>
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm sm:text-base font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
                         STREAK LOGIN HARIAN: {dailyReward.streakDays} / 7 HARI
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-[#14532d]/80 border border-[#4ade80]/50 text-[10px] font-mono text-[#bbf7d0] font-bold">
-                        Total 7 Hari: {total7DayKpn.toLocaleString('id-ID')} KPN + Senjata & Armor!
+                      <span className="px-2 py-0.5 rounded bg-[#141c17] border border-[#2f3d33] text-[10px] font-mono text-[#cbd5e1] font-bold">
+                        Total 7 Hari: {total7DayKpn.toLocaleString('id-ID')} KPN + Senjata &amp; Armor
                       </span>
                     </div>
-                    <p className="text-xs font-mono text-[#cbd5e1]">
+                    <p className="text-xs font-mono text-[#a3aba5]">
                       {claimable
-                        ? `Hadiah Hari ${nextTier.day} siap diklaim: ${nextTier.title} (+${nextTier.currency} KPN langsung masuk saldo Shop & Tas, +${nextTier.xp} XP, +${1 + nextTier.bonusItems.length} Paket Item!)`
-                        : 'Hadiah hari ini sudah diklaim. Kembali besok untuk melanjutkan streak menuju Jackpot Hari 7!'}
+                        ? `Hadiah Hari ${nextTier.day} siap diklaim: ${nextTier.title} (+${nextTier.currency} KPN langsung masuk saldo Shop & Tas, +${nextTier.xp} XP, +${1 + nextTier.bonusItems.length} Paket Item).`
+                        : 'Hadiah hari ini sudah diklaim dan tersimpan. Kembali besok untuk melanjutkan streak menuju Hari 7.'}
                     </p>
                     <div className="flex gap-1 pt-1 max-w-md">
                       {DAILY_REWARD_TIERS.map((t) => (
@@ -197,9 +207,9 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                           key={t.day}
                           className={`h-1.5 flex-1 rounded-full ${
                             t.day <= dailyReward.streakDays
-                              ? 'bg-[#4ade80]'
+                              ? 'bg-[#22c55e]'
                               : claimable && t.day === nextTier.day
-                              ? 'bg-[#fde047] animate-pulse'
+                              ? 'bg-[#dc2626]'
                               : 'bg-[#1f2923]'
                           }`}
                         />
@@ -209,12 +219,32 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                 </div>
                 <GameButton
                   size="lg"
-                  variant={claimable ? 'amber' : 'secondary'}
+                  variant={claimable ? 'primary' : 'secondary'}
                   disabled={!claimable}
                   data-testid="claim-daily-reward-btn"
-                  icon={claimable ? <Sparkles className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-                  onClick={onClaimDailyReward}
-                  className="shrink-0"
+                  icon={claimable ? <Gift className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                  onClick={() => {
+                    if (!claimable) return;
+                    const mainItemName = INDONESIAN_ITEMS[nextTier.itemCode]?.name || nextTier.itemCode;
+                    const bonusLines = (nextTier.bonusItems || []).map((b) => {
+                      const bName = INDONESIAN_ITEMS[b.itemCode]?.name || b.itemCode;
+                      return `${b.qty}x ${bName}`;
+                    });
+                    setConfirmRequest({
+                      title: `Klaim Hadiah Hari ${nextTier.day}?`,
+                      message: `${nextTier.title}. Hadiah akan langsung disimpan ke profil & akunmu.`,
+                      details: [
+                        `+${nextTier.currency} KPN ke saldo Shop & Tas`,
+                        `+${nextTier.xp} XP Survivor`,
+                        `${nextTier.itemQty}x ${mainItemName}`,
+                        ...bonusLines,
+                      ],
+                      confirmLabel: `Klaim +${nextTier.currency} KPN`,
+                      variant: 'primary',
+                      onConfirm: onClaimDailyReward,
+                    });
+                  }}
+                  className="shrink-0 min-h-[44px]"
                 >
                   {claimable ? `Klaim Hari ${nextTier.day} (+${nextTier.currency} KPN)` : 'Sudah Diklaim Hari Ini'}
                 </GameButton>
@@ -235,30 +265,30 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                         isJackpot ? 'sm:col-span-2 lg:col-span-2' : ''
                       } ${
                         isNext
-                          ? 'bg-[#2a1f0a] border-[#fde047] ring-1 ring-[#fde047]/50 shadow-lg'
+                          ? 'bg-[#1a1312] border-[#dc2626] ring-1 ring-[#dc2626]/40 shadow-lg'
                           : isClaimed
-                          ? 'bg-[#102016] border-[#22c55e]/60'
+                          ? 'bg-[#101c14] border-[#22c55e]/60'
                           : isJackpot
-                          ? 'bg-[#1b1409] border-[#d97706]/80'
+                          ? 'bg-[#171512] border-[#a16207]/70'
                           : 'bg-[#121714] border-[#26312a]'
                       }`}
                     >
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded bg-black/50 border border-[#fde047]/40 text-[10px] font-bold uppercase text-[#fde047]">
+                            <span className="px-2 py-0.5 rounded bg-black/50 border border-[#324036] text-[10px] font-bold uppercase text-[#ebe6dc]">
                               Hari {tier.day}
                             </span>
                             {tier.badge && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#7f1d1d] text-[#fef08a] text-[9px] font-bold uppercase">
+                              <span className="px-1.5 py-0.5 rounded bg-[#7f1d1d] text-[#fef2f2] text-[9px] font-bold uppercase">
                                 {tier.badge}
                               </span>
                             )}
                           </div>
                           {isClaimed ? (
-                            <span className="text-[10px] font-bold text-[#4ade80]">✓ DIKLAIM</span>
+                            <span className="text-[10px] font-bold text-[#4ade80]">DIKLAIM</span>
                           ) : isNext ? (
-                            <span className="text-[10px] font-bold text-[#fde047] animate-pulse">SIAP!</span>
+                            <span className="text-[10px] font-bold text-[#fca5a5]">SIAP KLAIM</span>
                           ) : null}
                         </div>
 
@@ -267,17 +297,17 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                         </div>
 
                         <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                          <span className="px-2 py-0.5 rounded bg-[#2e2208] border border-[#d97706] text-[#fde047]">
-                            🪙 +{tier.currency} KPN
+                          <span className="px-2 py-0.5 rounded bg-[#181611] border border-[#a16207] text-[#fde047] inline-flex items-center gap-1">
+                            <Coins className="w-3 h-3" />+{tier.currency} KPN
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#132234] border border-[#0284c7] text-[#7dd3fc]">
-                            ⭐ +{tier.xp} XP
+                          <span className="px-2 py-0.5 rounded bg-[#121a1e] border border-[#2e434d] text-[#cbd5e1] inline-flex items-center gap-1">
+                            <Award className="w-3 h-3" />+{tier.xp} XP
                           </span>
                         </div>
 
                         <div className="space-y-1 pt-1 border-t border-white/10">
                           <div className="flex items-center gap-1.5 text-[11px] text-white font-bold">
-                            <span className="text-base">{mainItem?.icon || '📦'}</span>
+                            <Package className="w-3.5 h-3.5 text-[#a3aba5] shrink-0" />
                             <span className="truncate">
                               {tier.itemQty}x {mainItem?.name || tier.itemCode}
                             </span>
@@ -290,7 +320,7 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
                                   key={b.itemCode}
                                   className="px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[10px] text-[#cbd5e1]"
                                 >
-                                  {bDef?.icon || '🎁'} {b.qty}x {bDef?.name || b.itemCode}
+                                  +{b.qty}x {bDef?.name || b.itemCode}
                                 </span>
                               );
                             })}
@@ -395,6 +425,8 @@ export const LeaderboardDailyModal: React.FC<LeaderboardDailyModalProps> = ({
           )}
         </div>
       </main>
+
+      <ConfirmActionModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </div>
   );
 };

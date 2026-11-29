@@ -125,7 +125,7 @@ export const MainMenuTabBar: React.FC<MainMenuTabBarProps> = ({
                   <span className="hidden xl:inline">{t.label}</span>
                   <span className="xl:hidden">{t.shortLabel}</span>
                   {t.id === 'daily' && dailyClaimable && (
-                    <span className="w-2 h-2 rounded-full bg-[#4ade80] animate-pulse" />
+                    <span className="w-2 h-2 rounded-full bg-[#4ade80]" />
                   )}
                   {t.id === 'squad' && typeof squadMemberCount === 'number' && squadMemberCount > 1 && (
                     <span className="px-1 rounded bg-[#0c2130] text-[#7dd3fc] text-[9px]">

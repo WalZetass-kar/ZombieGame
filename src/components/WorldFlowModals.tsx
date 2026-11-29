@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Crown,
   Dices,
   Flame,
   Play,
@@ -42,6 +43,7 @@ import {
   validateWorldConfiguration,
 } from '../game/worldSaveManager';
 import { PixelCharacterPreview } from './PixelCharacterPreview';
+import { ConfirmActionModal, ConfirmActionRequest } from './ui/ConfirmActionModal';
 import { GameButton, GameModal } from './ui/GameUI';
 import { soundEngine } from '../game/sound';
 
@@ -256,8 +258,9 @@ export const GameModeSelectScreen: React.FC<{
         >
           <div className="space-y-0.5 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-base sm:text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wide text-[#fde047] truncate">
-                👑 Kampanye 30 Level
+              <span className="text-base sm:text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wide text-[#fde047] truncate inline-flex items-center gap-1.5">
+                <Crown className="w-4 h-4 shrink-0" />
+                <span>Kampanye 30 Level</span>
               </span>
               <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase rounded border text-[#fde047] bg-[#362608] border-[#eab308]/70">
                 LV.1–{unlockedCampaignLevel}/30
@@ -374,7 +377,7 @@ export const WorldSelectionScreen: React.FC<{
   onBack,
 }) => {
   const [filterMode, setFilterMode] = useState<'selected' | 'all'>('all');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmActionRequest | null>(null);
 
   const visibleWorlds =
     filterMode === 'all' ? worlds : worlds.filter((w) => w.gameMode === selectedMode);
@@ -413,7 +416,19 @@ export const WorldSelectionScreen: React.FC<{
               size="sm"
               icon={<Play className="w-3.5 h-3.5" />}
               data-testid="ws-continue-latest-btn"
-              onClick={() => onSelectWorld(latestValidWorld.worldId)}
+              onClick={() => {
+                setConfirmRequest({
+                  title: `Lanjutkan ${latestValidWorld.worldName}?`,
+                  message: `Muat dunia terakhir dan masuk kembali ke sesi bertahan hidup.`,
+                  details: [
+                    `Mode: ${latestValidWorld.gameMode} · Kesulitan: ${latestValidWorld.difficulty}`,
+                    `Hari ke-${latestValidWorld.currentDay} · Penyintas: ${latestValidWorld.characterName}`,
+                  ],
+                  confirmLabel: 'Masuk Dunia',
+                  variant: 'primary',
+                  onConfirm: () => onSelectWorld(latestValidWorld.worldId),
+                });
+              }}
             >
               Continue World
             </GameButton>
@@ -543,7 +558,19 @@ export const WorldSelectionScreen: React.FC<{
                     icon={<Play className="w-3.5 h-3.5" />}
                     disabled={Boolean(slot.corrupted)}
                     data-testid={`ws-load-${slot.worldId}`}
-                    onClick={() => onSelectWorld(slot.worldId)}
+                    onClick={() => {
+                      setConfirmRequest({
+                        title: `Muat Dunia ${slot.worldName}?`,
+                        message: `Masuk ke dunia tersimpan pada Hari ke-${slot.currentDay}.`,
+                        details: [
+                          `Mode: ${slot.gameMode} · Kesulitan: ${slot.difficulty}`,
+                          `Base Lv.${slot.markasLevel} (${slot.markasTier}) · Seed #${slot.worldSeed}`,
+                        ],
+                        confirmLabel: 'Mainkan Dunia',
+                        variant: 'primary',
+                        onConfirm: () => onSelectWorld(slot.worldId),
+                      });
+                    }}
                   >
                     Play
                   </GameButton>
@@ -552,47 +579,29 @@ export const WorldSelectionScreen: React.FC<{
                     size="sm"
                     icon={<Trash2 className="w-3.5 h-3.5" />}
                     data-testid={`ws-delete-${slot.worldId}`}
-                    onClick={() => setConfirmDeleteId(slot.worldId)}
+                    onClick={() => {
+                      setConfirmRequest({
+                        title: `Hapus Permanen ${slot.worldName}?`,
+                        message: `Semua bangunan markas, item, dan progres pada dunia ini akan hilang permanen.`,
+                        details: [
+                          `Hari ke-${slot.currentDay} · Kills: ${slot.zombieKills}`,
+                          `Tindakan ini tidak dapat dibatalkan.`,
+                        ],
+                        confirmLabel: 'Hapus Permanen',
+                        variant: 'danger',
+                        onConfirm: () => onDeleteWorld(slot.worldId),
+                      });
+                    }}
                   >
                     Delete
                   </GameButton>
                 </div>
               </div>
-
-              {confirmDeleteId === slot.worldId && (
-                <div
-                  data-testid={`ws-delete-confirm-${slot.worldId}`}
-                  className="mt-2.5 pt-2.5 border-t border-[#3b1c1c] flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
-                >
-                  <span className="text-[#fca5a5]">
-                    Yakin hapus permanen dunia <strong>{slot.worldName}</strong>?
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <GameButton
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setConfirmDeleteId(null)}
-                    >
-                      Batal
-                    </GameButton>
-                    <GameButton
-                      size="sm"
-                      variant="danger"
-                      data-testid={`ws-confirm-delete-btn-${slot.worldId}`}
-                      onClick={() => {
-                        onDeleteWorld(slot.worldId);
-                        setConfirmDeleteId(null);
-                      }}
-                    >
-                      Hapus Permanen
-                    </GameButton>
-                  </div>
-                </div>
-              )}
             </div>
           ))}
         </div>
       )}
+      <ConfirmActionModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </div>
   );
 };
@@ -931,7 +940,7 @@ export const WorldConfigScreen: React.FC<{
           data-testid="wc-next-character-btn"
           onClick={handleContinue}
         >
-          Lanjut: Character Setup →
+          Lanjut: Character Setup
         </GameButton>
       </div>
     </div>
@@ -966,6 +975,7 @@ export const CharacterSetupScreen: React.FC<{
   const [pose, setPose] = useState<'idle' | 'walk'>('idle');
   const [nameErr, setNameErr] = useState<string | null>(null);
   const [mobileCharTab, setMobileCharTab] = useState<'identity' | 'style'>('identity');
+  const [confirmStartRequest, setConfirmStartRequest] = useState<ConfirmActionRequest | null>(null);
 
   const patchApp = (patch: Partial<CharacterAppearance>) => {
     setAppearance((prev) => ({ ...prev, ...patch }));
@@ -978,7 +988,18 @@ export const CharacterSetupScreen: React.FC<{
     }
     setNameErr(null);
     soundEngine.playButtonClick();
-    onStartGame();
+    setConfirmStartRequest({
+      title: `Mulai Dunia ${worldConfig.worldName}?`,
+      message: `Konfirmasi pembuatan dunia baru dengan penyintas ${characterName.trim()}.`,
+      details: [
+        `Mode: ${worldConfig.gameMode.toUpperCase()} · Kesulitan: ${worldConfig.difficulty}`,
+        `Ukuran Map: ${worldConfig.worldSize} · Seed #${worldConfig.worldSeed}`,
+        `Profesi: ${profession}`,
+      ],
+      confirmLabel: 'Mulai Permainan',
+      variant: 'primary',
+      onConfirm: onStartGame,
+    });
   };
 
   return (
@@ -1334,6 +1355,10 @@ export const CharacterSetupScreen: React.FC<{
           START GAME
         </GameButton>
       </div>
+      <ConfirmActionModal
+        request={confirmStartRequest}
+        onClose={() => setConfirmStartRequest(null)}
+      />
     </div>
   );
 };

@@ -566,3 +566,21 @@ export function claimDailyRewardState(
     },
   };
 }
+
+/**
+ * Merges two DailyRewardState snapshots safely so an older world save or delayed cloud load
+ * never overwrites a newer claimed reward after a page refresh.
+ */
+export function mergeDailyRewardStates(
+  primary: DailyRewardState,
+  secondary: DailyRewardState
+): DailyRewardState {
+  const aDate = primary?.lastClaimedDate || '';
+  const bDate = secondary?.lastClaimedDate || '';
+  if (aDate !== bDate) {
+    return aDate > bDate ? primary : secondary;
+  }
+  const aScore = (primary?.totalClaimedCount || 0) * 10 + (primary?.streakDays || 0);
+  const bScore = (secondary?.totalClaimedCount || 0) * 10 + (secondary?.streakDays || 0);
+  return bScore > aScore ? secondary : primary;
+}

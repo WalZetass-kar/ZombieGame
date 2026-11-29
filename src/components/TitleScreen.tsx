@@ -76,6 +76,7 @@ import {
 } from '../lib/firebaseSync';
 import { getApiUrl } from '../lib/endpoints';
 import { PixelCharacterPreview } from './PixelCharacterPreview';
+import { ConfirmActionModal, ConfirmActionRequest } from './ui/ConfirmActionModal';
 import { GameButton } from './ui/GameUI';
 
 interface TitleScreenProps {
@@ -156,6 +157,7 @@ interface TitleScreenProps {
   onOpenSettings?: () => void;
   squadMemberCount?: number;
   pendingSocialNotifCount?: number;
+  forceOpenAuthSignal?: number;
 }
 
 const PROFESSIONS = [
@@ -270,12 +272,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenSettings,
   squadMemberCount = 1,
   pendingSocialNotifCount = 0,
+  forceOpenAuthSignal = 0,
 }) => {
   const [screen, setScreen] = useState<
     'landing' | 'main_menu' | 'game_mode' | 'world_select' | 'world_config' | 'character_setup'
   >(initialMenuScreen);
+
+  React.useEffect(() => {
+    if (forceOpenAuthSignal > 0) {
+      setScreen('landing');
+      setAuthMode('login');
+      setAuthError(null);
+      setAuthSuccess(null);
+      setAuthModalOpen(true);
+    }
+  }, [forceOpenAuthSignal]);
   const [previewWorldOnly, setPreviewWorldOnly] = useState(false);
   const [skinIndex, setSkinIndex] = useState(0);
+  const [menuPreviewDirIdx, setMenuPreviewDirIdx] = useState(1); // SE
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmActionRequest | null>(null);
   const [spriteStyleMode, setSpriteStyleModeState] = useState<SpriteAtlasMode>(() => getSpriteAtlasMode());
   const handleSelectSpriteMode = (next: SpriteAtlasMode) => {
     setSpriteAtlasMode(next);
@@ -283,7 +298,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   };
   const [rememberSession, setRememberSession] = useState(true);
   const [creditsOpen, setCreditsOpen] = useState(false);
-  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [localWorldConfig, setLocalWorldConfig] = useState<WorldConfiguration>(() => ({
     ...DEFAULT_WORLD_CONFIG,
     gameMode,
@@ -298,7 +312,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     setWorldSeedInput?.(next.worldSeedInput);
   };
 
-  // Centered Auth Popup Modal State (Clean empty inputs — zero dummy credentials)
+  // Centered Auth Popup Modal State (Clean empty inputs, zero dummy credentials)
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [identifierInput, setIdentifierInput] = useState('');
@@ -630,7 +644,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Right Feature Strip (Clean Compact Cards — Always fits 1 viewport) */}
+            {/* Right Feature Strip (Clean Compact Cards, Always fits 1 viewport) */}
             <div className="md:col-span-5 grid grid-cols-2 gap-1.5 sm:gap-2.5 [@media(max-height:460px)]:hidden">
               {FEATURE_CARDS.map((feat) => {
                 const Icon = feat.icon;
@@ -654,30 +668,118 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </main>
       )}
 
-      {/* 2. MAIN MENU (Locked Single-Screen Responsive — Zero downward scroll on Mobile Portrait, Landscape & Desktop!) */}
+      {/* 2. MAIN MENU - VERSI A: TACTICAL CENTER STAGE (Locked 100dvh, Zero Scroll) */}
       {screen === 'main_menu' && (
         <div
           data-testid="screen-main-menu"
-          className="relative z-10 flex-1 min-h-0 flex items-center w-full max-w-5xl mx-auto safe-px sm:px-6 lg:px-10 py-1 sm:py-2 pointer-events-auto overflow-hidden"
+          className="relative z-10 flex-1 min-h-0 flex flex-col w-full max-w-6xl mx-auto safe-px sm:px-6 lg:px-8 pb-1.5 sm:pb-3 pointer-events-auto overflow-hidden"
         >
-          <div className="w-full grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 lg:gap-6 items-center">
-            {/* Left: Main Menu Navigation */}
-            <div className="sm:col-span-6 lg:col-span-5 flex flex-col justify-center">
-              <div className="mb-1.5 sm:mb-2 lg:mb-4 [@media(max-height:460px)]:mb-1 flex sm:block items-baseline justify-between">
-                <h1 className="text-[clamp(1.75rem,5.5vw,4.1rem)] [@media(max-height:460px)]:text-2xl font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-white leading-none">
+          {/* Compact Top Status & Utility Strip */}
+          <header className="shrink-0 flex items-center justify-between gap-2 py-1.5 border-b border-[#222c25]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded bg-[#b91c1c] flex items-center justify-center font-['Big_Shoulders_Display'] font-black text-lg sm:text-xl text-white shrink-0">
+                A
+              </div>
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="text-lg sm:text-2xl font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-[#ebe6dc] leading-none">
                   AFTERFALL
-                </h1>
-                <div className="flex items-center gap-2 sm:mt-1 [@media(max-height:460px)]:hidden">
-                  <div className="hidden sm:block h-1 w-16 lg:w-28 bg-[#b91c1c]" />
-                  <span className="text-[9px] lg:text-[11px] font-mono uppercase tracking-[0.18em] text-[#8a948c]">
-                    SURVIVAL SANDBOX
-                  </span>
+                </span>
+                <span className="hidden sm:inline text-[10px] font-mono text-[#a3aba5] truncate">
+                  v3.2 · {savedWorlds[0]?.worldName || activeWorldConfig.worldName || 'Wanasurya'} · Day{' '}
+                  {savedWorlds[0]?.currentDay || 1}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {onOpenShop && (
+                <div className="hidden sm:flex items-center gap-1.5 px-2.5 h-8 rounded bg-[#121714] border border-[#26312a] font-mono text-[11px] font-bold text-[#ebe6dc]">
+                  <Coins className="w-3.5 h-3.5 text-[#eab308]" />
+                  <span>{metaProfile?.coins ?? 250} KPN</span>
+                </div>
+              )}
+              <GameButton
+                variant={dailyRewardClaimable ? 'primary' : 'ghost'}
+                size="sm"
+                icon={<Gift className="w-3.5 h-3.5" />}
+                data-testid="menu-daily-reward"
+                onClick={() => onOpenDailyReward?.()}
+                className="min-h-9 sm:min-h-8 text-[10px]"
+              >
+                {dailyRewardClaimable ? 'Daily Siap' : 'Daily'}
+              </GameButton>
+              <GameButton
+                variant="ghost"
+                size="sm"
+                icon={<Trophy className="w-3.5 h-3.5" />}
+                data-testid="menu-leaderboard"
+                onClick={() => onOpenLeaderboard?.()}
+                className="min-h-9 sm:min-h-8 text-[10px]"
+              >
+                Rank
+              </GameButton>
+              {onPlayStoryIntro && (
+                <GameButton
+                  variant="ghost"
+                  size="sm"
+                  icon={<Film className="w-3.5 h-3.5" />}
+                  data-testid="menu-story-intro-btn"
+                  onClick={() => {
+                    setConfirmRequest({
+                      title: 'Putar Prolog Cerita?',
+                      message: 'Tonton kembali adegan pembuka kehancuran Wanasurya.',
+                      confirmLabel: 'Putar Prolog',
+                      variant: 'amber',
+                      onConfirm: onPlayStoryIntro,
+                    });
+                  }}
+                  className="hidden md:inline-flex min-h-8 text-[10px]"
+                >
+                  Prolog
+                </GameButton>
+              )}
+              <GameButton
+                variant="ghost"
+                size="sm"
+                icon={<LogOut className="w-3.5 h-3.5" />}
+                data-testid="menu-logout-btn"
+                onClick={() => {
+                  setConfirmRequest({
+                    title: 'Keluar ke Layar Awal?',
+                    message: 'Kamu akan kembali ke layar masuk untuk berganti akun atau profil.',
+                    confirmLabel: 'Logout',
+                    variant: 'danger',
+                    onConfirm: () => {
+                      onLogout?.();
+                      setScreen('landing');
+                    },
+                  });
+                }}
+                className="min-h-9 sm:min-h-8 text-[10px]"
+              >
+                Logout
+              </GameButton>
+            </div>
+          </header>
+
+          {/* Tactical Center Stage: Command Rail + Open Character Showcase */}
+          <div className="flex-1 min-h-0 grid grid-cols-12 gap-2.5 sm:gap-5 pt-2 sm:pt-3 items-stretch">
+            {/* Left Tactical Command Rail */}
+            <aside className="col-span-5 sm:col-span-4 flex flex-col justify-between min-h-0 gap-2">
+              <div className="hidden lg:block pb-1 border-l-2 border-[#b91c1c] pl-3">
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#a3aba5]">
+                  OPERASI SURVIVAL
+                </div>
+                <div className="text-sm font-bold text-[#ebe6dc] truncate">
+                  {savedWorlds[0] && !savedWorlds[0].corrupted
+                    ? `${savedWorlds[0].worldName} · Hari ${savedWorlds[0].currentDay}`
+                    : 'Siap Memulai Dunia Baru'}
                 </div>
               </div>
 
               <nav
                 aria-label="Main Menu"
-                className="w-full lg:max-w-[296px] grid grid-cols-2 sm:flex sm:flex-col [@media(max-height:460px)]:grid [@media(max-height:460px)]:grid-cols-2 gap-1.5 sm:gap-1.5"
+                className="flex-1 min-h-0 grid grid-cols-1 [@media(max-height:460px)]:grid-cols-2 gap-1.5 content-center"
               >
                 <GameButton
                   variant="primary"
@@ -686,51 +788,67 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   icon={<Play className="w-4 h-4" />}
                   data-testid="menu-continue-game"
                   disabled={!hasSavedProgress && savedWorlds.filter((w) => !w.corrupted).length === 0}
-                  onClick={onContinueGame}
-                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11"
+                  onClick={() => {
+                    const topWorld = savedWorlds.find((w) => !w.corrupted);
+                    setConfirmRequest({
+                      title: `Lanjutkan ${topWorld?.worldName || 'World Terakhir'}?`,
+                      message: 'Masuk kembali ke sesi survival terakhir dengan progres markas & tas tersimpan.',
+                      details: topWorld
+                        ? [
+                            `Hari ke-${topWorld.currentDay} · Mode ${topWorld.gameMode}`,
+                            `Kesulitan: ${topWorld.difficulty} · Kills: ${topWorld.zombieKills}`,
+                          ]
+                        : undefined,
+                      confirmLabel: 'Lanjutkan',
+                      variant: 'primary',
+                      onConfirm: onContinueGame,
+                    });
+                  }}
+                  className="justify-start px-3 [@media(max-height:460px)]:px-2 min-h-9 sm:min-h-11 [@media(max-height:460px)]:col-span-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                 >
-                  <span className="flex-1 text-left truncate">Continue</span>
-                  {savedWorlds[0] && !savedWorlds[0].corrupted && (
-                    <span className="text-[9px] sm:text-[10px] font-mono opacity-85 truncate max-w-[80px]">
-                      Day {savedWorlds[0].currentDay}
-                    </span>
-                  )}
+                  <span className="inline-flex w-full items-center justify-between gap-2">
+                    <span className="text-left truncate">Continue</span>
+                    {savedWorlds[0] && !savedWorlds[0].corrupted && (
+                      <span className="ml-2 text-[10px] font-mono opacity-85 shrink-0">
+                        D{savedWorlds[0].currentDay}
+                      </span>
+                    )}
+                  </span>
                 </GameButton>
 
                 <GameButton
-                  variant="amber"
+                  variant="secondary"
                   size="md"
                   fullWidth
-                  icon={<Compass className="w-4 h-4" />}
+                  icon={<Compass className="w-4 h-4 text-[#ebe6dc]" />}
                   data-testid="menu-play-btn"
                   onClick={() => {
                     soundEngine.playButtonClick();
                     setScreen('game_mode');
                   }}
-                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11"
+                  className="justify-start px-3 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:text-[11px] min-h-9 sm:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                 >
-                  <span className="flex-1 text-left mr-1.5 truncate">New Game</span>
-                  <span className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/20 text-[#2a1702] font-bold">
-                    Pilih Mode
-                  </span>
+                  New Game
                 </GameButton>
 
                 {onOpenLevelSelect && (
                   <GameButton
-                    variant="success"
+                    variant="secondary"
                     size="md"
                     fullWidth
-                    icon={<Crown className="w-4 h-4 text-[#fde047]" />}
+                    icon={<Crown className="w-4 h-4 text-[#a3aba5]" />}
                     data-testid="menu-level-select-btn"
                     onClick={() => {
                       soundEngine.playButtonClick();
                       onOpenLevelSelect();
                     }}
-                    className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8"
+                    className="justify-start px-3 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:text-[11px] min-h-9 sm:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                   >
-                    <span className="flex-1 text-left truncate">Kampanye</span>
-                    <span className="hidden sm:inline [@media(max-height:460px)]:hidden text-[10px] font-mono bg-[#0b1f13] px-1.5 py-0.5 rounded border border-[#4ade80]/50 text-[#bbf7d0] shrink-0">
-                      Lv.1–{metaProfile?.unlockedLevel || 1}
+                    <span className="inline-flex items-center gap-2">
+                      <span>Kampanye</span>
+                      <span className="hidden sm:inline [@media(max-height:460px)]:hidden px-1.5 py-0.5 rounded bg-[#0f1411] border border-[#263129] text-[10px] font-mono text-[#a3aba5] shrink-0">
+                        Lv.1-{metaProfile?.unlockedLevel || 1}
+                      </span>
                     </span>
                   </GameButton>
                 )}
@@ -740,21 +858,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     variant="secondary"
                     size="md"
                     fullWidth
-                    icon={<Users className="w-4 h-4 text-[#38bdf8]" />}
+                    icon={<Users className="w-4 h-4 text-[#ebe6dc]" />}
                     data-testid="menu-squad-lobby-btn"
                     onClick={() => {
                       soundEngine.playButtonClick();
                       onOpenSquadLobby();
                     }}
-                    className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8 border-[#38bdf8]/50 hover:border-[#7dd3fc]"
+                    className="justify-start px-3 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:text-[10.5px] min-h-9 sm:min-h-11 border-[#3a473e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                   >
-                    <span className="flex-1 text-left truncate">Multiplayer</span>
-                    <span className="hidden sm:flex [@media(max-height:460px)]:hidden text-[10px] font-mono items-center gap-1 shrink-0">
-                      <span className="px-1.5 py-0.5 rounded bg-[#0c2130] border border-[#38bdf8]/50 text-[#7dd3fc]">
-                        Squad {squadMemberCount}/4
+                    <span className="inline-flex items-center gap-2">
+                      <span>Multiplayer</span>
+                      <span className="hidden sm:inline [@media(max-height:460px)]:hidden px-1.5 py-0.5 rounded bg-[#0f1411] border border-[#263129] text-[10px] font-mono text-[#a3aba5] shrink-0">
+                        {squadMemberCount}/4
                       </span>
                       {pendingSocialNotifCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#dc2626] text-white font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#b91c1c] text-white text-[9px] font-mono font-bold">
                           +{pendingSocialNotifCount}
                         </span>
                       )}
@@ -767,19 +885,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     variant="secondary"
                     size="md"
                     fullWidth
-                    icon={<ShoppingBag className="w-4 h-4 text-[#fde047]" />}
+                    icon={<ShoppingBag className="w-4 h-4 text-[#a3aba5]" />}
                     data-testid="menu-shop-btn"
                     onClick={() => {
                       soundEngine.playButtonClick();
                       onOpenShop();
                     }}
-                    className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8"
+                    className="justify-start px-3 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:text-[11px] min-h-9 sm:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                   >
-                    <span className="flex-1 text-left truncate">Shop</span>
-                    <span className="hidden sm:flex [@media(max-height:460px)]:hidden text-[10px] font-mono text-[#fde047] font-bold items-center gap-1 shrink-0">
-                      <Coins className="w-3 h-3" />
-                      {metaProfile?.coins ?? 250} KPN
-                    </span>
+                    Shop
                   </GameButton>
                 )}
 
@@ -787,14 +901,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   variant="secondary"
                   size="md"
                   fullWidth
-                  icon={<Settings className="w-4 h-4 text-[#a8a29e]" />}
+                  icon={<Settings className="w-4 h-4 text-[#a3aba5]" />}
                   data-testid="menu-settings"
                   onClick={() => {
                     soundEngine.playButtonClick();
                     if (onOpenSettings) onOpenSettings();
                     else setActiveSubModal('settings');
                   }}
-                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8"
+                  className="justify-start px-3 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:text-[11px] min-h-9 sm:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                 >
                   Settings
                 </GameButton>
@@ -805,84 +919,84 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   fullWidth
                   icon={<LogOut className="w-4 h-4" />}
                   data-testid="menu-exit-game"
-                  onClick={() => setExitConfirmOpen(true)}
-                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8 col-span-2 sm:col-span-1 [@media(max-height:460px)]:col-span-2"
+                  onClick={() => {
+                    setConfirmRequest({
+                      title: 'Keluar dari AFTERFALL?',
+                      message:
+                        'Progres tersimpan di perangkat & cloud. Audio game akan dibisukan dan kamu kembali ke layar pembuka.',
+                      confirmLabel: 'Keluar Game',
+                      variant: 'danger',
+                      onConfirm: () => {
+                        soundEngine.applySettings({ isMuted: true });
+                        setScreen('landing');
+                      },
+                    });
+                  }}
+                  className="justify-start px-3 min-h-9 sm:min-h-11 [@media(max-height:460px)]:col-span-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                 >
-                  Exit Game
+                  <span className="flex-1 text-left truncate">Exit Game</span>
                 </GameButton>
-
-                {/* Secondary Compact Utility Strip (Zero clutter — keeps 5 primary menu actions dominant) */}
-                <div className="col-span-2 sm:col-span-1 [@media(max-height:460px)]:col-span-2 grid grid-cols-4 sm:grid-cols-2 [@media(max-height:460px)]:grid-cols-4 gap-1 pt-1 border-t border-[#242e27]/80">
-                  <GameButton
-                    variant="ghost"
-                    size="sm"
-                    icon={<Trophy className="w-3.5 h-3.5 text-[#fde047]" />}
-                    data-testid="menu-leaderboard"
-                    onClick={() => onOpenLeaderboard?.()}
-                    className="justify-start text-[10px]"
-                  >
-                    Leaderboard
-                  </GameButton>
-                  <GameButton
-                    variant="ghost"
-                    size="sm"
-                    icon={<Gift className="w-3.5 h-3.5 text-[#4ade80]" />}
-                    data-testid="menu-daily-reward"
-                    onClick={() => onOpenDailyReward?.()}
-                    className="justify-start text-[10px]"
-                  >
-                    {dailyRewardClaimable ? 'Daily (!)' : 'Daily'}
-                  </GameButton>
-                  {onPlayStoryIntro && (
-                    <GameButton
-                      variant="ghost"
-                      size="sm"
-                      icon={<Film className="w-3.5 h-3.5 text-[#f97316]" />}
-                      data-testid="menu-story-intro-btn"
-                      onClick={onPlayStoryIntro}
-                      className="justify-start text-[10px]"
-                    >
-                      Prolog
-                    </GameButton>
-                  )}
-                  <GameButton
-                    variant="ghost"
-                    size="sm"
-                    icon={<LogOut className="w-3.5 h-3.5 text-[#949e95]" />}
-                    data-testid="menu-logout-btn"
-                    onClick={() => {
-                      onLogout?.();
-                      setScreen('landing');
-                    }}
-                    className="justify-start text-[10px]"
-                  >
-                    Logout
-                  </GameButton>
-                </div>
               </nav>
-            </div>
 
-            {/* Right: Live Animated Pixel Character Apocalypse Preview Card */}
-            <div
+              <div
+                data-testid="main-menu-world-info-panel"
+                className="hidden sm:flex [@media(max-height:460px)]:hidden items-center justify-between gap-2 pt-2 border-t border-[#222c25] font-mono text-[10px] text-[#a3aba5]"
+              >
+                <span className="truncate">
+                  {savedWorlds[0]?.difficulty || difficulty || 'Normal'} · Base Lv.{markasLevel} ({markasTier})
+                </span>
+                <span className="shrink-0">{totalZombieKills} Kills</span>
+              </div>
+            </aside>
+
+            {/* Right Tactical Center Stage: Open 32-Bit Survivor Diorama Showcase */}
+            <section
               data-testid="main-menu-character-panel"
-              className="sm:col-span-6 lg:col-span-7 bg-[#101512]/92 border border-[#2d3a30] rounded-md p-2.5 sm:p-3 lg:p-4 space-y-2 lg:space-y-3 shadow-2xl"
+              className="col-span-7 sm:col-span-8 relative bg-[#0c100e]/92 border border-[#242e27] rounded-lg p-2.5 sm:p-4 flex flex-col justify-between min-h-0 overflow-hidden shadow-2xl"
             >
-              <div className="flex items-center justify-between gap-2">
+              {/* Single focused floor spotlight accent behind survivor */}
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 bottom-8 h-32 opacity-35"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at 50% 80%, rgba(185, 28, 28, 0.28) 0%, rgba(12, 16, 14, 0) 70%)',
+                }}
+              />
+
+              {/* Stage Top Dossier Header & Angle / Skin Controls */}
+              <div className="relative z-10 flex items-start justify-between gap-2 shrink-0">
                 <div className="min-w-0">
-                  <div className="text-[9px] lg:text-[10px] font-mono uppercase tracking-[0.2em] text-[#4ade80]">
-                    Active Survivor
+                  <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.18em] text-[#a3aba5]">
+                    ACTIVE SURVIVOR · LV.{survivorLevel}
                   </div>
-                  <div className="text-base sm:text-lg lg:text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white leading-tight truncate">
-                    {characterName || 'Raka Pratama'} · <span className="text-[#fde047]">{profession}</span>
+                  <div className="text-base sm:text-2xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#ebe6dc] leading-tight truncate">
+                    {characterName || 'Raka Pratama'}{' '}
+                    <span className="text-[#a3aba5] font-semibold">· {profession}</span>
                   </div>
                 </div>
+
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Putar Karakter"
+                    title="Putar arah karakter"
+                    data-testid="menu-rotate-char"
+                    onClick={() => {
+                      setMenuPreviewDirIdx((idx) => (idx + 1) % 8);
+                      soundEngine.playButtonClick();
+                    }}
+                    className="h-9 px-2.5 flex items-center gap-1 rounded bg-[#141a16] hover:bg-[#1e2721] border border-[#2b372e] text-[10px] font-mono text-[#ebe6dc] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+                  >
+                    <span>Putar</span>
+                  </button>
                   <button
                     type="button"
                     aria-label="Previous survivor skin"
                     data-testid="menu-skin-prev"
                     onClick={() => {
-                      const nextIdx = (skinIndex + CHARACTER_PRESET_SKINS.length - 1) % CHARACTER_PRESET_SKINS.length;
+                      const nextIdx =
+                        (skinIndex + CHARACTER_PRESET_SKINS.length - 1) % CHARACTER_PRESET_SKINS.length;
                       setSkinIndex(nextIdx);
                       const skin = CHARACTER_PRESET_SKINS[nextIdx];
                       setAppearance({ ...skin.appearance });
@@ -890,7 +1004,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       setCharacterName(skin.name);
                       soundEngine.playInventoryClick();
                     }}
-                    className="w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded bg-[#18201b] hover:bg-[#243028] active:bg-[#2c3a30] border border-[#2f3c33] text-[#e7e5df] cursor-pointer"
+                    className="w-9 h-9 flex items-center justify-center rounded bg-[#141a16] hover:bg-[#1e2721] border border-[#2b372e] text-[#ebe6dc] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -907,85 +1021,63 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       setCharacterName(skin.name);
                       soundEngine.playInventoryClick();
                     }}
-                    className="w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded bg-[#18201b] hover:bg-[#243028] active:bg-[#2c3a30] border border-[#2f3c33] text-[#e7e5df] cursor-pointer"
+                    className="w-9 h-9 flex items-center justify-center rounded bg-[#141a16] hover:bg-[#1e2721] border border-[#2b372e] text-[#ebe6dc] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
-              <PixelCharacterPreview
-                appearance={appearance}
-                equippedWeaponCode={equippedWeaponCode || CHARACTER_PRESET_SKINS[skinIndex]?.starterWeapon || 'parang_baja'}
-                hasArmor={hasArmor}
-                hasHelmet={hasHelmet}
-                hasBackpack={hasBackpack}
-                compassDir="SE"
-                pose="idle"
-                variant="diorama"
-                width={480}
-                height={300}
-                className="w-full max-h-[126px] sm:max-h-[180px] lg:max-h-[265px] [@media(max-height:430px)]:max-h-[110px] object-contain rounded border border-[#2c3830] bg-[#090b0d]"
-              />
+              {/* Generous Open Center Stage Canvas */}
+              <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center py-1">
+                <PixelCharacterPreview
+                  appearance={appearance}
+                  equippedWeaponCode={
+                    equippedWeaponCode || CHARACTER_PRESET_SKINS[skinIndex]?.starterWeapon || 'parang_baja'
+                  }
+                  hasArmor={hasArmor}
+                  hasHelmet={hasHelmet}
+                  hasBackpack={hasBackpack}
+                  compassDir={(['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const)[menuPreviewDirIdx]}
+                  pose="idle"
+                  variant="diorama"
+                  width={540}
+                  height={360}
+                  className="w-full h-full max-h-full object-contain rounded"
+                />
+              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 font-mono text-[10px] lg:text-[11px]">
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="px-2 py-0.5 bg-[#422006]/80 border border-[#d97706] rounded text-[#fde047] font-bold">
-                    Lv.{survivorLevel}
+              {/* Stage Bottom Equipment Summary & Customize CTA */}
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#1e2721] shrink-0">
+                <div className="flex items-center gap-3 font-mono text-[10px] sm:text-[11px] text-[#a3aba5] truncate">
+                  <span>
+                    Senjata:{' '}
+                    <strong className="text-[#ebe6dc]">
+                      {INDONESIAN_ITEMS[
+                        equippedWeaponCode || CHARACTER_PRESET_SKINS[skinIndex]?.starterWeapon || 'parang_baja'
+                      ]?.name.split(' ')[0] || 'Parang'}
+                    </strong>
                   </span>
-                  <span className="px-2 py-0.5 bg-[#151c17] border border-[#2b372e] rounded text-[#ebe7df]">
-                    {INDONESIAN_ITEMS[equippedWeaponCode || CHARACTER_PRESET_SKINS[skinIndex]?.starterWeapon || 'parang_baja']?.name.split(' ')[0] || 'Parang'}
-                  </span>
-                  <span className="px-2 py-0.5 bg-[#151c17] border border-[#2b372e] rounded text-[#86efac]">
-                    Base Lv.{markasLevel} ({markasTier})
-                  </span>
-                  <span className="px-2 py-0.5 bg-[#151c17] border border-[#2b372e] rounded text-[#fca5a5]">
-                    {totalZombieKills} Kills
+                  <span className="hidden sm:inline">
+                    Preset {skinIndex + 1}/{CHARACTER_PRESET_SKINS.length}
                   </span>
                 </div>
+
                 <GameButton
                   size="sm"
-                  variant="amber"
+                  variant="secondary"
                   icon={<User className="w-3.5 h-3.5" />}
                   data-testid="menu-customize-character-btn"
                   onClick={() => {
                     if (onOpenCharacterPanel) onOpenCharacterPanel();
                     else setActiveSubModal('creator');
                   }}
+                  className="min-h-9 sm:min-h-10 border-[#38473c] hover:border-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
                 >
-                  Character · Customize
+                  Kustomisasi Karakter
                 </GameButton>
               </div>
-
-              {/* Concise World Status Info Strip (World Status, Survivors, Difficulty, Version) */}
-              <div
-                data-testid="main-menu-world-info-panel"
-                className="hidden sm:grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-[#242f28] font-mono text-[10px] [@media(max-height:460px)]:hidden"
-              >
-                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
-                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Status Dunia</div>
-                  <div className="text-[#86efac] font-bold truncate">
-                    {savedWorlds[0]?.worldName || activeWorldConfig.worldName || 'Wanasurya'} · Day {savedWorlds[0]?.currentDay || 1}
-                  </div>
-                </div>
-                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
-                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Jumlah Survivor</div>
-                  <div className="text-[#7dd3fc] font-bold truncate">
-                    {Math.max(1, squadMemberCount)}/4 Squad · {CHARACTER_PRESET_SKINS.length} Kru
-                  </div>
-                </div>
-                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
-                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Tingkat Kesulitan</div>
-                  <div className="text-[#fde047] font-bold truncate">
-                    {savedWorlds[0]?.difficulty || difficulty || 'Normal'}
-                  </div>
-                </div>
-                <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
-                  <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Versi Game</div>
-                  <div className="text-[#e7e5df] font-bold truncate">AFTERFALL v3.2</div>
-                </div>
-              </div>
-            </div>
+            </section>
           </div>
         </div>
       )}
@@ -1061,41 +1153,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* CREDITS MODAL */}
       <CreditsModal isOpen={creditsOpen} onClose={() => setCreditsOpen(false)} />
 
-      {/* EXIT GAME CONFIRMATION MODAL */}
-      {exitConfirmOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          data-testid="exit-game-confirm-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 pointer-events-auto"
-        >
-          <div className="w-full max-w-sm bg-[#101412] border border-[#2f3c33] rounded-md p-5 font-mono text-xs text-[#e7e5df] space-y-4 shadow-2xl">
-            <div className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
-              Keluar dari AFTERFALL?
-            </div>
-            <p className="text-[#a8a29e] leading-relaxed">
-              Seluruh progres dunia tersimpan aman di slot lokal & cloud. Kamu akan kembali ke layar pembuka dan audio game akan dimatikan.
-            </p>
-            <div className="flex items-center gap-2 pt-1">
-              <GameButton variant="secondary" fullWidth onClick={() => setExitConfirmOpen(false)}>
-                Batal
-              </GameButton>
-              <GameButton
-                variant="danger"
-                fullWidth
-                data-testid="confirm-exit-game-btn"
-                onClick={() => {
-                  setExitConfirmOpen(false);
-                  soundEngine.applySettings({ isMuted: true });
-                  setScreen('landing');
-                }}
-              >
-                Keluar
-              </GameButton>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* UNIFIED CONFIRMATION MODAL (Continue, Logout, Prolog, Exit) */}
+      <ConfirmActionModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
 
       {/* MINIMALIST FOOTER */}
       {!previewWorldOnly && (
@@ -1364,7 +1423,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         setScreen('main_menu');
                       }}
                     >
-                      Main Offline (Local Profile — Tanpa Internet)
+                      Main Offline (Local Profile - Tanpa Internet)
                     </GameButton>
                   )}
                 </div>

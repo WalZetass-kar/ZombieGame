@@ -44,6 +44,7 @@ import {
   WEAPON_UPGRADE_TIERS,
 } from '../game/rules';
 import { createInitialBuildingParts, createInitialMarkasRooms } from '../game/worldGen';
+import { ConfirmActionModal, ConfirmActionRequest } from './ui/ConfirmActionModal';
 import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
 import { PixelItemIcon } from './ui/PixelItemIcon';
 
@@ -137,6 +138,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
   const [craftMode, setCraftMode] = useState<'recipes' | 'grid3x3'>('recipes');
   const [gridSlots, setGridSlots] = useState<(string | null)[]>(Array(9).fill(null));
   const [selectedBrushItem, setSelectedBrushItem] = useState<string>('kayu_papan');
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmActionRequest | null>(null);
 
   useEffect(() => {
     if (isOpen && initialTab) {
@@ -513,7 +515,19 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                     disabled={!canUpgradeWb}
                     icon={<ArrowUpCircle className="w-3.5 h-3.5" />}
                     data-testid="upgrade-workbench-btn"
-                    onClick={onUpgradeWorkbench}
+                    onClick={() => {
+                      setConfirmRequest({
+                        title: `Upgrade ke ${nextWbSpec.name}?`,
+                        message: `Material upgrade meja kerja akan dikonsumsi secara permanen.`,
+                        details: nextWbSpec.upgradeCost.map((c) => {
+                          const name = INDONESIAN_ITEMS[c.itemCode]?.name || c.itemCode;
+                          return `${c.quantity}x ${name}`;
+                        }),
+                        confirmLabel: `Upgrade ke ${nextWbSpec.name}`,
+                        variant: 'amber',
+                        onConfirm: () => onUpgradeWorkbench?.(),
+                      });
+                    }}
                   >
                     Upgrade ke {nextWbSpec.name}
                   </GameButton>
@@ -884,7 +898,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
             {structures.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-[#263028]">
                 <div className="text-xs font-mono font-bold uppercase text-[#86efac]">
-                  Struktur Markas Terbangun ({structures.length}) — Perbaiki / Pindah / Bongkar
+                  Struktur Markas Terbangun ({structures.length}): Perbaiki / Pindah / Bongkar
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {structures.map((st) => {
@@ -1074,8 +1088,22 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                       variant="amber"
                       data-testid="upgrade-markas-btn"
                       disabled={!canUpgradeMainBase}
-                      onClick={() => onUpgradeBuildingLevel?.(mainBase.id)}
-                      className={canUpgradeMainBase ? 'afterfall-glow-pulse' : ''}
+                      onClick={() => {
+                        setConfirmRequest({
+                          title: `Upgrade Markas ke Lv.${nextBaseTierSpec.level} (${nextBaseTierSpec.tier})?`,
+                          message: `Material markas akan digunakan dan kapasitas ketahanan rumah meningkat.`,
+                          details: [
+                            ...nextBaseTierSpec.cost.map((c) => {
+                              const name = INDONESIAN_ITEMS[c.itemCode]?.name || c.itemCode;
+                              return `${c.quantity}x ${name}`;
+                            }),
+                            `HP Maks Baru: ${nextBaseTierSpec.maxHealth}`,
+                          ],
+                          confirmLabel: `Upgrade Lv.${nextBaseTierSpec.level}`,
+                          variant: 'amber',
+                          onConfirm: () => onUpgradeBuildingLevel?.(mainBase.id),
+                        });
+                      }}
                     >
                       Upgrade Rumah ke Lv.{nextBaseTierSpec.level} ({nextBaseTierSpec.tier})
                     </GameButton>
@@ -1394,6 +1422,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
           </div>
         )}
       </div>
+      <ConfirmActionModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </GameModal>
   );
 };

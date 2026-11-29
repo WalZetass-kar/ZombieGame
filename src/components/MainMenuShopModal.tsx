@@ -11,7 +11,7 @@ import {
   RotateCcw,
   RotateCw,
   Shield,
-  Sparkles,
+  Sliders,
 } from 'lucide-react';
 import {
   CAMPAIGN_CHAPTERS,
@@ -27,6 +27,7 @@ import { soundEngine } from '../game/sound';
 import { CharacterAppearance, CompassDirection8 } from '../game/types';
 import { MainMenuTabBar, MainMenuTabId } from './MainMenuTabBar';
 import { CharacterPreviewPose, PixelCharacterPreview } from './PixelCharacterPreview';
+import { ConfirmActionModal, ConfirmActionRequest } from './ui/ConfirmActionModal';
 import { GameButton, GameTabs, StatBar } from './ui/GameUI';
 
 const COMPASS_ORDER: CompassDirection8[] = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'];
@@ -86,8 +87,73 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
   );
   const [dirIndex, setDirIndex] = useState(1);
   const [previewPose, setPreviewPose] = useState<CharacterPreviewPose>('idle');
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmActionRequest | null>(null);
 
   if (!isOpen) return null;
+
+  const confirmWeaponPurchase = (itemCode: string, price: number, name: string) => {
+    setConfirmRequest({
+      title: `Beli ${name}?`,
+      message: `Konfirmasi pembelian ${name} menggunakan saldo KPN.`,
+      details: [
+        `Harga: ${price} KPN`,
+        `Saldo saat ini: ${profile.coins} KPN`,
+        `Sisa saldo setelah beli: ${Math.max(0, profile.coins - price)} KPN`,
+      ],
+      confirmLabel: `Beli (${price} KPN)`,
+      variant: 'primary',
+      onConfirm: () => {
+        soundEngine.playPickupOrCraft();
+        onBuyWeapon(itemCode, price);
+      },
+    });
+  };
+
+  const confirmOutfitPurchase = (
+    outfitId: string,
+    price: number,
+    name: string,
+    patch: Partial<CharacterAppearance>
+  ) => {
+    setConfirmRequest({
+      title: `Beli Kostum ${name}?`,
+      message: `Kostum akan terbuka permanen dan langsung dipakai oleh survivormu.`,
+      details: [
+        `Harga: ${price} KPN`,
+        `Saldo saat ini: ${profile.coins} KPN`,
+        `Sisa saldo setelah beli: ${Math.max(0, profile.coins - price)} KPN`,
+      ],
+      confirmLabel: `Beli Kostum (${price} KPN)`,
+      variant: 'primary',
+      onConfirm: () => {
+        soundEngine.playPickupOrCraft();
+        onBuyOutfit(outfitId, price, patch);
+      },
+    });
+  };
+
+  const confirmUpgradePurchase = (
+    key: keyof PermanentUpgradesState,
+    price: number,
+    name: string,
+    curLv: number,
+    bonus: string
+  ) => {
+    setConfirmRequest({
+      title: `Upgrade ${name} ke Lv.${curLv + 1}?`,
+      message: `Peningkatan stat permanen akan berlaku di setiap mode permainan.`,
+      details: [
+        `Efek tambahan: ${bonus}`,
+        `Biaya: ${price} KPN (Sisa: ${Math.max(0, profile.coins - price)} KPN)`,
+      ],
+      confirmLabel: `Upgrade (${price} KPN)`,
+      variant: 'amber',
+      onConfirm: () => {
+        soundEngine.playSkillLevelUp(true);
+        onBuyUpgrade(key, price);
+      },
+    });
+  };
 
   const selectedWeaponOffer =
     MAIN_MENU_SHOP_WEAPONS.find((w) => w.itemCode === selectedWeaponCode) || MAIN_MENU_SHOP_WEAPONS[0];
@@ -172,8 +238,7 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
               height={310}
               className="w-full block bg-[#090b0d]"
             />
-            <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/85 border border-white/15 text-[10px] font-mono text-[#fde047] font-bold flex items-center gap-1.5">
-              <span>{tab === 'weapons' ? selectedWeaponDef?.icon : tab === 'outfits' ? '👕' : '⚡'}</span>
+            <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/85 border border-white/15 text-[10px] font-mono text-[#ebe6dc] font-bold flex items-center gap-1.5">
               <span>
                 {tab === 'weapons'
                   ? selectedWeaponDef?.name
@@ -312,12 +377,15 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
                   <GameButton
                     size="sm"
                     fullWidth
-                    variant={profile.coins >= selectedWeaponOffer.price ? 'amber' : 'secondary'}
+                    variant={profile.coins >= selectedWeaponOffer.price ? 'primary' : 'secondary'}
                     disabled={profile.coins < selectedWeaponOffer.price}
                     data-testid="shop-preview-buy-btn"
                     onClick={() => {
-                      soundEngine.playPickupOrCraft();
-                      onBuyWeapon(selectedWeaponOffer.itemCode, selectedWeaponOffer.price);
+                      confirmWeaponPurchase(
+                        selectedWeaponOffer.itemCode,
+                        selectedWeaponOffer.price,
+                        selectedWeaponDef.name
+                      );
                     }}
                   >
                     {profile.coins >= selectedWeaponOffer.price
@@ -375,11 +443,15 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
                 <GameButton
                   size="sm"
                   fullWidth
-                  variant={profile.coins >= selectedOutfitOffer.price ? 'amber' : 'secondary'}
+                  variant={profile.coins >= selectedOutfitOffer.price ? 'primary' : 'secondary'}
                   disabled={profile.coins < selectedOutfitOffer.price}
                   onClick={() => {
-                    soundEngine.playPickupOrCraft();
-                    onBuyOutfit(selectedOutfitOffer.id, selectedOutfitOffer.price, selectedOutfitOffer.patch);
+                    confirmOutfitPurchase(
+                      selectedOutfitOffer.id,
+                      selectedOutfitOffer.price,
+                      selectedOutfitOffer.name,
+                      selectedOutfitOffer.patch
+                    );
                   }}
                 >
                   {profile.coins >= selectedOutfitOffer.price
@@ -392,22 +464,22 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
 
           {tab === 'upgrades' && (
             <div className="p-3.5 bg-[#121814] border border-[#29362d] rounded-lg space-y-2 font-mono text-xs">
-              <div className="text-[#fde047] font-bold flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4" />
+              <div className="text-[#ebe6dc] font-bold flex items-center gap-1.5">
+                <Sliders className="w-4 h-4 text-[#dc2626]" />
                 <span>RINGKASAN BONUS PERMANEN AKTIF</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                 <div className="px-2 py-1 rounded bg-[#0c100d] border border-[#232e26]">
-                  ❤️ Max HP: <strong className="text-[#86efac]">+{profile.upgrades.hpLv * 20}</strong>
+                  Max HP: <strong className="text-[#86efac]">+{profile.upgrades.hpLv * 20}</strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#0c100d] border border-[#232e26]">
-                  ⚡ Stamina: <strong className="text-[#fde047]">+{profile.upgrades.staminaLv * 15}</strong>
+                  Stamina: <strong className="text-[#fde047]">+{profile.upgrades.staminaLv * 15}</strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#0c100d] border border-[#232e26]">
-                  🎒 Tas: <strong className="text-[#7dd3fc]">+{profile.upgrades.carryLv * 8} kg</strong>
+                  Tas: <strong className="text-[#cbd5e1]">+{profile.upgrades.carryLv * 8} kg</strong>
                 </div>
                 <div className="px-2 py-1 rounded bg-[#0c100d] border border-[#232e26]">
-                  ⚔️ Damage: <strong className="text-[#fca5a5]">+{profile.upgrades.damageLv * 12}%</strong>
+                  Damage: <strong className="text-[#fca5a5]">+{profile.upgrades.damageLv * 12}%</strong>
                 </div>
               </div>
             </div>
@@ -497,9 +569,8 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
                             disabled={!canAfford}
                             onClick={(e) => {
                               e.stopPropagation();
-                              soundEngine.playPickupOrCraft();
                               setSelectedWeaponCode(offer.itemCode);
-                              onBuyWeapon(offer.itemCode, offer.price);
+                              confirmWeaponPurchase(offer.itemCode, offer.price, def.name);
                             }}
                           >
                             {offer.price} KPN
@@ -565,9 +636,8 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
                           disabled={!canAfford}
                           onClick={(e) => {
                             e.stopPropagation();
-                            soundEngine.playPickupOrCraft();
                             setSelectedOutfitId(outfit.id);
-                            onBuyOutfit(outfit.id, outfit.price, outfit.patch);
+                            confirmOutfitPurchase(outfit.id, outfit.price, outfit.name, outfit.patch);
                           }}
                         >
                           {outfit.price} KPN
@@ -620,8 +690,7 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
                           variant={canAfford ? 'amber' : 'secondary'}
                           disabled={!canAfford}
                           onClick={() => {
-                            soundEngine.playSkillLevelUp(true);
-                            onBuyUpgrade(u.key, nextPrice);
+                            confirmUpgradePurchase(u.key, nextPrice, u.name, curLv, u.bonusPerLevel);
                           }}
                         >
                           Upgrade · {nextPrice} KPN
@@ -635,6 +704,7 @@ export const MainMenuShopModal: React.FC<MainMenuShopModalProps> = ({
           </div>
         </section>
       </div>
+      <ConfirmActionModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </div>
   );
 };
@@ -793,17 +863,17 @@ export const LevelSelectionModal: React.FC<LevelSelectionModalProps> = ({
                   <p className="text-[11px] font-mono text-[#a8a29e] leading-snug">{spec.subtitle}</p>
                   <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-mono">
                     <span className="px-1.5 py-0.5 bg-[#0b0f0d] border border-[#28322b] rounded text-[#fca5a5]">
-                      🎯 Target: {spec.zombieTarget} Zombie
+                      Target: {spec.zombieTarget} Zombie
                     </span>
                     <span className="px-1.5 py-0.5 bg-[#241313] border border-[#7f1d1d] rounded text-[#f87171]">
-                      💀 {spec.bossName} ({spec.bossHp} HP)
+                      Boss: {spec.bossName} ({spec.bossHp} HP)
                     </span>
                     <span className="px-1.5 py-0.5 bg-[#261d0a] border border-[#a16207] rounded text-[#fde047]">
-                      🪙 +{spec.rewardCoins} KPN
+                      +{spec.rewardCoins} KPN
                     </span>
                     {rewardDef && (
                       <span className="px-1.5 py-0.5 bg-[#121f18] border border-[#2e523a] rounded text-[#86efac]">
-                        {rewardDef.icon} {rewardDef.name}
+                        {rewardDef.name}
                       </span>
                     )}
                   </div>

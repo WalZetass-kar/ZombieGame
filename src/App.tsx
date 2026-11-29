@@ -45,6 +45,25 @@ import {
 } from './lib/socialSquadService';
 import { SquadLobbyPanel } from './components/SquadLobbyPanel';
 import { getApiUrl, getWsUrl } from './lib/endpoints';
+import { auth } from './lib/firebase';
+import {
+  CloudMpSelfProfile,
+  buildLocalMatchSession,
+  createCloudMpParty,
+  createLocalPracticeMpParty,
+  joinCloudMpPartyByCode,
+  kickCloudMpMember,
+  leaveCloudMpParty,
+  respondCloudMpInvite,
+  searchCloudMpPlayers,
+  sendCloudMpInvite,
+  startCloudMpMatch,
+  subscribeCloudMpFriendsAndInvites,
+  subscribeCloudMpParty,
+  toggleCloudMpReady,
+  updateCloudMpPartyConfig,
+  updateLocalPracticePartyConfig,
+} from './lib/mpFirestoreTransport';
 import { getSpriteAtlasMode, setSpriteAtlasMode, SpriteAtlasMode } from './game/spriteAtlasLoader';
 import {
   IsometricEngine,
@@ -232,6 +251,8 @@ import {
   unlockNextCampaignLevel,
 } from './game/campaignShopSystem';
 import { GameButton, GameModal } from './components/ui/GameUI';
+import { ConfirmActionModal, ConfirmActionRequest } from './components/ui/ConfirmActionModal';
+import type { MpLobbyTransportMode } from './components/MultiplayerLobbyScreen';
 import {
   canClaimDailyReward,
   claimDailyRewardState,
@@ -239,6 +260,7 @@ import {
   createInitialDailyRewardState,
   createInitialStageModeState,
   createInitialSurvivorProgression,
+  mergeDailyRewardStates,
   unlockSurvivorPerk,
 } from './game/progressionSystem';
 import {
@@ -268,6 +290,28 @@ function resolveOutbreakPrepSeconds(defaultSec = 180): number {
     }
   }
   return defaultSec;
+}
+
+function getDailyRewardStorageKey(acctKey?: string | null): string {
+  const clean = (acctKey || 'offline_local').trim().toLowerCase() || 'offline_local';
+  return `pz_daily_reward_${clean}`;
+}
+
+function readMergedDailyReward(acctKey?: string | null): DailyRewardState {
+  let merged = createInitialDailyRewardState();
+  if (typeof window === 'undefined') return merged;
+  for (const key of ['pz_daily_reward', getDailyRewardStorageKey(acctKey)]) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        const parsed = { ...createInitialDailyRewardState(), ...JSON.parse(raw) } as DailyRewardState;
+        merged = mergeDailyRewardStates(merged, parsed);
+      }
+    } catch {
+      // ignore corrupted storage entry
+    }
+  }
+  return merged;
 }
 import {
   cancelCraftQueueItem,
@@ -453,6 +497,10 @@ export default function App() {
   const [mpSentInviteStatus, setMpSentInviteStatus] = useState<Record<string, MpInvitationStatus>>({});
   const [mpStartError, setMpStartError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [mpLobbyNotice, setMpLobbyNotice] = useState<string | null>(null);
+  const [mpTransportMode, setMpTransportMode] = useState<MpLobbyTransportMode>('connecting');
+  const mpTransportModeRef = useRef<MpLobbyTransportMode>('connecting');
+  const [appConfirmRequest, setAppConfirmRequest] = useState<ConfirmActionRequest | null>(null);
+  const [openAuthSignal, setOpenAuthSignal] = useState(0);
   const [mpInviteCountdownTick, setMpInviteCountdownTick] = useState(Date.now());
   const mpPartyRef = useRef<MpPartyState | null>(null);
   const [friendsList, setFriendsList] = useState<SocialUserProfile[]>([]);
@@ -560,16 +608,11 @@ export default function App() {
     },
     []
   );
-  const [dailyReward, setDailyReward] = useState<DailyRewardState>(() => {
-    if (typeof window === 'undefined') return createInitialDailyRewardState();
-    try {
-      const raw = window.localStorage.getItem('pz_daily_reward');
-      if (raw) return { ...createInitialDailyRewardState(), ...JSON.parse(raw) };
-    } catch {
-      // ignore
-    }
-    return createInitialDailyRewardState();
-  });
+  const [dailyReward, setDailyReward] = useState<DailyRewardState>(() => readMergedDailyReward());
+  const dailyRewardRef = useRef<DailyRewardState>(dailyReward);
+  useEffect(() => {
+    dailyRewardRef.current = dailyReward;
+  }, [dailyReward]);
 
   const [craftingInitialTab, setCraftingInitialTab] = useState<CraftingModalTab>('crafting');
   const [inventoryInitialTab, setInventoryInitialTab] = useState<InventoryRightTab>('loot');
@@ -777,7 +820,7 @@ export default function App() {
     baseGenerator: createInitialGeneratorState(),
     activeFoodBuffs: [],
     worldPings: [],
-    dailyReward: createInitialDailyRewardState(),
+    dailyReward: readMergedDailyReward(),
     worldSeed: DEFAULT_WORLD_SEED,
     gameMode: 'survival',
     worldConfig: DEFAULT_WORLD_CONFIG,
@@ -868,7 +911,10 @@ export default function App() {
       bossEventState: sim.bossEventState || createInitialBossEventState(),
       flashlightBattery: sim.flashlightBattery ?? 100,
       activeFoodBuffs: sim.activeFoodBuffs || [],
-      dailyReward,
+      dailyReward: mergeDailyRewardStates(
+        sim.dailyReward || createInitialDailyRewardState(),
+        dailyRewardRef.current
+      ),
       containers: (sim.containers || []).filter((c) => !c.id.startsWith('chk_')),
       buildingsState: sim.buildings.map((b) => ({
         id: b.id,
@@ -1222,14 +1268,21 @@ export default function App() {
       sim.activeFoodBuffs = sp.activeFoodBuffs as SimulationSharedState['activeFoodBuffs'];
     }
     if (sp.dailyReward && typeof sp.dailyReward === 'object') {
-      const dr = {
+      const incomingDr = {
         ...createInitialDailyRewardState(),
         ...(sp.dailyReward as Partial<DailyRewardState>),
       };
-      sim.dailyReward = dr;
-      setDailyReward(dr);
+      const mergedDr = mergeDailyRewardStates(
+        mergeDailyRewardStates(readMergedDailyReward(userEmailRef.current), dailyRewardRef.current),
+        incomingDr
+      );
+      sim.dailyReward = mergedDr;
+      dailyRewardRef.current = mergedDr;
+      setDailyReward(mergedDr);
       try {
-        window.localStorage.setItem('pz_daily_reward', JSON.stringify(dr));
+        const serialized = JSON.stringify(mergedDr);
+        window.localStorage.setItem('pz_daily_reward', serialized);
+        window.localStorage.setItem(getDailyRewardStorageKey(userEmailRef.current), serialized);
       } catch {
         // ignore
       }
@@ -1912,6 +1965,147 @@ export default function App() {
     };
   }, []);
 
+  const buildSelfCloudProfile = useCallback((): CloudMpSelfProfile => {
+    const base = buildMpIdentifyPayload();
+    return {
+      playerId: String(firebaseUidRef.current || base.playerId),
+      username: base.username,
+      survivorName: base.survivorName,
+      profession: base.profession,
+      level: base.level,
+      appearance: base.appearance,
+      equippedWeaponCode: base.equippedWeaponCode,
+      hasArmor: base.hasArmor,
+      hasHelmet: base.hasHelmet,
+      hasBackpack: base.hasBackpack,
+    };
+  }, [buildMpIdentifyPayload]);
+
+  const launchMpMatchSession = useCallback(
+    (sess: MpMatchSession, nextParty?: MpPartyState | null, activeWsSocket?: WebSocket | null) => {
+      const sim = simRef.current;
+      const modeDef = getMpGameMode(sess.modeId);
+      const mapDef = getMpMap(sess.mapId);
+      const selfId = String(firebaseUidRef.current || mpPlayerIdRef.current);
+      const myPart =
+        sess.participants.find((p) => p.playerId === selfId || p.playerId === mpPlayerIdRef.current) ||
+        sess.participants[0];
+      const mods = getWorldGameplayModifiers(DEFAULT_WORLD_CONFIG);
+      const freshBuildings = generateInitialBuildings();
+      const freshContainers = applyLootFrequencyToContainers(
+        generateInitialContainers(),
+        DEFAULT_WORLD_CONFIG.lootFrequency
+      );
+      sim.buildings = freshBuildings;
+      sim.containers = freshContainers;
+      sim.vehicles = generateInitialVehicles();
+      sim.resourceNodes = generateWorldResourceNodes(freshBuildings);
+      const stream = syncActiveWorldChunks({
+        worldSeed: sess.seed,
+        playerX: myPart.spawnX,
+        playerZ: myPart.spawnZ,
+        loadedChunkKeys: [],
+        chunkDeltas: {},
+        buildings: freshBuildings,
+        resourceNodes: sim.resourceNodes,
+        containers: freshContainers,
+        chunkProps: [],
+        boundMin: mods.boundMin,
+        boundMax: mods.boundMax,
+        lootQtyMult: mods.lootQtyMult,
+      });
+      sim.loadedChunkKeys = stream.loadedChunkKeys;
+      sim.resourceNodes = stream.resourceNodes;
+      sim.containers = stream.containers;
+      sim.chunkProps = stream.chunkProps;
+      sim.worldSeed = sess.seed;
+      sim.gameMode = sess.modeId === 'horde_mode' ? 'horde' : 'survival';
+      setGameMode(sim.gameMode);
+      sim.playerX = myPart.spawnX;
+      sim.playerZ = myPart.spawnZ;
+      sim.currentLocationId = mapDef.locationId;
+      sim.currentLocationName = mapDef.name;
+      sim.visitedLocations = [mapDef.locationId];
+      sim.dayCount = 1;
+      sim.timeOfDay = 8.5;
+      sim.weather = sess.mapId === 'dark_forest' ? 'Kabut' : 'Cerah';
+      sim.zombies = [];
+      sim.outbreakState = createInitialOutbreakState(
+        sess.prepSeconds,
+        sess.warningLeadSeconds,
+        myPart.spawnX,
+        myPart.spawnZ
+      );
+      sim.npcs = createExpandedNPCs();
+      sim.quests = createInitialQuests();
+      sim.dynamicEvents = createInitialWorldEvents();
+      sim.remotePlayers = {};
+      sim.deathDropMarkers = [];
+      sim.squadWiped = false;
+      sim.attributes = {
+        health: 100,
+        hunger: 94,
+        thirst: 95,
+        fatigue: 6,
+        stamina: 100,
+        stress: 4,
+        panic: 0,
+        bodyTemp: 36.8,
+        infection: 0,
+        pain: 0,
+        bleeding: false,
+        isSakit: false,
+        rainExposureSeconds: 0,
+      };
+      sim.inventory = generateInitialInventory();
+      sim.vitalLifecycle = createInitialVitalLifecycle(sim.difficulty);
+      sim.cameraZoom = clamp(controlSettingsRef.current.defaultCameraZoom || 1.18, 0.62, 2.85);
+
+      activeRoomCodeRef.current = sess.roomId;
+      setActiveRoomCode(sess.roomCode);
+      setConnectedServerId(sess.roomId);
+      setActiveServerName(`${mapDef.name} · ${modeDef.name}`);
+      if (nextParty) setMpParty(nextParty);
+
+      const hasArm = sim.inventory.some(
+        (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
+      );
+      const hasHelm = sim.inventory.some(
+        (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
+      );
+      const hasPack = sim.inventory.some(
+        (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
+      );
+      const sock = activeWsSocket || wsRef.current;
+      if (sock && sock.readyState === WebSocket.OPEN) {
+        sock.send(
+          JSON.stringify({
+            type: 'player:join',
+            username: characterNameRef.current || myPart.username,
+            roomId: sess.roomId,
+            roomCode: sess.roomCode,
+            x: myPart.spawnX,
+            z: myPart.spawnZ,
+            shirtColor: appearanceRef.current.shirtColor,
+            appearance: appearanceRef.current,
+            hasArmor: hasArm,
+            hasHelmet: hasHelm,
+            hasBackpack: hasPack,
+            partyRole: myPart.role,
+          })
+        );
+      }
+
+      setMpLobbyOpen(false);
+      setShowSplash(false);
+      setLoadingProgress(100);
+      setGameState('playing');
+      pushToast(sim, `Sektor ${mapDef.name} siap. Zona Tenang (${sess.prepSeconds}s sebelum wabah)!`, 'success');
+      handleHudTickRef.current();
+    },
+    []
+  );
+
   const openMultiplayerLobby = useCallback(() => {
     setMpStartError(null);
     setMpLobbyNotice(null);
@@ -1920,13 +2114,113 @@ export default function App() {
     setLevelSelectOpen(false);
     setSquadLobbyOpen(false);
     setMpLobbyOpen(true);
-    sendMpWs(buildMpIdentifyPayload());
-    sendMpWs({
-      type: 'mp:lobby_enter',
-      playerId: mpPlayerIdRef.current,
-      username: characterNameRef.current || 'Survivor',
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      mpTransportModeRef.current = 'ws';
+      setMpTransportMode('ws');
+      sendMpWs(buildMpIdentifyPayload());
+      sendMpWs({
+        type: 'mp:lobby_enter',
+        playerId: mpPlayerIdRef.current,
+        username: characterNameRef.current || 'Survivor',
+      });
+    } else if (firebaseUidRef.current && auth.currentUser) {
+      mpTransportModeRef.current = 'firestore';
+      setMpTransportMode('firestore');
+      if (!mpPartyRef.current) {
+        void createCloudMpParty(buildSelfCloudProfile())
+          .then((created) => {
+            if (created) {
+              setMpParty(created);
+            } else {
+              mpTransportModeRef.current = 'local';
+              setMpTransportMode('local');
+            }
+          })
+          .catch(() => {
+            mpTransportModeRef.current = 'local';
+            setMpTransportMode('local');
+          });
+      }
+    } else {
+      mpTransportModeRef.current = 'connecting';
+      setMpTransportMode('connecting');
+    }
+  }, [buildMpIdentifyPayload, buildSelfCloudProfile, sendMpWs]);
+
+  // Dual-Transport Watchdog: if WS unavailable on Vercel static deploy, switch out of Connecting cleanly
+  useEffect(() => {
+    if (!mpLobbyOpen) return;
+    if (wsConnected) {
+      mpTransportModeRef.current = 'ws';
+      setMpTransportMode('ws');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+      if (firebaseUidRef.current && auth.currentUser) {
+        mpTransportModeRef.current = 'firestore';
+        setMpTransportMode('firestore');
+        if (!mpPartyRef.current) {
+          void createCloudMpParty(buildSelfCloudProfile())
+            .then((created) => {
+              if (created) setMpParty(created);
+              else {
+                mpTransportModeRef.current = 'local';
+                setMpTransportMode('local');
+              }
+            })
+            .catch(() => {
+              mpTransportModeRef.current = 'local';
+              setMpTransportMode('local');
+            });
+        }
+      } else {
+        mpTransportModeRef.current = 'local';
+        setMpTransportMode('local');
+      }
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [mpLobbyOpen, wsConnected, firebaseUid, buildSelfCloudProfile]);
+
+  // Cloud Firestore Lobby & Invites realtime listeners (active whenever WS is unavailable)
+  useEffect(() => {
+    if (wsConnected || !firebaseUid || !auth.currentUser) return;
+    const unsubSocial = subscribeCloudMpFriendsAndInvites(firebaseUid, {
+      onFriends: setMpFriends,
+      onInvites: setMpPendingInvites,
     });
-  }, [buildMpIdentifyPayload, sendMpWs]);
+    return unsubSocial;
+  }, [wsConnected, firebaseUid]);
+
+  useEffect(() => {
+    if (mpTransportMode !== 'firestore' || !mpParty?.code || !firebaseUid) return;
+    return subscribeCloudMpParty(mpParty.code, firebaseUid, {
+      onParty: (nextParty) => {
+        if (nextParty) setMpParty(nextParty);
+      },
+      onMatchSpawn: (sess, nextParty) => {
+        launchMpMatchSession(sess, nextParty, null);
+      },
+      onKicked: () => {
+        setMpParty(null);
+        setMpLobbyOpen(false);
+        pushToast(simRef.current, 'Kamu dikeluarkan dari lobby.', 'warning');
+      },
+    });
+  }, [mpTransportMode, mpParty?.code, firebaseUid, launchMpMatchSession]);
+
+  // In-game Cloud Firestore remote player positions when using Firestore MP party
+  useEffect(() => {
+    if (gameState !== 'playing' || mpTransportMode !== 'firestore' || !activeRoomCode || !firebaseUid) {
+      return;
+    }
+    return subscribeSquadInGamePositions(activeRoomCode, firebaseUid, (remotes) => {
+      simRef.current.remotePlayers = {
+        ...simRef.current.remotePlayers,
+        ...remotes,
+      };
+    });
+  }, [gameState, mpTransportMode, activeRoomCode, firebaseUid]);
 
   // Stable Persistent WebSocket Co-op & Lobby Connection (auto-reconnect on drop)
   useEffect(() => {
@@ -1949,6 +2243,8 @@ export default function App() {
           }
           reconnectDelay = 600;
           setWsConnected(true);
+          mpTransportModeRef.current = 'ws';
+          setMpTransportMode('ws');
           socket?.send(JSON.stringify(buildMpIdentifyPayload()));
           if (activeRoomCodeRef.current) {
             const sim = simRef.current;
@@ -2031,7 +2327,7 @@ export default function App() {
               if (msg.message) setMpLobbyNotice(String(msg.message));
             } else if (msg.type === 'mp:host_migrated') {
               if (msg.party) setMpParty(msg.party);
-              setMpLobbyNotice('Host sebelumnya keluar — Host Lobby berpindah otomatis.');
+              setMpLobbyNotice('Host sebelumnya keluar. Host Lobby berpindah otomatis.');
             } else if (msg.type === 'mp:kicked') {
               setMpParty(null);
               setMpLobbyOpen(false);
@@ -2060,122 +2356,7 @@ export default function App() {
               );
               setGameState('loading');
             } else if (msg.type === 'mp:match_spawn' && msg.matchSession) {
-              const sess = msg.matchSession as MpMatchSession;
-              const modeDef = getMpGameMode(sess.modeId);
-              const mapDef = getMpMap(sess.mapId);
-              const myPart =
-                sess.participants.find((p) => p.playerId === mpPlayerIdRef.current) ||
-                sess.participants[0];
-              const mods = getWorldGameplayModifiers(DEFAULT_WORLD_CONFIG);
-              const freshBuildings = generateInitialBuildings();
-              const freshContainers = applyLootFrequencyToContainers(
-                generateInitialContainers(),
-                DEFAULT_WORLD_CONFIG.lootFrequency
-              );
-              sim.buildings = freshBuildings;
-              sim.containers = freshContainers;
-              sim.vehicles = generateInitialVehicles();
-              sim.resourceNodes = generateWorldResourceNodes(freshBuildings);
-              const stream = syncActiveWorldChunks({
-                worldSeed: sess.seed,
-                playerX: myPart.spawnX,
-                playerZ: myPart.spawnZ,
-                loadedChunkKeys: [],
-                chunkDeltas: {},
-                buildings: freshBuildings,
-                resourceNodes: sim.resourceNodes,
-                containers: freshContainers,
-                chunkProps: [],
-                boundMin: mods.boundMin,
-                boundMax: mods.boundMax,
-                lootQtyMult: mods.lootQtyMult,
-              });
-              sim.loadedChunkKeys = stream.loadedChunkKeys;
-              sim.resourceNodes = stream.resourceNodes;
-              sim.containers = stream.containers;
-              sim.chunkProps = stream.chunkProps;
-              sim.worldSeed = sess.seed;
-              sim.gameMode = sess.modeId === 'horde_mode' ? 'horde' : 'survival';
-              setGameMode(sim.gameMode);
-              sim.playerX = myPart.spawnX;
-              sim.playerZ = myPart.spawnZ;
-              sim.currentLocationId = mapDef.locationId;
-              sim.currentLocationName = mapDef.name;
-              sim.visitedLocations = [mapDef.locationId];
-              sim.dayCount = 1;
-              sim.timeOfDay = 8.5;
-              sim.weather = sess.mapId === 'dark_forest' ? 'Kabut' : 'Cerah';
-              // Begin peaceful zombie-free! First zombie horde attacks after prepSeconds!
-              sim.zombies = [];
-              sim.outbreakState = createInitialOutbreakState(
-                sess.prepSeconds,
-                sess.warningLeadSeconds,
-                myPart.spawnX,
-                myPart.spawnZ
-              );
-              sim.npcs = createExpandedNPCs();
-              sim.quests = createInitialQuests();
-              sim.dynamicEvents = createInitialWorldEvents();
-              sim.remotePlayers = {};
-              sim.deathDropMarkers = [];
-              sim.squadWiped = false;
-              sim.attributes = {
-                health: 100,
-                hunger: 94,
-                thirst: 95,
-                fatigue: 6,
-                stamina: 100,
-                stress: 4,
-                panic: 0,
-                bodyTemp: 36.8,
-                infection: 0,
-                pain: 0,
-                bleeding: false,
-                isSakit: false,
-                rainExposureSeconds: 0,
-              };
-              sim.inventory = generateInitialInventory();
-              sim.vitalLifecycle = createInitialVitalLifecycle(sim.difficulty);
-              sim.cameraZoom = clamp(controlSettingsRef.current.defaultCameraZoom || 1.18, 0.62, 2.85);
-
-              activeRoomCodeRef.current = sess.roomId;
-              setActiveRoomCode(sess.roomCode);
-              setConnectedServerId(sess.roomId);
-              setActiveServerName(`${mapDef.name} · ${modeDef.name}`);
-              if (msg.party) setMpParty(msg.party);
-
-              const hasArm = sim.inventory.some(
-                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
-              );
-              const hasHelm = sim.inventory.some(
-                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
-              );
-              const hasPack = sim.inventory.some(
-                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
-              );
-              socket?.send(
-                JSON.stringify({
-                  type: 'player:join',
-                  username: characterNameRef.current || myPart.username,
-                  roomId: sess.roomId,
-                  roomCode: sess.roomCode,
-                  x: myPart.spawnX,
-                  z: myPart.spawnZ,
-                  shirtColor: appearanceRef.current.shirtColor,
-                  appearance: appearanceRef.current,
-                  hasArmor: hasArm,
-                  hasHelmet: hasHelm,
-                  hasBackpack: hasPack,
-                  partyRole: myPart.role,
-                })
-              );
-
-              setMpLobbyOpen(false);
-              setShowSplash(false);
-              setLoadingProgress(100);
-              setGameState('playing');
-              pushToast(sim, `Sektor ${mapDef.name} siap — Zona Tenang (${sess.prepSeconds}s sebelum wabah)!`, 'success');
-              handleHudTickRef.current();
+              launchMpMatchSession(msg.matchSession as MpMatchSession, msg.party || null, socket);
             } else if (msg.type === 'outbreak:synced' && msg.outbreakState) {
               sim.outbreakState = msg.outbreakState;
             } else if (msg.type === 'player:joined' && msg.player) {
@@ -2205,7 +2386,7 @@ export default function App() {
               sim.remotePlayers[msg.id].vitalStatus = 'downed';
               sim.remotePlayers[msg.id].bleedoutSeconds = msg.bleedoutSeconds || 30;
             }
-            pushToast(sim, `${msg.username || 'Teammate'} Down — Revive!`, 'critical');
+            pushToast(sim, `${msg.username || 'Teammate'} Down: Revive!`, 'critical');
           } else if (msg.type === 'player:revived') {
             if (msg.targetPlayerId && sim.remotePlayers[msg.targetPlayerId]) {
               sim.remotePlayers[msg.targetPlayerId].vitalStatus = 'alive';
@@ -2381,7 +2562,7 @@ export default function App() {
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [buildMpIdentifyPayload]);
+  }, [buildMpIdentifyPayload, launchMpMatchSession]);
 
   // Keep server identity & appearance synchronized when user customizes character
   useEffect(() => {
@@ -3359,7 +3540,7 @@ export default function App() {
     sim.vitalLifecycle.bleedoutSeconds = 0;
     sim.animState = 'Idle';
     setGameState('playing');
-    pushToast(sim, 'Respawned — Recover Death Bag', 'warning');
+    pushToast(sim, 'Respawned: Recover Death Bag', 'warning');
     persistLocalSave();
     handleHudTick();
   };
@@ -4066,7 +4247,7 @@ export default function App() {
     soundEngine.playSkillLevelUp(true);
     pushToast(sim, `Rumah Markas berubah ke Lv.${res.newLevel} (${res.newTier})!`, 'success');
     triggerCelebrationBanner(
-      `🏠 RUMAH MARKAS LV.${res.newLevel} — ${res.newTier.toUpperCase()}!`,
+      `RUMAH MARKAS LV.${res.newLevel}: ${res.newTier.toUpperCase()}!`,
       `Max HP ${res.updatedBuilding.maxHealth} · ${res.updatedBuilding.turretLevel || 0} Auto-Turret · +45 XP`,
       'amber'
     );
@@ -4661,7 +4842,7 @@ export default function App() {
       sim.playerZ = -6.8;
       setActiveModal('none');
       setGameState('playing');
-      pushToast(sim, `MODE STAGE DEFENSE — LEVEL ${lv} SIAP!`, 'warning');
+      pushToast(sim, `MODE STAGE DEFENSE: LEVEL ${lv} SIAP!`, 'warning');
       handleHudTick();
     },
     [handleHudTick]
@@ -5078,10 +5259,27 @@ export default function App() {
     [characterName, handleHudTick]
   );
 
+  useEffect(() => {
+    const merged = mergeDailyRewardStates(
+      readMergedDailyReward(userEmail),
+      dailyRewardRef.current
+    );
+    dailyRewardRef.current = merged;
+    simRef.current.dailyReward = merged;
+    setDailyReward(merged);
+  }, [userEmail]);
+
   const handleClaimDailyReward = useCallback(() => {
     const sim = simRef.current;
-    const res = claimDailyRewardState(dailyReward);
+    const latestCurrent = mergeDailyRewardStates(
+      readMergedDailyReward(userEmailRef.current),
+      dailyRewardRef.current
+    );
+    const res = claimDailyRewardState(latestCurrent);
     if (!res.ok || !res.tier) {
+      dailyRewardRef.current = latestCurrent;
+      sim.dailyReward = latestCurrent;
+      setDailyReward(latestCurrent);
       pushToast(sim, 'Hadiah harian hari ini sudah diklaim!', 'info');
       return;
     }
@@ -5098,7 +5296,7 @@ export default function App() {
         unlockedWeapons.push(bonus.itemCode);
       }
     }
-    // Credit Daily KPN coins & unlocked weapon/gear rewards to Main Menu Meta Profile too so players can spend right away!
+    // Credit Daily KPN coins & unlocked weapon/gear rewards to Main Menu Meta Profile immediately
     setMetaProfile((prev) =>
       savePersistentMetaProfile({
         ...prev,
@@ -5107,10 +5305,14 @@ export default function App() {
       })
     );
     awardSurvivorXpToSim(sim, tier.xp, `Hadiah Harian Hari ${tier.day}`);
+    // Synchronously update refs + storage BEFORE persistLocalSave / cloud upload so refresh never reverts claim
+    dailyRewardRef.current = res.next;
     sim.dailyReward = res.next;
     setDailyReward(res.next);
     try {
-      window.localStorage.setItem('pz_daily_reward', JSON.stringify(res.next));
+      const serialized = JSON.stringify(res.next);
+      window.localStorage.setItem('pz_daily_reward', serialized);
+      window.localStorage.setItem(getDailyRewardStorageKey(userEmailRef.current), serialized);
     } catch {
       // ignore
     }
@@ -5123,8 +5325,17 @@ export default function App() {
       'success'
     );
     persistLocalSave();
+    if (firebaseUidRef.current) {
+      const freshSnap = buildUnifiedSaveSnapshot();
+      void savePlayerCloudSnapshot({
+        uid: firebaseUidRef.current,
+        email: userEmailRef.current || 'survivor@afterfall.id',
+        displayName: characterNameRef.current || 'Survivor',
+        snapshot: { ...freshSnap, dailyReward: res.next },
+      });
+    }
     handleHudTick();
-  }, [dailyReward, persistLocalSave, handleHudTick]);
+  }, [buildUnifiedSaveSnapshot, persistLocalSave, handleHudTick]);
 
   const handleSwitchMainTab = useCallback((tab: MainMenuTabId) => {
     setShopModalOpen(false);
@@ -5252,8 +5463,9 @@ export default function App() {
               })
             );
           }
-          if (activeSquadLobby?.code && firebaseUidRef.current) {
-            publishSquadInGamePosition(activeSquadLobby.code, firebaseUidRef.current, {
+          const broadcastCode = activeSquadLobby?.code || (mpTransportMode === 'firestore' ? activeRoomCode : '');
+          if (broadcastCode && firebaseUidRef.current) {
+            publishSquadInGamePosition(broadcastCode, firebaseUidRef.current, {
               username: characterName || 'Survivor',
               shirtColor: appearance.shirtColor,
               ...payload,
@@ -5285,6 +5497,7 @@ export default function App() {
         <TitleScreen
           key={titleInitialScreen}
           initialMenuScreen={titleInitialScreen}
+          forceOpenAuthSignal={openAuthSignal}
           characterName={characterName}
           setCharacterName={setCharacterName}
           profession={profession}
@@ -5759,99 +5972,62 @@ export default function App() {
               {saveStatusText || 'Save Game'}
             </GameButton>
 
-            {!saveExitConfirm ? (
-              <GameButton
-                variant="amber"
-                fullWidth
-                icon={<Home className="w-4 h-4" />}
-                data-testid="pause-save-exit-btn"
-                onClick={() => setSaveExitConfirm(true)}
-              >
-                Save & Exit to Main Menu
-              </GameButton>
-            ) : (
-              <div
-                data-testid="pause-save-exit-confirm-box"
-                className="p-2.5 bg-[#231b0b] border border-[#eab308]/75 rounded font-mono text-[11px] space-y-2"
-              >
-                <div className="text-[#fef08a] font-bold">
-                  Simpan progres & keluar ke Main Menu?
-                </div>
-                <div className="flex gap-1.5">
-                  <GameButton
-                    size="sm"
-                    variant="secondary"
-                    fullWidth
-                    onClick={() => setSaveExitConfirm(false)}
-                  >
-                    Batal
-                  </GameButton>
-                  <GameButton
-                    size="sm"
-                    variant="amber"
-                    fullWidth
-                    data-testid="pause-confirm-save-exit-btn"
-                    onClick={async () => {
-                      await handleSaveProgress();
+            <GameButton
+              variant="amber"
+              fullWidth
+              icon={<Home className="w-4 h-4" />}
+              data-testid="pause-save-exit-btn"
+              onClick={() => {
+                setAppConfirmRequest({
+                  title: 'Simpan & Keluar ke Main Menu?',
+                  message: 'Seluruh progres permainan akan disimpan sebelum kembali ke Menu Utama.',
+                  confirmLabel: 'Simpan & Keluar',
+                  variant: 'amber',
+                  onConfirm: async () => {
+                    await handleSaveProgress();
+                    if (mpTransportMode === 'firestore' && mpPartyRef.current?.code && firebaseUidRef.current) {
+                      void leaveCloudMpParty(mpPartyRef.current.code, firebaseUidRef.current);
+                    } else {
                       sendMpWs({ type: 'mp:match_leave' });
-                      setSaveExitConfirm(false);
-                      setExitNoSaveConfirm(false);
-                      setActiveModal('none');
-                      setTitleInitialScreen('main_menu');
-                      setGameState('title');
-                    }}
-                  >
-                    Ya, Simpan & Keluar
-                  </GameButton>
-                </div>
-              </div>
-            )}
+                    }
+                    setSaveExitConfirm(false);
+                    setExitNoSaveConfirm(false);
+                    setActiveModal('none');
+                    setTitleInitialScreen('main_menu');
+                    setGameState('title');
+                  },
+                });
+              }}
+            >
+              Save & Exit to Main Menu
+            </GameButton>
 
-            {!exitNoSaveConfirm ? (
-              <button
-                type="button"
-                data-testid="pause-exit-nosave-btn"
-                onClick={() => setExitNoSaveConfirm(true)}
-                className="w-full py-1.5 text-[11px] font-mono text-[#949e95] hover:text-[#fca5a5] underline cursor-pointer flex items-center justify-center gap-1"
-              >
-                <LogOut className="w-3 h-3" /> Keluar Tanpa Menyimpan
-              </button>
-            ) : (
-              <div
-                data-testid="pause-exit-confirm-box"
-                className="p-2.5 bg-[#2a1212] border border-[#ef4444]/60 rounded font-mono text-[11px] space-y-2"
-              >
-                <div className="text-[#fecaca] flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#ef4444]" />
-                  <span>Progres sejak save terakhir bisa hilang. Yakin keluar?</span>
-                </div>
-                <div className="flex gap-1.5">
-                  <GameButton
-                    size="sm"
-                    variant="secondary"
-                    fullWidth
-                    onClick={() => setExitNoSaveConfirm(false)}
-                  >
-                    Batal
-                  </GameButton>
-                  <GameButton
-                    size="sm"
-                    variant="danger"
-                    fullWidth
-                    data-testid="pause-confirm-exit-nosave-btn"
-                    onClick={() => {
+            <button
+              type="button"
+              data-testid="pause-exit-nosave-btn"
+              onClick={() => {
+                setAppConfirmRequest({
+                  title: 'Keluar Tanpa Menyimpan?',
+                  message: 'Progres sejak save terakhir dapat hilang bila keluar tanpa menyimpan.',
+                  confirmLabel: 'Keluar Saja',
+                  variant: 'danger',
+                  onConfirm: () => {
+                    if (mpTransportMode === 'firestore' && mpPartyRef.current?.code && firebaseUidRef.current) {
+                      void leaveCloudMpParty(mpPartyRef.current.code, firebaseUidRef.current);
+                    } else {
                       sendMpWs({ type: 'mp:match_leave' });
-                      setExitNoSaveConfirm(false);
-                      setActiveModal('none');
-                      setTitleInitialScreen('main_menu');
-                      setGameState('title');
-                    }}
-                  >
-                    Ya, Keluar
-                  </GameButton>
-                </div>
-              </div>
-            )}
+                    }
+                    setExitNoSaveConfirm(false);
+                    setActiveModal('none');
+                    setTitleInitialScreen('main_menu');
+                    setGameState('title');
+                  },
+                });
+              }}
+              className="w-full py-2 text-[11px] font-mono text-[#a3aba5] hover:text-[#fca5a5] underline cursor-pointer flex items-center justify-center gap-1"
+            >
+              <LogOut className="w-3 h-3" /> Keluar Tanpa Menyimpan
+            </button>
           </div>
         </div>
       )}
@@ -6312,12 +6488,28 @@ export default function App() {
         onSyncMyScore={handleSyncMyLeaderboardScore}
       />
 
-      {/* AFTERFALL FREE FIRE-STYLE MULTIPLAYER LOBBY & PARTY SYSTEM */}
+      {/* AFTERFALL FREE FIRE-STYLE MULTIPLAYER LOBBY & PARTY SYSTEM (WS + Cloud Firestore + Local Fallback) */}
       <MultiplayerLobbyScreen
         isOpen={mpLobbyOpen}
-        selfPlayerId={mpPlayerIdRef.current}
+        selfPlayerId={mpTransportMode === 'firestore' && firebaseUid ? firebaseUid : mpPlayerIdRef.current}
         party={mpParty}
         wsConnected={wsConnected}
+        transportMode={mpTransportMode}
+        isAuthenticated={Boolean(firebaseUid)}
+        onOpenAuthLogin={() => {
+          setMpLobbyOpen(false);
+          setGameState('title');
+          setTitleInitialScreen('landing');
+          setOpenAuthSignal((s) => s + 1);
+        }}
+        onCreateLocalRoom={() => {
+          const localParty = createLocalPracticeMpParty(buildSelfCloudProfile());
+          mpTransportModeRef.current = 'local';
+          setMpTransportMode('local');
+          setMpParty(localParty);
+          setMpStartError(null);
+          setMpLobbyNotice(null);
+        }}
         friends={mpFriends}
         searchResults={mpSearchResults}
         pendingInvites={mpPendingInvites}
@@ -6329,52 +6521,190 @@ export default function App() {
           setMpStartError(null);
         }}
         onLeaveLobby={() => {
-          sendMpWs({ type: 'mp:lobby_leave' });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:lobby_leave' });
+          } else if (mpTransportMode === 'firestore' && mpPartyRef.current?.code && firebaseUidRef.current) {
+            void leaveCloudMpParty(mpPartyRef.current.code, firebaseUidRef.current);
+          }
+          setMpParty(null);
           setMpLobbyOpen(false);
           setMpLobbyNotice(null);
           setMpStartError(null);
           setTitleInitialScreen('main_menu');
         }}
         onJoinByCode={(code) => {
-          sendMpWs({ type: 'mp:lobby_join_code', code });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:lobby_join_code', code });
+          } else if (mpTransportMode === 'firestore') {
+            void joinCloudMpPartyByCode(code, buildSelfCloudProfile()).then((r) => {
+              if (r.ok && r.party) setMpParty(r.party);
+              else if (r.message) setMpLobbyNotice(r.message);
+            });
+          } else {
+            setMpLobbyNotice('Login Akun Online terlebih dahulu untuk bergabung ke room pemain lain.');
+          }
         }}
         onSelectMode={(modeId) => {
-          sendMpWs({ type: 'mp:mode_select', modeId });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:mode_select', modeId });
+          } else if (mpTransportMode === 'firestore' && mpPartyRef.current?.code) {
+            void updateCloudMpPartyConfig(
+              mpPartyRef.current.code,
+              String(firebaseUidRef.current || mpPlayerIdRef.current),
+              { modeId }
+            ).then((r) => {
+              if (!r.ok && r.message) setMpLobbyNotice(r.message);
+            });
+          } else if (mpPartyRef.current) {
+            setMpParty(updateLocalPracticePartyConfig(mpPartyRef.current, { modeId }));
+          }
         }}
         onSelectMap={(mapId) => {
-          sendMpWs({ type: 'mp:map_select', mapId });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:map_select', mapId });
+          } else if (mpTransportMode === 'firestore' && mpPartyRef.current?.code) {
+            void updateCloudMpPartyConfig(
+              mpPartyRef.current.code,
+              String(firebaseUidRef.current || mpPlayerIdRef.current),
+              { mapId }
+            ).then((r) => {
+              if (!r.ok && r.message) setMpLobbyNotice(r.message);
+            });
+          } else if (mpPartyRef.current) {
+            setMpParty(updateLocalPracticePartyConfig(mpPartyRef.current, { mapId }));
+          }
         }}
         onToggleReady={() => {
-          sendMpWs({ type: 'mp:ready_toggle' });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:ready_toggle' });
+          } else if (mpTransportMode === 'firestore' && mpPartyRef.current?.code) {
+            void toggleCloudMpReady(
+              mpPartyRef.current.code,
+              String(firebaseUidRef.current || mpPlayerIdRef.current)
+            );
+          }
         }}
         onStartMatch={() => {
           const q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('prepSec') : null;
           const prepOverride = q !== null && q.trim() !== '' && Number.isFinite(Number(q)) ? Number(q) : undefined;
           setMpStartError(null);
-          sendMpWs({ type: 'mp:match_start', prepSecondsOverride: prepOverride });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:match_start', prepSecondsOverride: prepOverride });
+          } else if (mpTransportMode === 'firestore' && mpPartyRef.current?.code) {
+            void startCloudMpMatch(
+              mpPartyRef.current.code,
+              String(firebaseUidRef.current || mpPlayerIdRef.current),
+              prepOverride
+            ).then((r) => {
+              if (!r.ok && r.message) {
+                setMpStartError({ message: r.message, retryable: Boolean(r.retryable) });
+              }
+            });
+          } else if (mpPartyRef.current) {
+            const p = mpPartyRef.current;
+            if (p.members.length < p.minPlayers) {
+              setMpStartError({
+                message: `Mode ${getMpGameMode(p.modeId).name} butuh minimal ${p.minPlayers} pemain. Pilih Solo Survival atau Horde Mode untuk latihan.`,
+                retryable: false,
+              });
+              return;
+            }
+            const sess = buildLocalMatchSession(p, prepOverride);
+            launchMpMatchSession(sess, { ...p, status: 'in_match', activeMatchId: sess.id }, null);
+          }
         }}
         onKickMember={(targetPlayerId) => {
-          sendMpWs({ type: 'mp:kick_member', targetPlayerId });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:kick_member', targetPlayerId });
+          } else if (mpTransportMode === 'firestore' && mpPartyRef.current?.code) {
+            void kickCloudMpMember(
+              mpPartyRef.current.code,
+              String(firebaseUidRef.current || mpPlayerIdRef.current),
+              targetPlayerId
+            );
+          }
         }}
         onSendInvite={(targetPlayerId) => {
           setMpSentInviteStatus((prev) => ({ ...prev, [targetPlayerId]: 'sending' }));
-          sendMpWs({ type: 'mp:invite_send', targetPlayerId });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:invite_send', targetPlayerId });
+          } else if (mpTransportMode === 'firestore' && mpPartyRef.current) {
+            const target = [...mpFriends.online, ...(mpSearchResults || [])].find(
+              (f) => f.playerId === targetPlayerId
+            );
+            void sendCloudMpInvite(
+              mpPartyRef.current,
+              buildSelfCloudProfile(),
+              targetPlayerId,
+              target?.username || 'Survivor'
+            ).then((r) => {
+              setMpSentInviteStatus((prev) => ({
+                ...prev,
+                [targetPlayerId]: r.ok ? 'pending' : 'declined',
+              }));
+              if (!r.ok && r.message) setMpLobbyNotice(r.message);
+            });
+          } else {
+            setMpLobbyNotice('Login Akun Online untuk mengundang teman lewat Cloud.');
+          }
         }}
         onAddFriend={(targetPlayerId) => {
-          sendMpWs({ type: 'mp:friend_add', targetPlayerId });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:friend_add', targetPlayerId });
+          }
         }}
         onSearchPlayers={(query) => {
-          sendMpWs({ type: 'mp:friends_search', query });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:friends_search', query });
+          } else if (mpTransportMode === 'firestore') {
+            void searchCloudMpPlayers(query, String(firebaseUidRef.current || '')).then(setMpSearchResults);
+          } else {
+            setMpSearchResults([]);
+          }
         }}
         onJoinFriendLobby={(friendPlayerId) => {
-          sendMpWs({ type: 'mp:friend_join', friendPlayerId });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:friend_join', friendPlayerId });
+          } else if (mpTransportMode === 'firestore') {
+            const friend = [...mpFriends.online, ...(mpSearchResults || [])].find(
+              (f) => f.playerId === friendPlayerId
+            );
+            if (friend?.currentPartyCode) {
+              void joinCloudMpPartyByCode(friend.currentPartyCode, buildSelfCloudProfile()).then((r) => {
+                if (r.ok && r.party) setMpParty(r.party);
+                else if (r.message) setMpLobbyNotice(r.message);
+              });
+            }
+          }
         }}
         onAcceptInvite={(inviteId) => {
-          sendMpWs({ type: 'mp:invite_respond', inviteId, action: 'accept' });
-          setMpLobbyOpen(true);
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:invite_respond', inviteId, action: 'accept' });
+            setMpLobbyOpen(true);
+          } else {
+            const inv = mpPendingInvites.find((i) => i.id === inviteId);
+            if (inv) {
+              void respondCloudMpInvite(inv, 'accept', buildSelfCloudProfile()).then((r) => {
+                if (r.ok && r.party) {
+                  setMpParty(r.party);
+                  setMpLobbyOpen(true);
+                } else if (r.message) {
+                  setMpLobbyNotice(r.message);
+                }
+              });
+            }
+          }
         }}
         onDeclineInvite={(inviteId) => {
-          sendMpWs({ type: 'mp:invite_respond', inviteId, action: 'decline' });
+          if (mpTransportMode === 'ws') {
+            sendMpWs({ type: 'mp:invite_respond', inviteId, action: 'decline' });
+          } else {
+            const inv = mpPendingInvites.find((i) => i.id === inviteId);
+            if (inv) {
+              void respondCloudMpInvite(inv, 'decline', buildSelfCloudProfile());
+              setMpPendingInvites((prev) => prev.filter((p) => p.id !== inviteId));
+            }
+          }
         }}
       />
 
@@ -6382,7 +6712,7 @@ export default function App() {
       {mpPendingInvites.length > 0 && gameState !== 'playing' && (
         <div
           data-testid="mp-incoming-invite-toast"
-          className="fixed top-3 right-3 z-[85] w-80 max-w-[calc(100vw-24px)] bg-[#0d1511]/96 border-2 border-[#38bdf8] rounded-xl p-3 shadow-2xl space-y-2"
+          className="fixed top-3 right-3 z-[85] w-80 max-w-[calc(100vw-24px)] bg-[#0d1511] border-2 border-[#38bdf8] rounded-xl p-3 shadow-2xl space-y-2"
         >
           {(() => {
             const topInv = mpPendingInvites[0];
@@ -6410,10 +6740,31 @@ export default function App() {
                     type="button"
                     data-testid="mp-invite-accept-btn"
                     onClick={() => {
-                      sendMpWs({ type: 'mp:invite_respond', inviteId: topInv.id, action: 'accept' });
-                      setMpLobbyOpen(true);
+                      setAppConfirmRequest({
+                        title: `Gabung Lobby ${topInv.senderName}?`,
+                        message: `Terima undangan ke room [${topInv.partyCode}] (${modeDef.name} · ${mapDef.name}).`,
+                        confirmLabel: 'Terima & Masuk',
+                        variant: 'primary',
+                        onConfirm: () => {
+                          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                            sendMpWs({ type: 'mp:invite_respond', inviteId: topInv.id, action: 'accept' });
+                            setMpLobbyOpen(true);
+                          } else {
+                            void respondCloudMpInvite(topInv, 'accept', buildSelfCloudProfile()).then((r) => {
+                              if (r.ok && r.party) {
+                                setMpParty(r.party);
+                                mpTransportModeRef.current = 'firestore';
+                                setMpTransportMode('firestore');
+                                setMpLobbyOpen(true);
+                              } else if (r.message) {
+                                pushToast(simRef.current, r.message, 'warning');
+                              }
+                            });
+                          }
+                        },
+                      });
                     }}
-                    className="flex-1 py-1.5 rounded bg-[#15803d] hover:bg-[#16a34a] text-white text-xs font-mono font-bold cursor-pointer"
+                    className="flex-1 min-h-9 py-1.5 rounded bg-[#15803d] hover:bg-[#16a34a] text-white text-xs font-mono font-bold cursor-pointer"
                   >
                     Accept
                   </button>
@@ -6421,9 +6772,22 @@ export default function App() {
                     type="button"
                     data-testid="mp-invite-decline-btn"
                     onClick={() => {
-                      sendMpWs({ type: 'mp:invite_respond', inviteId: topInv.id, action: 'decline' });
+                      setAppConfirmRequest({
+                        title: 'Tolak Undangan Party?',
+                        message: `Undangan dari ${topInv.senderName} ke [${topInv.partyCode}] akan ditolak.`,
+                        confirmLabel: 'Tolak Undangan',
+                        variant: 'danger',
+                        onConfirm: () => {
+                          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                            sendMpWs({ type: 'mp:invite_respond', inviteId: topInv.id, action: 'decline' });
+                          } else {
+                            void respondCloudMpInvite(topInv, 'decline', buildSelfCloudProfile());
+                            setMpPendingInvites((prev) => prev.filter((p) => p.id !== topInv.id));
+                          }
+                        },
+                      });
                     }}
-                    className="flex-1 py-1.5 rounded bg-[#3b1515] hover:bg-[#521e1e] text-[#fecaca] text-xs font-mono font-bold cursor-pointer"
+                    className="flex-1 min-h-9 py-1.5 rounded bg-[#3b1515] hover:bg-[#521e1e] text-[#fecaca] text-xs font-mono font-bold cursor-pointer"
                   >
                     Decline
                   </button>
@@ -6765,7 +7129,7 @@ export default function App() {
           tutorialProgressRef.current = next;
           setTutorialProgress(next);
           saveStoredTutorialProgress(next);
-          pushToast(simRef.current, 'Tutorial Dijeda — Lanjutkan kapan saja', 'info');
+          pushToast(simRef.current, 'Tutorial Dijeda: Lanjutkan kapan saja', 'info');
         }}
         onResume={() => {
           const next = resumeTutorial(tutorialProgressRef.current);
@@ -6779,7 +7143,7 @@ export default function App() {
           setTutorialProgress(next);
           saveStoredTutorialProgress(next);
           setActiveContextualHint(null);
-          pushToast(simRef.current, 'Tutorial Dilewati — Ulangi kapan saja di Settings', 'info');
+          pushToast(simRef.current, 'Tutorial Dilewati: Ulangi kapan saja di Settings', 'info');
           persistLocalSave();
         }}
         onContinueNextChapter={() => {
@@ -6799,6 +7163,8 @@ export default function App() {
           });
         }}
       />
+
+      <ConfirmActionModal request={appConfirmRequest} onClose={() => setAppConfirmRequest(null)} />
     </div>
   );
 }

@@ -12,7 +12,6 @@ import {
   BookOpen,
   Film,
   RotateCcw,
-  Sparkles,
   CheckCircle2,
   Sliders,
   Info,
@@ -40,6 +39,7 @@ import {
 } from '../game/types';
 import { CloudSyncState } from '../lib/firebaseSync';
 import { MainMenuTabBar, MainMenuTabId } from './MainMenuTabBar';
+import { ConfirmActionModal, ConfirmActionRequest } from './ui/ConfirmActionModal';
 import { GameButton } from './ui/GameUI';
 
 type SettingsSectionId = 'audio' | 'graphics' | 'controls' | 'gameplay' | 'language' | 'account';
@@ -138,6 +138,7 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
   );
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmActionRequest | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -225,7 +226,7 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
       aria-modal="true"
       aria-label="AFTERFALL Settings"
       data-testid={isInGame ? 'ingame-settings-modal' : 'fullscreen-settings-page'}
-      className="fixed inset-0 z-50 bg-[#080b09]/98 flex flex-col text-[#e7e5df] pointer-events-auto overflow-hidden"
+      className="fixed inset-0 z-50 bg-[#080b09] flex flex-col text-[#e7e5df] pointer-events-auto overflow-hidden"
     >
       <MainMenuTabBar
         activeTab="settings"
@@ -250,8 +251,11 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
         }
       />
 
-      <div className="flex-1 flex flex-col md:grid md:grid-cols-12 min-h-0 overflow-hidden">
-        <aside className="md:col-span-3 bg-[#0c100d] border-b md:border-b-0 md:border-r border-[#232e26] p-2.5 sm:p-4 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto shrink-0">
+      <div className="flex-1 flex flex-row min-h-0 overflow-hidden">
+        <aside
+          data-testid="settings-sidebar"
+          className="w-[132px] sm:w-[176px] lg:w-[228px] shrink-0 bg-[#0b0f0d] border-r border-[#242f28] p-2 sm:p-3 flex flex-col gap-1 overflow-y-auto"
+        >
           {SECTIONS.map((sec) => {
             const Icon = sec.icon;
             const active = section === sec.id;
@@ -264,16 +268,16 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   soundEngine.playButtonClick();
                   setSection(sec.id);
                 }}
-                className={`px-3 py-2.5 rounded border text-left transition-colors cursor-pointer shrink-0 flex items-center gap-2.5 ${
+                className={`w-full min-h-[44px] px-2.5 sm:px-3 py-2 rounded-r border border-l-2 text-left transition-colors cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626] ${
                   active
-                    ? 'bg-[#2a1f0a] border-[#eab308] text-white'
-                    : 'bg-[#121814] border-[#243028] text-[#94a3b8] hover:text-white hover:border-[#3a4c40]'
+                    ? 'border-[#2f3b33] border-l-[#dc2626] bg-[#181212] text-[#ebe6dc]'
+                    : 'border-transparent border-l-transparent bg-[#101512] text-[#94a3b8] hover:text-white hover:bg-[#141a16]'
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#fde047]' : 'text-[#64748b]'}`} />
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#dc2626]' : 'text-[#64748b]'}`} />
                 <div className="min-w-0">
-                  <div className="text-xs font-mono font-bold uppercase truncate">{sec.label}</div>
-                  <div className="text-[10px] font-mono text-[#7c8a80] hidden md:block truncate">
+                  <div className="text-[11px] sm:text-xs font-mono font-bold uppercase truncate">{sec.label}</div>
+                  <div className="text-[10px] font-mono text-[#7c8a80] hidden lg:block truncate">
                     {sec.desc}
                   </div>
                 </div>
@@ -282,13 +286,13 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
           })}
         </aside>
 
-        <main className="md:col-span-9 p-4 sm:p-6 overflow-y-auto min-h-0">
+        <main data-testid="settings-content" className="flex-1 min-w-0 p-3 sm:p-5 overflow-y-auto min-h-0">
           <div className="max-w-3xl mx-auto space-y-5 font-mono text-xs">
             {section === 'audio' && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#243028] pb-3">
                   <div>
-                    <h2 className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#fde047]">
+                    <h2 className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-[#ebe6dc]">
                       Audio, Efek Suara & Musik
                     </h2>
                     <p className="text-[11px] text-[#94a3b8]">
@@ -299,12 +303,13 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                     <GameButton
                       size="sm"
                       variant="secondary"
+                      icon={<Volume2 className="w-3.5 h-3.5" />}
                       onClick={() => {
                         soundEngine.unlockAudio();
                         soundEngine.playPickupOrCraft();
                       }}
                     >
-                      🔊 Tes SFX
+                      Tes SFX
                     </GameButton>
                     <GameButton
                       size="sm"
@@ -683,7 +688,16 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                     variant="danger"
                     icon={<RotateCcw className="w-3.5 h-3.5" />}
                     data-testid="settings-reset-all-btn"
-                    onClick={handleResetAllSettings}
+                    onClick={() => {
+                      setConfirmRequest({
+                        title: 'Reset Semua Pengaturan?',
+                        message:
+                          'Volume audio, zoom kamera, mode grafis 32-bit default, dan sensitivitas kontrol akan dikembalikan ke standar awal.',
+                        confirmLabel: 'Ya, Reset Semua',
+                        variant: 'danger',
+                        onConfirm: handleResetAllSettings,
+                      });
+                    }}
                   >
                     Reset Semua Pengaturan
                   </GameButton>
@@ -741,8 +755,16 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                       size="sm"
                       variant="amber"
                       onClick={() => {
-                        onClose();
-                        onPlayStoryIntro();
+                        setConfirmRequest({
+                          title: 'Putar Ulang Prolog Cerita?',
+                          message: 'Pengaturan akan ditutup dan adegan prolog sinematik AFTERFALL akan dimulai.',
+                          confirmLabel: 'Putar Prolog',
+                          variant: 'amber',
+                          onConfirm: () => {
+                            onClose();
+                            onPlayStoryIntro();
+                          },
+                        });
                       }}
                     >
                       Putar Prolog
@@ -774,7 +796,15 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                           size="sm"
                           variant="danger"
                           icon={<RotateCcw className="w-3.5 h-3.5" />}
-                          onClick={() => onResetTutorialProgress?.()}
+                          onClick={() => {
+                            setConfirmRequest({
+                              title: 'Reset Progres Tutorial?',
+                              message: 'Semua checklist modul panduan awal akan di-reset agar dapat diikuti ulang.',
+                              confirmLabel: 'Reset Tutorial',
+                              variant: 'danger',
+                              onConfirm: () => onResetTutorialProgress?.(),
+                            });
+                          }}
                         >
                           Reset
                         </GameButton>
@@ -942,8 +972,16 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                         variant="danger"
                         data-testid="settings-logout-btn"
                         onClick={() => {
-                          onClose();
-                          onLogout();
+                          setConfirmRequest({
+                            title: 'Keluar dari Akun?',
+                            message: `Sesi akun ${userEmail || characterName} akan diakhiri pada perangkat ini.`,
+                            confirmLabel: 'Logout Akun',
+                            variant: 'danger',
+                            onConfirm: () => {
+                              onClose();
+                              onLogout();
+                            },
+                          });
                         }}
                       >
                         Logout
@@ -953,8 +991,8 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                 </div>
 
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-3">
-                  <div className="flex items-center gap-2 text-[#fde047] font-bold">
-                    <Sparkles className="w-4 h-4" />
+                  <div className="flex items-center gap-2 text-[#ebe6dc] font-bold">
+                    <Shield className="w-4 h-4 text-[#dc2626]" />
                     <span>TENTANG AFTERFALL</span>
                   </div>
                   <p className="text-[#cbd5e1] leading-relaxed">
@@ -992,6 +1030,7 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
           </div>
         </main>
       </div>
+      <ConfirmActionModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </div>
   );
 };

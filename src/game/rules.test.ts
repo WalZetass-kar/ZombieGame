@@ -109,6 +109,7 @@ import {
   createInitialSurvivorProgression,
   getStageLevelSpec,
   grantSurvivorXp,
+  mergeDailyRewardStates,
   spawnStageWaveZombies,
   unlockSurvivorPerk,
 } from './progressionSystem';
@@ -3426,6 +3427,24 @@ test('Outbreak opening starts zombie-free (PEACEFUL_PREP) -> OUTBREAK_WARNING ->
     const d = Math.hypot(z.x - -14, z.z - -6.8);
     assert.ok(d >= 24, `Zombie should not spawn directly on top of player (${d.toFixed(1)}m)`);
   }
+});
+
+test('Daily Reward merge prevents stale world or cloud snapshot overwrite on refresh', () => {
+  const initial = createInitialDailyRewardState();
+  const claimedToday = claimDailyRewardState(initial, '2026-11-29');
+  assert.equal(claimedToday.ok, true);
+  assert.equal(canClaimDailyReward(claimedToday.next, '2026-11-29'), false);
+
+  // Stale cloud/world snapshot from yesterday or never claimed must never overwrite today's claim
+  const mergedWithInitial = mergeDailyRewardStates(initial, claimedToday.next);
+  assert.equal(mergedWithInitial.lastClaimedDate, '2026-11-29');
+  assert.equal(mergedWithInitial.streakDays, 1);
+  assert.equal(canClaimDailyReward(mergedWithInitial, '2026-11-29'), false);
+
+  const staleYesterday = claimDailyRewardState(initial, '2026-11-28').next;
+  const mergedWithYesterday = mergeDailyRewardStates(claimedToday.next, staleYesterday);
+  assert.equal(mergedWithYesterday.lastClaimedDate, '2026-11-29');
+  assert.equal(canClaimDailyReward(mergedWithYesterday, '2026-11-29'), false);
 });
 
 

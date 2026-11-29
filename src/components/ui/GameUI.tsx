@@ -33,39 +33,46 @@ const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
   lg: 'min-h-11 px-4 sm:px-5 text-xs sm:text-sm gap-2',
 };
 
-export const GameButton: React.FC<GameButtonProps> = ({
-  variant = 'secondary',
-  size = 'md',
-  icon,
-  fullWidth = false,
-  className = '',
-  disabled,
-  onClick,
-  children,
-  ...rest
-}) => {
-  return (
-    <button
-      type={rest.type || 'button'}
-      disabled={disabled}
-      onClick={(e) => {
-        if (!disabled) soundEngine.playButtonClick();
-        onClick?.(e);
-      }}
-      className={`inline-flex items-center justify-center font-mono font-semibold uppercase tracking-wide border rounded transition-colors select-none ${
-        SIZE_CLASSES[size]
-      } ${
-        disabled
-          ? 'bg-[#141815] border-[#222924] text-[#575d58] cursor-not-allowed'
-          : `${VARIANT_CLASSES[variant]} cursor-pointer`
-      } ${fullWidth ? 'w-full' : ''} ${className}`}
-      {...rest}
-    >
-      {icon && <span className="shrink-0 flex items-center">{icon}</span>}
-      {children && <span className="truncate">{children}</span>}
-    </button>
-  );
-};
+export const GameButton = React.forwardRef<HTMLButtonElement, GameButtonProps>(
+  (
+    {
+      variant = 'secondary',
+      size = 'md',
+      icon,
+      fullWidth = false,
+      className = '',
+      disabled,
+      onClick,
+      children,
+      ...rest
+    },
+    ref
+  ) => {
+    return (
+      <button
+        ref={ref}
+        type={rest.type || 'button'}
+        disabled={disabled}
+        onClick={(e) => {
+          if (!disabled) soundEngine.playButtonClick();
+          onClick?.(e);
+        }}
+        className={`inline-flex items-center justify-center font-mono font-semibold uppercase tracking-wide border rounded transition-colors select-none ${
+          SIZE_CLASSES[size]
+        } ${
+          disabled
+            ? 'bg-[#141815] border-[#222924] text-[#575d58] cursor-not-allowed'
+            : `${VARIANT_CLASSES[variant]} cursor-pointer`
+        } ${fullWidth ? 'w-full' : ''} ${className}`}
+        {...rest}
+      >
+        {icon && <span className="shrink-0 flex items-center">{icon}</span>}
+        {children && <span className="truncate">{children}</span>}
+      </button>
+    );
+  }
+);
+GameButton.displayName = 'GameButton';
 
 interface GameModalProps {
   isOpen: boolean;

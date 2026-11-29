@@ -18,6 +18,7 @@ import {
   NPCJobType,
   NPCTradeOffer,
 } from '../game/types';
+import { ConfirmActionModal, ConfirmActionRequest } from './ui/ConfirmActionModal';
 import { GameButton, GameModal, GameTabs, StatBar } from './ui/GameUI';
 
 interface NPCModalProps {
@@ -59,6 +60,7 @@ export const NPCModal: React.FC<NPCModalProps> = ({
   const [activeTab, setActiveTab] = useState<NpcTab>('talk');
   const [tradeMode, setTradeMode] = useState<TradeMode>('buy');
   const [replyText, setReplyText] = useState<string | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmActionRequest | null>(null);
 
   if (!isOpen) return null;
 
@@ -282,7 +284,16 @@ export const NPCModal: React.FC<NPCModalProps> = ({
                           size="sm"
                           variant={canAfford ? 'success' : 'secondary'}
                           disabled={!canAfford}
-                          onClick={() => onBuyItem(currentNpc.id, st.itemCode)}
+                          onClick={() => {
+                            setConfirmRequest({
+                              title: `Beli ${def.name}?`,
+                              message: `Beli 1x ${def.name} dari ${currentNpc.name}.`,
+                              details: [`Harga: ${price} KPN`, `Saldo saat ini: ${currency} KPN`],
+                              confirmLabel: `Beli (${price} KPN)`,
+                              variant: 'primary',
+                              onConfirm: () => onBuyItem(currentNpc.id, st.itemCode),
+                            });
+                          }}
                         >
                           Buy
                         </GameButton>
@@ -354,7 +365,19 @@ export const NPCModal: React.FC<NPCModalProps> = ({
                           size="sm"
                           variant={ok ? 'success' : 'secondary'}
                           disabled={!ok}
-                          onClick={() => onExecuteTrade(currentNpc.id, offer)}
+                          onClick={() => {
+                            setConfirmRequest({
+                              title: 'Konfirmasi Tukar Barang?',
+                              message: `Tukar dengan ${currentNpc.name}?`,
+                              details: [
+                                `Terima: ${giveDef?.name || offer.giveItemCode} x${offer.giveQuantity}`,
+                                `Bayar: ${costDef?.name || offer.costItemCode} x${offer.costQuantity}`,
+                              ],
+                              confirmLabel: 'Tukar Sekarang',
+                              variant: 'amber',
+                              onConfirm: () => onExecuteTrade(currentNpc.id, offer),
+                            });
+                          }}
                         >
                           Exchange
                         </GameButton>
@@ -422,6 +445,7 @@ export const NPCModal: React.FC<NPCModalProps> = ({
           </div>
         )}
       </div>
+      <ConfirmActionModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </GameModal>
   );
 };
