@@ -562,7 +562,10 @@ export function drawStyledCharacter32Bit(
 
   const normAnim = String(opts.animState || 'Idle').trim().toLowerCase();
   const isDead = Boolean(opts.isDead || normAnim === 'death' || normAnim === 'dead');
-  const isRunning = normAnim.includes('run') || normAnim.includes('sprint') || normAnim.includes('chas') || normAnim.includes('flee');
+  const isSprinting = normAnim.includes('sprint');
+  const isRunning = isSprinting || normAnim.includes('run') || normAnim.includes('chas') || normAnim.includes('flee');
+  const isStopping = normAnim === 'stopping';
+  const isTurning = normAnim === 'turningleft' || normAnim === 'turningright';
   const isWalking =
     isRunning ||
     normAnim.includes('walk') ||
@@ -571,25 +574,43 @@ export function drawStyledCharacter32Bit(
     normAnim.includes('straf') ||
     normAnim.includes('carry') ||
     normAnim.includes('follow');
-  const isAttacking = normAnim.includes('attack') || normAnim.includes('chop') || normAnim.includes('mine') || normAnim.includes('gather') || normAnim.includes('build') || normAnim.includes('repair');
+  const isChopping = normAnim.includes('chop');
+  const isMining = normAnim.includes('mine') || normAnim.includes('mining');
+  const isBuilding = normAnim.includes('build') || normAnim.includes('repair') || normAnim.includes('craft');
+  const isLooting =
+    normAnim.includes('loot') ||
+    normAnim.includes('pick') ||
+    normAnim.includes('interact') ||
+    normAnim.includes('open') ||
+    normAnim.includes('gather');
+  const isHealing = normAnim.includes('heal') || normAnim.includes('eat') || normAnim.includes('drink');
+  const isReloading = normAnim.includes('reload');
+  const isAttacking = normAnim.includes('attack') || isChopping || isMining || isBuilding;
   const isShooting = normAnim.includes('shoot') || normAnim.includes('aim');
   const isDodging = Boolean(opts.isDodging || normAnim.includes('dodg'));
   const isHurt = Boolean(opts.hitFlash || normAnim.includes('damage') || normAnim.includes('knock'));
 
   const phase = opts.walkPhase || 0;
   const animP = opts.animProgress ?? ((phase * 0.12) % 1);
-  const stride = isDead ? 0 : isWalking ? Math.sin(phase) * (isRunning ? 1.18 : 0.86) : 0;
+  // Distinct speed & cadence for Walking vs Running vs Sprinting vs Stopping settle!
+  const strideAmpMult = isSprinting ? 1.38 : isRunning ? 1.15 : isWalking ? 0.84 : isStopping ? (1 - animP) * 0.45 : 0;
+  const stride = isDead ? 0 : Math.sin(phase) * strideAmpMult;
   const breath = isDead ? 0 : Math.sin(phase * 0.55);
   const idleSway = isDead || isWalking ? 0 : Math.sin(phase * 0.35) * 0.65 * u;
-  const hipSwayX = isDead ? 0 : isWalking ? stride * 0.72 * u : idleSway * 0.45;
+  const hipSwayX = isDead ? 0 : isWalking ? stride * 0.78 * u : idleSway * 0.45;
   const windPhase = Math.sin(phase * 0.72 - 0.65);
-  const bounceMult = style === 'chibi' ? 1.0 : style === 'anime' ? 0.76 : 0.68;
+  const bounceMult = style === 'chibi' ? 1.0 : style === 'anime' ? 0.78 : 0.7;
   const bounce = isDead
     ? 0
     : isWalking
-    ? Math.abs(Math.cos(phase)) * (isRunning ? 2.5 : 1.6) * bounceMult * u
+    ? Math.abs(Math.cos(phase)) * (isSprinting ? 3.0 : isRunning ? 2.4 : 1.55) * bounceMult * u
+    : isStopping
+    ? -(1 - animP) * 0.9 * u
     : breath * 0.55 * u;
-  const crouchDrop = opts.isCrouching ? 2.6 * u : 0;
+  // Natural stoop drop when crouching, looting, picking up items, or heavy Tanker stomp!
+  const lootBend = !opts.isZombie && isLooting ? Math.sin(animP * Math.PI) : 0;
+  const tankStompDip = isTanker && isWalking ? Math.abs(Math.sin(phase)) * 1.15 * u : 0;
+  const crouchDrop = (opts.isCrouching ? 2.6 * u : 0) + lootBend * 3.1 * u + tankStompDip;
   // Natural periodic eye blink (~0.14s every ~4s) brings idle & walking characters alive!
   const blinkCycle = ((phase * 0.11) % 1 + 1) % 1;
   const isBlinking = !isDead && !isHurt && !opts.isZombie && blinkCycle > 0.94 && blinkCycle < 0.985;
@@ -673,10 +694,18 @@ export function drawStyledCharacter32Bit(
   const armRad = (style === 'chibi' ? 1.68 : style === 'anime' ? 1.32 : style === 'style_3d' ? 1.5 : 1.45) * u;
   const headTilt = isDead
     ? 0
+    : isScreamer && isAttacking
+    ? -facingX * 0.24
     : isAttacking
-    ? facingX * 0.08
+    ? facingX * (animP < 0.28 ? -0.08 : 0.1)
+    : isLooting
+    ? facingX * (0.14 * lootBend)
     : opts.isZombie
-    ? facingX * 0.1 + Math.sin(phase * 0.6) * 0.06
+    ? isSprinter
+      ? facingX * 0.14
+      : isToxic
+      ? Math.sin(phase * 2.4) * 0.14
+      : facingX * 0.12 + Math.sin(phase * 0.75) * 0.1
     : Math.sin(phase * 0.35 + 0.5) * 0.032 + stride * 0.035;
 
   ctx.save();
@@ -712,13 +741,46 @@ export function drawStyledCharacter32Bit(
     ctx.rotate(facingX * animP * Math.PI * 2);
     ctx.translate(0, 10 * u);
   } else if (isHurt) {
-    ctx.rotate(-facingX * 0.13);
+    ctx.rotate(-facingX * (isSprinter ? 0.22 : isTanker ? 0.07 : 0.14));
   } else if (opts.isZombie) {
-    ctx.rotate(facingX * (isSprinter ? 0.16 : 0.09) + Math.sin(phase * 0.7) * 0.03);
+    if (isScreamer && isAttacking) {
+      // Screamer arches torso backward while shrieking
+      ctx.rotate(-facingX * 0.14 + Math.sin(phase * 3.2) * 0.04);
+    } else if (isTanker && isAttacking) {
+      // Heavy Brute wind-up -> ground-shaking slam follow-through
+      const slamTilt = animP < 0.35 ? -0.14 * (animP / 0.35) : Math.sin(((animP - 0.35) / 0.65) * Math.PI) * 0.18;
+      ctx.rotate(facingX * slamTilt);
+    } else if (isSprinter) {
+      ctx.rotate(facingX * (isAttacking ? 0.26 : 0.21) + Math.sin(phase * 1.1) * 0.04);
+    } else if (isToxic) {
+      ctx.rotate(facingX * 0.1 + Math.sin(phase * 2.6) * 0.06);
+    } else {
+      // Normal Walker crooked hunch & unstable sway
+      ctx.rotate(facingX * 0.11 + Math.sin(phase * 0.85) * 0.055);
+    }
+  } else if (isSprinting) {
+    ctx.rotate(facingX * 0.145);
   } else if (isRunning) {
     ctx.rotate(facingX * 0.095);
+  } else if (isStopping) {
+    // Heel-plant counter-lean absorbing sprint/run momentum into Idle!
+    ctx.rotate(-facingX * (1 - animP) * 0.09);
+  } else if (isTurning) {
+    ctx.rotate((normAnim === 'turningleft' ? -1 : 1) * 0.055);
+  } else if (isLooting) {
+    ctx.rotate(facingX * lootBend * 0.18);
+  } else if (isShooting) {
+    // Crisp recoil kickback settling back into aim poise
+    ctx.rotate(-facingX * Math.exp(-animP * 7) * 0.09);
   } else if (isAttacking) {
-    ctx.rotate(facingX * (0.04 + Math.sin(animP * Math.PI) * 0.08));
+    // 3-phase melee anticipation pullback -> explosive strike lunge -> recovery
+    const atkRot =
+      animP < 0.25
+        ? -0.1 * (animP / 0.25)
+        : animP < 0.62
+        ? Math.sin(((animP - 0.25) / 0.37) * Math.PI) * 0.15
+        : (1 - (animP - 0.62) / 0.38) * 0.05;
+    ctx.rotate(facingX * atkRot);
   } else {
     ctx.rotate(idleSway * 0.015);
   }
@@ -830,13 +892,14 @@ export function drawStyledCharacter32Bit(
     }
   }
 
-  // 2. Articulated 2-Segment Legs (Thigh + Knee Bend + Shin + Detailed Boots with Lug Soles!)
+  // 2. Articulated 2-Segment Legs (Archetype-distinct gaits: Walker limp, Runner lope, Tanker stomp, Sprint drive!)
   const legSpread = torsoW * (isWalking ? 0.44 : 0.48);
-  const strideAmp = (style === 'chibi' ? 3.2 : 4.6) * u;
-  const leftSwingX = stride * strideAmp * facingX;
-  const rightSwingX = -stride * strideAmp * facingX;
-  const leftLiftY = Math.max(0, stride) * 2.3 * u;
-  const rightLiftY = Math.max(0, -stride) * 2.3 * u;
+  const strideAmp = (style === 'chibi' ? 3.2 : 4.7) * (isSprinter ? 1.24 : isTanker ? 0.72 : 1.0) * u;
+  const isNormalWalker = opts.isZombie && !isSprinter && !isTanker && !isScreamer;
+  const leftSwingX = stride * strideAmp * (isNormalWalker ? 1.18 : 1.0) * facingX;
+  const rightSwingX = -stride * strideAmp * (isNormalWalker ? 0.52 : 1.0) * facingX;
+  const leftLiftY = Math.max(0, stride) * (isSprinting || isSprinter ? 2.8 : isTanker ? 1.4 : 2.3) * u;
+  const rightLiftY = Math.max(0, -stride) * (isNormalWalker ? 0.85 : isSprinting || isSprinter ? 2.8 : isTanker ? 1.4 : 2.3) * u;
   const kneePadAccent =
     !opts.isZombie && (pantsStyle === 'Celana Taktis' || pantsStyle === 'Celana Lapangan')
       ? { color: '#334155', radius: limbRad * 0.74 }
@@ -1584,22 +1647,39 @@ export function drawStyledCharacter32Bit(
   // Close Head Transform (headTilt + breath bob)
   ctx.restore();
 
-  // 9. Articulated 2-Segment Front Arm & Equipped 32-Bit Weapon (Natural bent-elbow combat poise!)
+  // 9. Articulated 2-Segment Front Arm, Interaction Motions & Equipped 32-Bit Weapon / Working Tools!
   const frontArmX = (sideBias * (torsoW * 0.86) || torsoW * 0.9) + hipSwayX * 0.32;
-  const attackSwing = isAttacking ? Math.sin(animP * Math.PI) * 2.1 - 0.55 : 0;
+  // 3-phase melee anticipation pullback -> strike arc -> follow-through!
+  const attackSwing = isAttacking
+    ? animP < 0.25
+      ? -0.75 * (animP / 0.25)
+      : -0.75 + Math.sin(((animP - 0.25) / 0.75) * Math.PI * 0.85) * 2.65
+    : 0;
   const frontHandX = opts.isZombie
-    ? frontArmX + facingX * (isAttacking ? 7.2 : 5.6) * u
+    ? isTanker && isAttacking
+      ? frontArmX + facingX * (animP < 0.35 ? 2.5 : 7.8) * u
+      : frontArmX + facingX * (isAttacking ? 7.4 : isSprinter ? 6.6 : 5.4) * u
+    : isLooting
+    ? frontArmX + facingX * (2.6 + lootBend * 3.8) * u
+    : isHealing || isReloading
+    ? facingX * 1.4 * u
     : isShooting
-    ? frontArmX + facingX * 6.0 * u
+    ? frontArmX + facingX * (6.2 - Math.exp(-animP * 7) * 1.4) * u
     : isAttacking
-    ? frontArmX + facingX * (4.4 + Math.sin(animP * Math.PI) * 4.0) * u
-    : frontArmX + armSwing * 0.65 + facingX * 2.1 * u;
+    ? frontArmX + facingX * (animP < 0.25 ? 1.8 : 4.6 + Math.sin(animP * Math.PI) * 4.2) * u
+    : frontArmX + armSwing * (isSprinting ? 0.92 : 0.65) + facingX * 2.1 * u;
   const frontHandY = opts.isZombie
-    ? shoulderY + (isAttacking ? -1.4 : 0.7) * u - Math.sin(phase) * 1.3 * u
+    ? isTanker && isAttacking
+      ? shoulderY + (animP < 0.35 ? -6.5 * (animP / 0.35) : 3.4) * u
+      : shoulderY + (isAttacking ? -1.4 : isSprinter ? -0.4 : 1.5) * u - Math.sin(phase) * 1.3 * u
+    : isLooting
+    ? shoulderY + armLen * 0.85 + lootBend * 5.4 * u
+    : isHealing || isReloading
+    ? shoulderY + armLen * 0.42 - Math.sin(animP * Math.PI) * 1.6 * u
     : isShooting
-    ? shoulderY + 1.8 * u
+    ? shoulderY + 1.8 * u - Math.exp(-animP * 7) * 1.1 * u
     : isAttacking
-    ? shoulderY + 1.3 * u - Math.sin(animP * Math.PI) * 3.8 * u
+    ? shoulderY + (animP < 0.25 ? -2.2 : 1.3 - Math.sin(animP * Math.PI) * 3.8) * u
     : shoulderY + armLen * 0.78 + breath * 0.45 * u;
   const frontElbowX = (frontArmX + frontHandX) * 0.5 - facingX * (isShooting ? 0.4 : 1.45) * u;
   const frontElbowY = (shoulderY + 1.1 * u + frontHandY) * 0.5 + (isAttacking ? 0.4 : 1.35) * u;
@@ -1623,26 +1703,93 @@ export function drawStyledCharacter32Bit(
   // Tactical fingerless glove / hand
   drawStyledBlob(ctx, frontHandX, frontHandY, armRad * 0.88, armRad * 0.88, skinTone, style, ink);
 
-  if (!opts.isZombie && opts.equippedWeaponCode) {
-    // Natural angled combat-ready blade carry in idle (never stiff vertical!)
-    const wepAngle = isShooting
-      ? 0.02
-      : isAttacking
-      ? attackSwing
-      : 0.48 + breath * 0.045 + stride * 0.16;
-    drawStyledWeapon32(
-      ctx,
-      frontHandX,
-      frontHandY,
-      opts.equippedWeaponCode,
-      facingX,
-      wepAngle,
-      isShooting,
-      isAttacking,
-      u,
-      style,
-      ink
-    );
+  // Distinct Interaction Visuals (Healing Medkit, Reload Mag Swap, Looting Sparkle, Construction Hammer / Axe / Pickaxe!)
+  if (!opts.isZombie) {
+    if (isHealing) {
+      const floatY = -Math.sin(animP * Math.PI) * 3.5 * u;
+      ctx.save();
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = ink.color;
+      ctx.lineWidth = ink.width;
+      ctx.beginPath();
+      ctx.roundRect(frontHandX - 2.6 * u, frontHandY - 2.2 * u, 5.2 * u, 4.0 * u, 0.8 * u);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(frontHandX - 0.55 * u, frontHandY - 1.5 * u, 1.1 * u, 2.8 * u);
+      ctx.fillRect(frontHandX - 1.4 * u, frontHandY - 0.65 * u, 2.8 * u, 1.1 * u);
+      // Floating emerald heal plus rising above hand
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(frontHandX + facingX * 3.2 * u, frontHandY - 5 * u + floatY, 1.1 * u, 3.0 * u);
+      ctx.fillRect(frontHandX + facingX * 3.2 * u - 0.95 * u, frontHandY - 4.05 * u + floatY, 3.0 * u, 1.1 * u);
+      ctx.restore();
+    } else if (isReloading) {
+      if (opts.equippedWeaponCode) {
+        drawStyledWeapon32(ctx, frontHandX, frontHandY, opts.equippedWeaponCode, facingX, -0.35, false, false, u, style, ink);
+      }
+      // Sliding magazine drop & metallic chamber snap flash!
+      const magDrop = Math.sin(animP * Math.PI) * 4.4 * u;
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = ink.color;
+      ctx.lineWidth = Math.max(0.6, ink.width * 0.8);
+      ctx.beginPath();
+      ctx.roundRect(frontHandX + facingX * 1.4 * u, frontHandY + 1.2 * u + magDrop, 1.8 * u, 3.6 * u, 0.4 * u);
+      ctx.fill();
+      ctx.stroke();
+      if (animP > 0.72) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(frontHandX + facingX * 2.5 * u, frontHandY - 1.5 * u, 1.8 * u, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (isLooting) {
+      // Golden pickup / chest-open shimmer near reaching hand
+      ctx.fillStyle = '#fde047';
+      ctx.globalAlpha = 0.75;
+      ctx.fillRect(frontHandX + facingX * 2.2 * u - 1.4 * u, frontHandY + 0.5 * u, 2.8 * u, 0.8 * u);
+      ctx.fillRect(frontHandX + facingX * 2.2 * u - 0.4 * u, frontHandY - 0.5 * u, 0.8 * u, 2.8 * u);
+      ctx.globalAlpha = 1;
+    } else if (isBuilding || isChopping || isMining) {
+      const toolCode = isChopping ? 'kapak_kayu' : isMining ? 'palu_besi' : 'palu_konstruksi';
+      drawStyledWeapon32(ctx, frontHandX, frontHandY, toolCode, facingX, attackSwing, false, true, u, style, ink);
+      if (isBuilding && animP > 0.42 && animP < 0.72) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(frontHandX + facingX * 6.5 * u, frontHandY - 1.5 * u, 2.4 * u, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (opts.equippedWeaponCode) {
+      // Natural angled combat-ready blade carry in idle (never stiff vertical!)
+      const wepAngle = isShooting
+        ? 0.02
+        : isAttacking
+        ? attackSwing
+        : 0.48 + breath * 0.045 + stride * 0.16;
+      drawStyledWeapon32(
+        ctx,
+        frontHandX,
+        frontHandY,
+        opts.equippedWeaponCode,
+        facingX,
+        wepAngle,
+        isShooting,
+        isAttacking,
+        u,
+        style,
+        ink
+      );
+    }
+  } else if (isScreamer && isAttacking) {
+    // Expanding violet sonic shriek wave ring radiating from Screamer's open mouth!
+    ctx.save();
+    ctx.strokeStyle = 'rgba(216, 180, 254, 0.78)';
+    ctx.lineWidth = Math.max(1.1, 1.4 * u);
+    const waveR = (4.5 + animP * 11) * u;
+    ctx.beginPath();
+    ctx.arc(facingX * 2 * u, headY + 1 * u, waveR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Soft contoured hit-flash glow (zero square box over ground!)

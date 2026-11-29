@@ -1654,47 +1654,146 @@ export function drawSpriteGenEntity(
   const flipX = shouldFlipAtlasHorizontal(opts.compassDir, spec.facesRightByDefault !== false);
   const crouchSquash = opts.isCrouching && !opts.isDead ? 0.86 : 1.0;
 
-  // Archetype-specific kinematic motion: Walker limp, Runner predator lean & stumble, Brute stomp, Toxic twitch!
+  // Archetype & state-specific 12-principle animation kinematics (anticipation, follow-through, weight & momentum!)
   const arch = String(opts.zombieArchetype || '').toLowerCase();
+  const normAnimRaw = String(opts.animState || 'Idle').trim().toLowerCase();
   const stridePhaseRad = frames.length > 1 ? (frameIdx / frames.length) * Math.PI * 2 : 0;
+  const ap = Math.max(0, Math.min(1, opts.animProgress ?? ((opts.timeSec * 2.2) % 1)));
   let skewX = opts.isDodging && !opts.isDead ? (flipX ? -0.22 : 0.22) : 0;
   let extraSquashY = 1.0;
   let stepBouncePx = 0;
+  let lungeShiftPx = 0;
 
   if (!opts.isDead) {
     if (opts.isZombie) {
       const isStaggered = (opts.staggerTimer ?? 0) > 0 || resolved.stateKey === 'hurt';
+      const isZAttacking = resolved.stateKey === 'attack' || normAnimRaw.includes('attack');
+      const isZScreaming = arch === 'screamer' && (opts.screamTimer ?? 0) > 0;
       if (isStaggered) {
         if (arch === 'sprinter' || arch === 'runner') {
           // Runner loses balance dramatically when struck!
-          skewX += Math.sin(opts.timeSec * 38) * 0.18;
-          extraSquashY = 0.92;
+          skewX += Math.sin(opts.timeSec * 38) * 0.19;
+          extraSquashY = 0.91;
         } else if (arch === 'tanker' || arch === 'brute') {
-          // Heavy brute braces with minimal recoil
+          // Heavy brute absorbs blow with low-amplitude rock
           skewX += flipX ? 0.05 : -0.05;
+          extraSquashY = 0.97;
         } else {
-          skewX += flipX ? 0.11 : -0.11;
-          extraSquashY = 0.94;
+          skewX += flipX ? 0.12 : -0.12;
+          extraSquashY = 0.93;
+        }
+      } else if (isZScreaming) {
+        // Screamer throws head & chest backward during sonic shriek!
+        skewX += flipX ? 0.14 : -0.14;
+        extraSquashY = 1.05 + Math.sin(opts.timeSec * 28) * 0.03;
+      } else if (isZAttacking) {
+        // 3-phase zombie attack: anticipation pullback -> forward strike lunge -> follow-through recovery
+        const dirSign = flipX ? -1 : 1;
+        if (ap < 0.3) {
+          const wt = ap / 0.3;
+          skewX += -dirSign * wt * (arch === 'tanker' || arch === 'brute' ? 0.14 : 0.1);
+          extraSquashY = 1.0 + wt * (arch === 'tanker' || arch === 'brute' ? 0.08 : 0.03);
+        } else if (ap < 0.65) {
+          const st = Math.sin(((ap - 0.3) / 0.35) * Math.PI);
+          skewX += dirSign * st * (arch === 'sprinter' || arch === 'runner' ? 0.2 : 0.14);
+          lungeShiftPx = Math.round(dirSign * st * (arch === 'sprinter' || arch === 'runner' ? 3.2 : 2.2) * zoom * scaleMult);
+          extraSquashY = 1.0 - st * (arch === 'tanker' || arch === 'brute' ? 0.09 : 0.04);
+        } else {
+          const rt = 1 - (ap - 0.65) / 0.35;
+          skewX += dirSign * rt * 0.06;
         }
       } else if (resolved.isMoving) {
         if (arch === 'walker' || arch === 'shambler') {
-          // Distinct shambling asymmetric limp
-          skewX += Math.sin(stridePhaseRad) * 0.075;
+          // Asymmetric shambling limp with crooked drag
+          const asym = Math.sin(stridePhaseRad) + Math.sin(stridePhaseRad * 2) * 0.32;
+          skewX += asym * 0.075;
+          stepBouncePx = -Math.round(Math.max(0, Math.sin(stridePhaseRad)) * 0.8 * zoom * scaleMult);
         } else if (arch === 'sprinter' || arch === 'runner') {
-          // Aggressive hunched sprint drive
-          skewX += flipX ? -0.12 : 0.12;
-          stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.3 * zoom * scaleMult);
+          // Aggressive hunched predatory sprint drive
+          skewX += flipX ? -0.15 : 0.15;
+          stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.8 * zoom * scaleMult);
         } else if (arch === 'tanker' || arch === 'brute') {
-          // Heavy thudding stomp dip
-          extraSquashY = 1.0 - Math.abs(Math.sin(stridePhaseRad)) * 0.045;
+          // Heavy thudding stomp compression with huge perceived weight
+          extraSquashY = 1.0 - Math.abs(Math.sin(stridePhaseRad)) * 0.065;
+          skewX += Math.sin(stridePhaseRad) * 0.05;
         }
+      } else {
+        // Alive zombie idle sway / breathing
+        skewX += Math.sin(opts.timeSec * 1.9 + footX * 0.07) * 0.03;
+        extraSquashY = 1.0 + Math.sin(opts.timeSec * 2.1 + footY * 0.05) * 0.015;
       }
       if (arch === 'toxic') {
         // Abnormal mutated shudder even while shambling/idle
-        skewX += Math.sin(opts.timeSec * 15 + footX * 0.1) * 0.04;
+        skewX += Math.sin(opts.timeSec * 16 + footX * 0.1) * 0.042;
       }
-    } else if (resolved.isMoving && resolved.stateKey === 'run') {
-      stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.1 * zoom * scaleMult);
+    } else {
+      // PLAYER & HUMAN NPC KINEMATICS (Idle breathing, Run/Sprint lean, Stopping heel-plant, Turn pivot, Attack lunge, Recoil, Stoop Loot!)
+      const dirSign = flipX ? -1 : 1;
+      if (normAnimRaw === 'sprinting') {
+        skewX += dirSign * 0.13;
+        stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.8 * zoom * scaleMult);
+      } else if (resolved.isMoving && resolved.stateKey === 'run') {
+        skewX += dirSign * 0.085;
+        stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 1.3 * zoom * scaleMult);
+      } else if (resolved.isMoving) {
+        skewX += dirSign * 0.03;
+        stepBouncePx = -Math.round(Math.abs(Math.sin(stridePhaseRad)) * 0.85 * zoom * scaleMult);
+      } else if (normAnimRaw === 'stopping') {
+        // Momentum heel-plant settle transitioning smoothly from Run -> Idle!
+        const settle = 1 - ap;
+        skewX += -dirSign * settle * 0.09;
+        extraSquashY = 1.0 - settle * 0.045;
+      } else if (normAnimRaw === 'turningleft' || normAnimRaw === 'turningright') {
+        skewX += (normAnimRaw === 'turningleft' ? -1 : 1) * 0.06;
+      } else if (normAnimRaw === 'attacking' || normAnimRaw === 'heavyattack') {
+        // Anticipation pullback -> crisp melee strike lunge -> follow-through settle
+        if (ap < 0.25) {
+          const wt = ap / 0.25;
+          skewX += -dirSign * wt * 0.11;
+        } else if (ap < 0.62) {
+          const st = Math.sin(((ap - 0.25) / 0.37) * Math.PI);
+          skewX += dirSign * st * 0.15;
+          lungeShiftPx = Math.round(dirSign * st * 2.4 * zoom * scaleMult);
+          extraSquashY = 1.0 - st * 0.035;
+        } else {
+          const rt = 1 - (ap - 0.62) / 0.38;
+          skewX += dirSign * rt * 0.05;
+        }
+      } else if (normAnimRaw === 'shooting') {
+        // Crisp firearm recoil impulse settling cleanly back to aim stance
+        const kick = Math.exp(-ap * 7.5);
+        skewX += -dirSign * kick * 0.11;
+        lungeShiftPx = -Math.round(dirSign * kick * 1.8 * zoom * scaleMult);
+      } else if (
+        normAnimRaw === 'looting' ||
+        normAnimRaw === 'picking up item' ||
+        normAnimRaw === 'interacting' ||
+        normAnimRaw === 'opening door'
+      ) {
+        // Natural stoop/bend forward while picking up items or opening crates!
+        const bend = Math.sin(ap * Math.PI);
+        skewX += dirSign * bend * 0.12;
+        extraSquashY = 1.0 - bend * 0.095;
+      } else if (
+        normAnimRaw === 'chopping' ||
+        normAnimRaw === 'mining' ||
+        normAnimRaw === 'building' ||
+        normAnimRaw === 'repairing' ||
+        normAnimRaw === 'gathering'
+      ) {
+        // Rhythmic woodcutting / mining / hammering body drive synchronized with tool swing!
+        const drive = Math.sin(ap * Math.PI * 2 - 0.6);
+        skewX += dirSign * drive * 0.1;
+        extraSquashY = 1.0 - Math.max(0, drive) * 0.04;
+      } else if (normAnimRaw === 'healing' || normAnimRaw === 'eating' || normAnimRaw === 'drinking') {
+        extraSquashY = 0.96 + Math.sin(opts.timeSec * 3.5) * 0.018;
+      } else if (normAnimRaw === 'reloading') {
+        const rack = ap > 0.72 ? Math.sin(((ap - 0.72) / 0.28) * Math.PI) : 0;
+        stepBouncePx = -Math.round(rack * 1.1 * zoom * scaleMult);
+      } else if (resolved.stateKey === 'idle') {
+        // Alive natural idle breathing rhythm (subtle, zero pixel-art jitter!)
+        extraSquashY = 1.0 + Math.sin(opts.timeSec * 2.4 + footX * 0.03) * 0.018;
+      }
     }
   }
 
@@ -1711,7 +1810,7 @@ export function drawSpriteGenEntity(
     const shScale = (opts.isDead ? 1.25 : 1.0) * shadowPulse;
     const rx = Math.max(3, Math.round(spec.shadowRx * zoom * scaleMult * shScale));
     const ry = Math.max(2, Math.round(spec.shadowRy * zoom * scaleMult * shScale));
-    const sx = Math.round(footX);
+    const sx = Math.round(footX + lungeShiftPx * 0.5);
     const sy = Math.round(footY + 0.5 * zoom);
     if (opts.isPlayer && !opts.isDead) {
       // Crisp grounded warm-ivory silhouette separation indicator under player feet
@@ -1743,7 +1842,7 @@ export function drawSpriteGenEntity(
     ctx.fill();
   }
 
-  ctx.translate(Math.round(footX), Math.round(footY + stepBouncePx));
+  ctx.translate(Math.round(footX + lungeShiftPx), Math.round(footY + stepBouncePx));
   if (skewX !== 0) {
     ctx.transform(1, 0, skewX, 1, 0, 0);
   }

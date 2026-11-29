@@ -21,6 +21,10 @@ export type CharacterPreviewPose =
   | 'attack'
   | 'shoot'
   | 'gather'
+  | 'loot'
+  | 'heal'
+  | 'build'
+  | 'reload'
   | 'hurt';
 
 interface PixelCharacterPreviewProps {
@@ -644,10 +648,14 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       const animStateMap: Record<CharacterPreviewPose, string> = {
         idle: 'Idle',
         walk: 'Walking',
-        run: 'Running',
+        run: 'Sprinting',
         attack: 'Attacking',
         shoot: 'Shooting',
-        gather: 'Gathering',
+        gather: 'Chopping',
+        loot: 'Looting',
+        heal: 'Healing',
+        build: 'Building',
+        reload: 'Reloading',
         hurt: 'Taking damage',
       };
       const animState = animStateMap[pose] || 'Idle';
@@ -657,7 +665,7 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       const atlasScale = Math.max(1.2, targetBodyPx / 32);
       const procScale = Math.max(1.2, targetBodyPx / 42);
       const effectiveWeaponCode =
-        pose === 'shoot' &&
+        (pose === 'shoot' || pose === 'reload') &&
         !equippedWeaponCode.includes('pistol') &&
         !equippedWeaponCode.includes('senapan') &&
         !equippedWeaponCode.includes('shotgun') &&

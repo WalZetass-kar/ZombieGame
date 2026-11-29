@@ -941,7 +941,8 @@ export function drawDistinctLootContainer2D(
   let topLabelY = 0.72;
 
   if (isMedical) {
-    // Hard-shell white first-aid case with carrying handle, metal clasps & bold crimson cross!
+    // Hard-shell white first-aid case with hinged open lid when searched, handle, clasps & crimson cross!
+    const caseH = searched ? 0.44 : 0.56;
     drawIsoBox(
       ctx,
       c.x - 0.42,
@@ -949,38 +950,66 @@ export function drawDistinctLootContainer2D(
       c.x + 0.42,
       c.z + 0.3,
       0,
-      searched ? 0.48 : 0.56,
+      caseH,
       camX,
       camZ,
       bufferW,
       bufferH,
       zoom,
-      searched ? '#e2e8f0' : '#f8fafc',
+      searched ? '#1e293b' : '#f8fafc',
       '#cbd5e1',
       '#94a3b8',
       outline
     );
-    const pt = worldToIsoPixel(c.x, 0.58, c.z, camX, camZ, bufferW, bufferH, zoom);
-    // Top handle
-    rectPx(ctx, pt.px - 2.2 * s, pt.py - 3.0 * s, 4.4 * s, 1.3 * s, '#475569', '#090c0a');
-    // Bright crimson medical cross
-    rectPx(ctx, pt.px - 2.4 * s, pt.py - 0.5 * s, 4.8 * s, 1.5 * s, '#dc2626');
-    rectPx(ctx, pt.px - 0.8 * s, pt.py - 2.0 * s, 1.6 * s, 4.5 * s, '#dc2626');
-    topLabelY = 0.78;
+    if (searched) {
+      // Hinged open white case lid tilted upright along rear edge!
+      drawIsoBox(
+        ctx,
+        c.x - 0.42,
+        c.z - 0.34,
+        c.x + 0.42,
+        c.z - 0.22,
+        caseH,
+        caseH + 0.42,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom,
+        '#f8fafc',
+        '#e2e8f0',
+        '#cbd5e1',
+        outline
+      );
+      const lidPt = worldToIsoPixel(c.x, caseH + 0.24, c.z - 0.22, camX, camZ, bufferW, bufferH, zoom);
+      rectPx(ctx, lidPt.px - 1.8 * s, lidPt.py - 0.4 * s, 3.6 * s, 1.1 * s, '#dc2626');
+      rectPx(ctx, lidPt.px - 0.6 * s, lidPt.py - 1.4 * s, 1.2 * s, 3.1 * s, '#dc2626');
+    } else {
+      const pt = worldToIsoPixel(c.x, 0.58, c.z, camX, camZ, bufferW, bufferH, zoom);
+      rectPx(ctx, pt.px - 2.2 * s, pt.py - 3.0 * s, 4.4 * s, 1.3 * s, '#475569', '#090c0a');
+      rectPx(ctx, pt.px - 2.4 * s, pt.py - 0.5 * s, 4.8 * s, 1.5 * s, '#dc2626');
+      rectPx(ctx, pt.px - 0.8 * s, pt.py - 2.0 * s, 1.6 * s, 4.5 * s, '#dc2626');
+    }
+    topLabelY = 0.82;
   } else if (c.type === 'Backpack' || nameLower.includes('ransel') || nameLower.includes('tas')) {
-    // Sculpted canvas survival backpack resting on the ground with flap, pocket & shoulder straps!
+    // Sculpted canvas survival backpack resting on the ground with flap (flips open when searched!), pocket & straps!
     const px = basePt.px;
     const py = basePt.py;
     const bodyCol = searched ? '#6b5e4c' : '#855834';
     const flapCol = searched ? '#82735e' : '#a67243';
     const pocketCol = searched ? '#544a3c' : '#634124';
     rectPx(ctx, px - 4.5 * s, py - 7.5 * s, 9.0 * s, 7.2 * s, bodyCol, outline);
-    rectPx(ctx, px - 4.2 * s, py - 8.2 * s, 8.4 * s, 3.2 * s, flapCol, '#090c0a');
+    if (searched) {
+      // Open dark interior pouch + flipped-up canvas lid
+      rectPx(ctx, px - 3.6 * s, py - 7.1 * s, 7.2 * s, 2.4 * s, '#1c1917');
+      rectPx(ctx, px - 4.0 * s, py - 10.2 * s, 8.0 * s, 2.6 * s, flapCol, '#090c0a');
+    } else {
+      rectPx(ctx, px - 4.2 * s, py - 8.2 * s, 8.4 * s, 3.2 * s, flapCol, '#090c0a');
+      rectPx(ctx, px - 2.4 * s, py - 5.4 * s, 1.4 * s, 1.6 * s, '#eab308');
+      rectPx(ctx, px + 1.0 * s, py - 5.4 * s, 1.4 * s, 1.6 * s, '#eab308');
+      rectPx(ctx, px - 3.6 * s, py - 10.0 * s, 7.2 * s, 1.8 * s, '#3f6212', '#090c0a');
+    }
     rectPx(ctx, px - 3.2 * s, py - 3.6 * s, 6.4 * s, 3.0 * s, pocketCol, '#090c0a');
-    // Brass buckle clasps & rolled bedroll on top
-    rectPx(ctx, px - 2.4 * s, py - 5.4 * s, 1.4 * s, 1.6 * s, '#eab308');
-    rectPx(ctx, px + 1.0 * s, py - 5.4 * s, 1.4 * s, 1.6 * s, '#eab308');
-    rectPx(ctx, px - 3.6 * s, py - 10.0 * s, 7.2 * s, 1.8 * s, '#3f6212', '#090c0a');
     topLabelY = 0.85;
   } else if (c.type === 'Refrigerator' || nameLower.includes('kulkas')) {
     // Tall retro dual-door cream refrigerator with freezer seam & metallic vertical door handles
@@ -1069,10 +1098,10 @@ export function drawDistinctLootContainer2D(
     rectPx(ctx, px - 3.0 * s, py - 4.2 * s, 2.2 * s, 1, '#facc15');
     topLabelY = 0.62;
   } else {
-    // Braced Military / Wooden Supply Crate with beveled overhanging lid, diagonal timber slats & iron corner clasps!
+    // Braced Military / Wooden Supply Crate with hinged open lid when searched, overhanging rim & diagonal bracing!
     const isMilitary =
       c.zone === 'Pos Keamanan' || nameLower.includes('militer') || nameLower.includes('amunisi');
-    const crateTopH = searched ? 0.52 : 0.64;
+    const crateTopH = searched ? 0.56 : 0.64;
     drawIsoBox(
       ctx,
       c.x - 0.44,
@@ -1086,42 +1115,63 @@ export function drawDistinctLootContainer2D(
       bufferW,
       bufferH,
       zoom,
-      isMilitary ? '#4d5d3f' : searched ? '#8f5e36' : '#c27838',
+      searched ? '#181410' : isMilitary ? '#4d5d3f' : '#c27838',
       isMilitary ? '#3b4a30' : '#92400e',
       isMilitary ? '#2b3623' : '#6b3410',
       outline
     );
-    // Slightly wider overhanging crate lid rim for authentic non-cube silhouette
-    drawIsoBox(
-      ctx,
-      c.x - 0.48,
-      c.z - 0.44,
-      c.x + 0.48,
-      c.z + 0.44,
-      crateTopH,
-      crateTopH + 0.1,
-      camX,
-      camZ,
-      bufferW,
-      bufferH,
-      zoom,
-      isMilitary ? '#5c6e4b' : searched ? '#9e6a3e' : '#d68945',
-      isMilitary ? '#455438' : '#a1531a',
-      isMilitary ? '#313d28' : '#783a0f',
-      outline
-    );
-    const lidPt = worldToIsoPixel(c.x, crateTopH + 0.11, c.z, camX, camZ, bufferW, bufferH, zoom);
+    if (searched) {
+      // Hinged open wooden/military crate lid flipped upright along rear edge!
+      drawIsoBox(
+        ctx,
+        c.x - 0.48,
+        c.z - 0.44,
+        c.x + 0.48,
+        c.z - 0.3,
+        crateTopH,
+        crateTopH + 0.46,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom,
+        isMilitary ? '#5c6e4b' : '#b8763b',
+        isMilitary ? '#455438' : '#8f5222',
+        isMilitary ? '#313d28' : '#6b3410',
+        outline
+      );
+    } else {
+      // Slightly wider closed overhanging crate lid rim + steel clasp
+      drawIsoBox(
+        ctx,
+        c.x - 0.48,
+        c.z - 0.44,
+        c.x + 0.48,
+        c.z + 0.44,
+        crateTopH,
+        crateTopH + 0.1,
+        camX,
+        camZ,
+        bufferW,
+        bufferH,
+        zoom,
+        isMilitary ? '#5c6e4b' : '#d68945',
+        isMilitary ? '#455438' : '#a1531a',
+        isMilitary ? '#313d28' : '#783a0f',
+        outline
+      );
+      const lidPt = worldToIsoPixel(c.x, crateTopH + 0.11, c.z, camX, camZ, bufferW, bufferH, zoom);
+      rectPx(ctx, lidPt.px - 4.2 * s, lidPt.py - 0.4 * s, 8.4 * s, 1.1 * s, isMilitary ? '#facc15' : '#451a03');
+      rectPx(ctx, lidPt.px - 1.2 * s, lidPt.py + 2.0 * s, 2.4 * s, 1.5 * s, '#94a3b8', '#090c0a');
+    }
     const frontFacePt = worldToIsoPixel(c.x + 0.08, crateTopH * 0.5, c.z + 0.4, camX, camZ, bufferW, bufferH, zoom);
-    // Steel latch clasp + stencil stripe + diagonal wooden crate brace on front face
-    rectPx(ctx, lidPt.px - 4.2 * s, lidPt.py - 0.4 * s, 8.4 * s, 1.1 * s, isMilitary ? '#facc15' : '#451a03');
-    rectPx(ctx, lidPt.px - 1.2 * s, lidPt.py + 2.0 * s, 2.4 * s, 1.5 * s, '#94a3b8', '#090c0a');
     ctx.strokeStyle = isMilitary ? '#1f291a' : '#451a03';
     ctx.lineWidth = Math.max(1, 1.15 * s);
     ctx.beginPath();
     ctx.moveTo(frontFacePt.px - 3.2 * s, frontFacePt.py - 2.0 * s);
     ctx.lineTo(frontFacePt.px + 2.4 * s, frontFacePt.py + 2.4 * s);
     ctx.stroke();
-    topLabelY = 0.85;
+    topLabelY = searched ? 1.05 : 0.85;
   }
 
   const labelPt = worldToIsoPixel(c.x, topLabelY, c.z, camX, camZ, bufferW, bufferH, zoom);

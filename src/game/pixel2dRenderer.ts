@@ -2489,10 +2489,21 @@ function drawPixelTreeOrProp2D(
     ctx.lineTo(base.px + 1.8 * s, base.py - 8.5 * s);
     ctx.closePath();
     ctx.fill();
-    // Rising tiny ember spark above burn barrel
+    // Rising tiny ember spark + smooth curling smoke puffs above burn barrel!
     const emberY = ((now * 0.02 + Math.abs(wx) * 9) % 12) * s;
     const emberX = Math.round(Math.sin(now * 0.009 + wz) * 2.5 * s);
     fillPixelRect(ctx, base.px + emberX, base.py - 12 * s - emberY, Math.max(1, s * 0.9), Math.max(1, s * 0.9), '#fde047');
+    ctx.save();
+    for (let si = 0; si < 3; si++) {
+      const sp = (now * 0.00075 + Math.abs(wx) * 0.13 + si * 0.333) % 1;
+      const sx = base.px + Math.sin(sp * 4.5 + si * 2.1 + wz) * (1.8 + sp * 3.8) * s;
+      const sy = base.py - (13 + sp * 18) * s;
+      ctx.fillStyle = `rgba(182, 192, 202, ${((1 - sp) * 0.3).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, (2.0 + sp * 4.2) * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
     return;
   }
 
@@ -2925,11 +2936,19 @@ export function renderPixel2DWorld(
         if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, py);
         if (info.bridgeAccent) pushRect4(groundRectBuckets, '#9a6b43', px - 2, py - 1, 4, 1);
       } else if (info.kind === 'water') {
-        const waveTick = Math.floor(waterTime + tx * 0.6 + tz * 0.4) & 3;
-        const waterTone = waveTick === 0 ? '#155e75' : waveTick === 2 ? '#164e63' : '#0e495e';
+        // Animated flowing river/lake current bands + drifting white/cyan water streaks & sunlight ripples!
+        const flowPhase = waterTime * 1.15 + tx * 0.45 - tz * 0.55;
+        const waveTick = Math.floor(flowPhase) & 3;
+        const waterTone =
+          waveTick === 0 ? '#155e75' : waveTick === 1 ? '#125368' : waveTick === 2 ? '#164e63' : '#0e495e';
         pushBucket2(diamondFillBuckets, waterTone, px, py);
+        const streakDrift = Math.round(((flowPhase * 2.2) % 6) - 3);
+        if (((info.hash + Math.floor(waterTime * 0.8)) & 3) === 0) {
+          pushRect4(groundRectBuckets, 'rgba(125, 211, 252, 0.32)', px - 4 + streakDrift, py - 1, 6, 1);
+        }
         if (((info.hash + sparkleTime) & 7) === 0) {
-          pushRect4(groundRectBuckets, '#67e8f9', px - 2, py, 3, 1);
+          pushRect4(groundRectBuckets, '#bae6fd', px - 2 + streakDrift, py, 3, 1);
+          pushRect4(groundRectBuckets, '#ffffff', px - 1 + streakDrift, py, 1, 1);
         }
       } else if (info.kind === 'road') {
         pushBucket2(diamondFillBuckets, info.fill, px, py);
@@ -3365,6 +3384,17 @@ export function renderPixel2DWorld(
           const sparkY = ((now * 0.025 + s.x * 13) % 14) * sc;
           const sparkX = Math.round(Math.sin(now * 0.01 + s.x) * 3 * sc);
           fillPixelRect(ctx, pt.px + sparkX, pt.py - 5 * sc - sparkY, sc, sc, '#fde047');
+          ctx.save();
+          for (let si = 0; si < 3; si++) {
+            const sp = (now * 0.0008 + Math.abs(s.x) * 0.19 + si * 0.333) % 1;
+            const sx = pt.px + Math.sin(sp * 4.8 + si * 2.0 + s.z) * (2.0 + sp * 4.0) * sc;
+            const sy = pt.py - (7 + sp * 17) * sc;
+            ctx.fillStyle = `rgba(186, 196, 206, ${((1 - sp) * 0.28).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, (1.8 + sp * 3.8) * sc, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
         } else if (s.type === 'water_storage') {
           drawIsoBox(ctx, s.x - 0.55, s.z - 0.55, s.x + 0.55, s.z + 0.55, 0, 0.45, camX, camZ, bufferW, bufferH, zoom, '#78350f', '#5c3a21', '#451a03');
           drawIsoBox(ctx, s.x - 0.48, s.z - 0.48, s.x + 0.48, s.z + 0.48, 0.45, 1.48, camX, camZ, bufferW, bufferH, zoom, '#38bdf8', '#0284c7', '#0369a1');

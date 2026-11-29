@@ -1076,7 +1076,17 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     let cameraTrauma = 0;
     let footstepAccumulator = 0;
     let walkCycleDistance = 0;
+    let playerMoveVx = 0;
+    let playerMoveVz = 0;
+    let stopDustEmitted = false;
     let sprintSkillAccum = 0;
+
+    const lerpAngleShortest = (current: number, target: number, maxStep: number): number => {
+      let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) <= maxStep) return target;
+      return current + Math.sign(diff) * maxStep;
+    };
     let sneakSkillAccum = 0;
     let frameCounter = 0;
     let turretCooldownTimer = 0;
@@ -1900,11 +1910,10 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
           } else if (isMoving) {
             const dirX = moveX / moveLen;
             const dirZ = moveZ / moveLen;
-            sim.compassDir = getCompassDirection8(Math.atan2(dirX, dirZ));
             const invWeight = calculateInventoryWeight(sim.inventory);
             const perkMods = sim.perkModifiers || computePerkModifiers(sim.progression?.unlockedPerks);
             const buffMods = computeActiveBuffBonuses(sim.activeFoodBuffs);
-            const speed =
+            const targetSpeed =
               calculatePlayerMovementSpeed(
                 5.4,
                 sim.attributes,
@@ -1916,8 +1925,15 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               ) *
               (perkMods.moveSpeedMult + buffMods.moveSpeedBonus);
 
-            const rawNx = sim.playerX + dirX * speed * dt;
-            const rawNz = sim.playerZ + dirZ * speed * dt;
+            // Snappy organic acceleration with real weight & momentum (eliminates robotic instant-velocity snapping!)
+            const accelBlend = 1 - Math.exp(-24 * dt);
+            playerMoveVx += (dirX * targetSpeed - playerMoveVx) * accelBlend;
+            playerMoveVz += (dirZ * targetSpeed - playerMoveVz) * accelBlend;
+            const speed = Math.hypot(playerMoveVx, playerMoveVz);
+            stopDustEmitted = false;
+
+            const rawNx = sim.playerX + playerMoveVx * dt;
+            const rawNz = sim.playerZ + playerMoveVz * dt;
             const wpX = wrapWorldCoordinate(rawNx, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
             const wpZ = wrapWorldCoordinate(rawNz, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
 
@@ -1927,6 +1943,8 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                 camX += wpX.wrappedDelta;
                 pushToast(sim, '🌍 Mengelilingi Dunia — Kamu tiba di sisi seberang peta!', 'info');
               }
+            } else {
+              playerMoveVx = 0;
             }
             if (!isPointInWater(sim.playerX, wpZ.value) && !checkBuildingCollision(sim.playerX, wpZ.value, 0.45, sim.buildings, sim.structures)) {
               sim.playerZ = wpZ.value;
@@ -1934,16 +1952,21 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                 camZ += wpZ.wrappedDelta;
                 pushToast(sim, '🌍 Mengelilingi Dunia — Kamu tiba di sisi seberang peta!', 'info');
               }
+            } else {
+              playerMoveVz = 0;
             }
 
-            sim.playerRotation = Math.atan2(dirX, dirZ);
+            // Smooth shortest-arc turning through intermediate 8-way directions (zero abrupt sprite popping!)
+            const targetRot = Math.atan2(dirX, dirZ);
+            sim.playerRotation = lerpAngleShortest(sim.playerRotation, targetRot, 18.5 * dt);
+            sim.compassDir = getCompassDirection8(sim.playerRotation);
             const stepDistance = speed * dt;
             walkCycleDistance += stepDistance;
             footstepAccumulator += stepDistance;
             if (walkCycleDistance >= 1.8) {
               callbacksRef.current.onTutorialAction?.('player_moved');
             }
-            if (footstepAccumulator >= 2.2) {
+            if (footstepAccumulator >= (sim.isSprinting ? 1.85 : 2.15)) {
               footstepAccumulator = 0;
               soundEngine.playFootstep(isRaining, sim.isSprinting, sim.isCrouching);
               // Ground footstep dust puff or rain splash particle for fluid movement feel!
@@ -1988,7 +2011,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               });
               playerAnimCtrl.lastFacingRad = sim.playerRotation;
               playerAnimCtrl.lastSpeed = speed;
-              playerAnimCtrl.stopSettleTimer = 0.14;
+              playerAnimCtrl.stopSettleTimer = sim.isSprinting ? 0.18 : 0.14;
               const ctrlStep = stepAnimationController(
                 playerAnimCtrl,
                 loco.state,
@@ -2032,6 +2055,34 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               }
             }
           } else if (!isPlayerIncapacitated) {
+            // Smooth run-to-stop deceleration inertia: player finishes their stride instead of freezing mid-air!
+            const prevStopSpeed = Math.hypot(playerMoveVx, playerMoveVz);
+            if (prevStopSpeed > 0.22) {
+              const brakeDecay = Math.exp(-18.5 * dt);
+              playerMoveVx *= brakeDecay;
+              playerMoveVz *= brakeDecay;
+              const slideSpeed = Math.hypot(playerMoveVx, playerMoveVz);
+              if (!stopDustEmitted && prevStopSpeed > 4.2) {
+                stopDustEmitted = true;
+                spawnPixelBurst(sim.playerX, 0.08, sim.playerZ, '#d6d3d1', 4);
+              }
+              const sWpX = wrapWorldCoordinate(sim.playerX + playerMoveVx * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+              const sWpZ = wrapWorldCoordinate(sim.playerZ + playerMoveVz * dt, WORLD_BOUND_MIN, WORLD_BOUND_MAX);
+              if (!isPointInWater(sWpX.value, sim.playerZ) && !checkBuildingCollision(sWpX.value, sim.playerZ, 0.45, sim.buildings, sim.structures)) {
+                sim.playerX = sWpX.value;
+              } else {
+                playerMoveVx = 0;
+              }
+              if (!isPointInWater(sim.playerX, sWpZ.value) && !checkBuildingCollision(sim.playerX, sWpZ.value, 0.45, sim.buildings, sim.structures)) {
+                sim.playerZ = sWpZ.value;
+              } else {
+                playerMoveVz = 0;
+              }
+              walkCycleDistance += slideSpeed * dt * 0.65;
+            } else {
+              playerMoveVx = 0;
+              playerMoveVz = 0;
+            }
             playerAnimCtrl.stopSettleTimer = Math.max(0, playerAnimCtrl.stopSettleTimer - dt);
             if (animLockedState) {
               const mapped = mapPlayerLegacyAnimState(animLockedState, false);
@@ -2039,7 +2090,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               sim.animState = animLockedState;
             } else {
               const idleLoco = resolveLocomotionState({
-                speed: 0,
+                speed: Math.hypot(playerMoveVx, playerMoveVz),
                 moveDirX: 0,
                 moveDirZ: 0,
                 facingRad: sim.playerRotation,
@@ -2051,7 +2102,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                 dt,
               });
               playerAnimCtrl.lastFacingRad = sim.playerRotation;
-              playerAnimCtrl.lastSpeed = 0;
+              playerAnimCtrl.lastSpeed = Math.hypot(playerMoveVx, playerMoveVz);
               const idleCtrl = stepAnimationController(playerAnimCtrl, idleLoco.state, dt, 1.0, sim.compassDir);
               const eqIdleWep = sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats);
               const holdingFirearm = eqIdleWep && INDONESIAN_ITEMS[eqIdleWep.itemCode]?.weaponStats?.type === 'ranged';
@@ -2065,6 +2116,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                 sim.animState = 'TurningRight';
               } else if (idleCtrl.state === 'Stopping') {
                 sim.animState = 'Stopping';
+                sim.animProgress = clamp(1 - playerAnimCtrl.stopSettleTimer / 0.18, 0, 1);
               } else {
                 sim.animState = 'Idle';
               }

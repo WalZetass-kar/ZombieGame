@@ -82,10 +82,14 @@ const QUICK_VIEWS: Array<{ label: string; dir: CompassDirection8 }> = [
 const PREVIEW_POSES: Array<{ id: CharacterPreviewPose; label: string }> = [
   { id: 'idle', label: 'Idle' },
   { id: 'walk', label: 'Walk' },
-  { id: 'run', label: 'Run' },
+  { id: 'run', label: 'Sprint' },
   { id: 'attack', label: 'Attack' },
   { id: 'shoot', label: 'Shoot' },
-  { id: 'gather', label: 'Gather' },
+  { id: 'gather', label: 'Chop' },
+  { id: 'loot', label: 'Loot' },
+  { id: 'heal', label: 'Heal' },
+  { id: 'build', label: 'Build' },
+  { id: 'reload', label: 'Reload' },
   { id: 'hurt', label: 'Hurt' },
 ];
 

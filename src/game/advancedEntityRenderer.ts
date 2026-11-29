@@ -572,16 +572,20 @@ export function drawOverhauledVehicle2D(
     fillRectPx(ctx, platePt.px - 2.2 * zoom, platePt.py - 1 * zoom, 4.4 * zoom, 2 * zoom, '#18181b', '#e2e8f0');
   }
 
-  // Side Door Seam Line & Handle on visible side
+  // Side Door Seam Line, Chrome Door Handle & Side Mirror on visible side
   const visSideX = rightVisible ? halfW + 0.01 : -halfW - 0.01;
-  const doorTop = p(visSideX, beltlineY - 0.05, 0.08);
+  const doorTop = p(visSideX, beltlineY - 0.04, 0.08);
   const doorBot = p(visSideX, chassisBottom + 0.06, 0.08);
+  const handlePt = p(visSideX, beltlineY - 0.12, -0.08);
+  const mirrorPt = p(visSideX * 1.12, beltlineY + 0.04, halfL * 0.36);
   ctx.strokeStyle = 'rgba(9,12,10,0.65)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(doorTop.px, doorTop.py);
   ctx.lineTo(doorBot.px, doorBot.py);
   ctx.stroke();
+  fillRectPx(ctx, handlePt.px - 1.1 * zoom, handlePt.py - 0.45 * zoom, 2.2 * zoom, 0.9 * zoom, '#cbd5e1', '#090c0a');
+  fillRectPx(ctx, mirrorPt.px - 1.2 * zoom, mirrorPt.py - 0.9 * zoom, 2.4 * zoom, 1.6 * zoom, bodyLeft, '#090c0a');
 
   // Upper Cabin + Windshield + Windows (Tailored per vehicle body type!)
   const cabZ0 = v.type === 'pickup' || v.type === 'truk' ? -0.15 : isAmbulans ? -halfL * 0.94 : -halfL * 0.62;
@@ -658,39 +662,55 @@ export function drawOverhauledVehicle2D(
     }
   }
 
-  // Roof Markings: Ambulance Red Cross / Police Strobe Siren Bar
+  // Roof Markings: Ambulance Red Cross & Strobe / Police Strobe Siren Bar with live glow halo!
   const roofCenter = p(0, roofY + 0.04, (cabZ0 + cabZ1) * 0.5);
   if (isAmbulans) {
     fillRectPx(ctx, roofCenter.px - 2.5 * zoom, roofCenter.py - 1 * zoom, 5 * zoom, 2 * zoom, '#dc2626');
     fillRectPx(ctx, roofCenter.px - 1 * zoom, roofCenter.py - 2.5 * zoom, 2 * zoom, 5 * zoom, '#dc2626');
+    const ambStrobe = Math.floor(now / 260) % 2 === 0;
+    const ambBar = p(0, roofY + 0.07, cabZ1 - 0.16);
+    fillRectPx(ctx, ambBar.px - 2.4 * zoom, ambBar.py - 1 * zoom, 2.4 * zoom, 1.8 * zoom, ambStrobe ? '#ef4444' : '#7f1d1d', '#090c0a');
+    fillRectPx(ctx, ambBar.px, ambBar.py - 1 * zoom, 2.4 * zoom, 1.8 * zoom, ambStrobe ? '#e2e8f0' : '#38bdf8', '#090c0a');
   } else if (isPolisi) {
     const strobe = Math.floor(now / 180) % 2 === 0;
-    fillRectPx(ctx, roofCenter.px - 2.5 * zoom, roofCenter.py - 1 * zoom, 2.5 * zoom, 2 * zoom, strobe ? '#ef4444' : '#7f1d1d');
-    fillRectPx(ctx, roofCenter.px, roofCenter.py - 1 * zoom, 2.5 * zoom, 2 * zoom, strobe ? '#1d4ed8' : '#38bdf8');
+    fillRectPx(ctx, roofCenter.px - 2.5 * zoom, roofCenter.py - 1 * zoom, 2.5 * zoom, 2 * zoom, strobe ? '#ef4444' : '#7f1d1d', '#090c0a');
+    fillRectPx(ctx, roofCenter.px, roofCenter.py - 1 * zoom, 2.5 * zoom, 2 * zoom, strobe ? '#1d4ed8' : '#38bdf8', '#090c0a');
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = strobe ? 'rgba(239, 68, 68, 0.28)' : 'rgba(56, 189, 248, 0.28)';
+    ctx.beginPath();
+    ctx.arc(roofCenter.px + (strobe ? -1.2 : 1.2) * zoom, roofCenter.py, 6.5 * zoom, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   // Near-side wheels (drawn in front of body for authentic isometric depth!)
   drawOrientedWheel(ctx, v, nearX, wheelZRear, wheelR, 0, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
   drawOrientedWheel(ctx, v, nearX, wheelZFront, wheelR, steer, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
 
-  // Visual Body Damage Scratches & Rising Engine Smoke when Engine Health < 50%
-  if (hpRatio < 0.65) {
+  // Visual Body Damage Scratches & Smooth Rising Engine Smoke Plumes on Damaged / Abandoned Vehicles
+  if (hpRatio < 0.72) {
     const dent = p(visSideX, (chassisBottom + beltlineY) * 0.5, 0.35);
     fillRectPx(ctx, dent.px - 2 * zoom, dent.py - 1 * zoom, 4 * zoom, 2 * zoom, '#18181b');
   }
-  if (v.engineHealth < 50) {
+  if (v.engineHealth < 65 || hpRatio < 0.65) {
     const hoodPt = p(0, beltlineY + 0.14, halfL * 0.65);
-    const puffT = (now * 0.004 + v.x) % 1;
-    const smokeCol = v.engineHealth < 20 ? 'rgba(30, 20, 20, 0.72)' : 'rgba(148, 163, 184, 0.55)';
-    fillRectPx(
-      ctx,
-      hoodPt.px - 2.5 * zoom + Math.sin(now * 0.008) * 2,
-      hoodPt.py - (3 + puffT * 12) * zoom,
-      (4 + puffT * 3) * zoom,
-      (3 + puffT * 2.5) * zoom,
-      smokeCol
-    );
-    if (v.engineHealth < 18) {
+    const isCritical = v.engineHealth < 22;
+    ctx.save();
+    for (let si = 0; si < 3; si++) {
+      const puffT = (now * 0.00095 + v.x * 0.17 + si * 0.333) % 1;
+      const sx = hoodPt.px + Math.sin(puffT * 5.2 + si * 2.1 + v.z) * (2.2 + puffT * 4.2) * zoom;
+      const sy = hoodPt.py - (2.5 + puffT * 17) * zoom;
+      const sr = (2.2 + puffT * 4.8) * zoom;
+      ctx.fillStyle = isCritical
+        ? `rgba(42, 34, 34, ${((1 - puffT) * 0.58).toFixed(2)})`
+        : `rgba(176, 188, 198, ${((1 - puffT) * 0.44).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    if (isCritical) {
       fillRectPx(ctx, hoodPt.px - 1.5 * zoom, hoodPt.py - 2 * zoom, 3 * zoom, 3 * zoom, '#f97316', '#fde047');
     }
   }
