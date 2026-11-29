@@ -153,7 +153,14 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     let finishTimerId: number | null = null;
     const yieldFrame = () =>
       new Promise<void>((resolve) => {
-        requestAnimationFrame(() => resolve());
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        requestAnimationFrame(done);
+        window.setTimeout(done, 50);
       });
 
     const boot = async () => {

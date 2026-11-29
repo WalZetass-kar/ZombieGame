@@ -599,9 +599,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   variant="secondary"
                   size="lg"
                   icon={<Users className="w-4 h-4 text-[#38bdf8]" />}
+                  data-testid="landing-multiplayer-btn"
                   onClick={() => {
-                    if (isAuthenticated) onOpenMultiplayer();
-                    else openAuthModal('login');
+                    onOpenMultiplayer();
                   }}
                 >
                   Multiplayer

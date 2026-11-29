@@ -1225,19 +1225,44 @@ function drawSpriteGenCosmeticOverlays(
 
   if (!isBack) {
     if (accessory === 'Kacamata Taktis') {
-      px(-2.2, 1.6, 7.2, 2.3, '#090c0a');
-      px(-1.5, 2.1, 2.4, 1.3, '#38bdf8');
-      px(1.9, 2.1, 2.4, 1.3, '#38bdf8');
+      ctx.save();
+      ctx.fillStyle = '#090c0a';
+      ctx.beginPath();
+      ctx.roundRect(headCx - 2.2 * u, headTopY + 1.6 * u, 7.2 * u, 2.2 * u, 0.7 * u);
+      ctx.fill();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.roundRect(headCx - 1.5 * u, headTopY + 2.0 * u, 2.4 * u, 1.3 * u, 0.4 * u);
+      ctx.roundRect(headCx + 1.9 * u, headTopY + 2.0 * u, 2.4 * u, 1.3 * u, 0.4 * u);
+      ctx.fill();
+      ctx.restore();
     } else if (accessory === 'Masker Medis') {
-      px(-2.0, 3.6, 6.2, 3.0, '#090c0a');
-      px(-1.4, 4.1, 5.0, 2.0, '#e2e8f0');
+      ctx.save();
+      ctx.fillStyle = '#090c0a';
+      ctx.beginPath();
+      ctx.roundRect(headCx - 2.0 * u, headTopY + 3.6 * u, 6.2 * u, 3.0 * u, 0.9 * u);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.roundRect(headCx - 1.4 * u, headTopY + 4.0 * u, 5.0 * u, 2.1 * u, 0.7 * u);
+      ctx.fill();
+      ctx.restore();
     } else if (accessory === 'Topeng Gas') {
-      px(-3.0, 1.6, 8.2, 6.0, '#090c0a');
-      px(-2.3, 2.2, 6.8, 4.7, '#27272a');
-      px(-1.6, 2.6, 2.2, 1.5, '#facc15');
-      px(1.7, 2.6, 2.2, 1.5, '#facc15');
-      px(-3.6, 5.0, 2.0, 2.2, '#64748b');
-      px(3.8, 5.0, 2.0, 2.2, '#64748b');
+      ctx.save();
+      ctx.fillStyle = '#090c0a';
+      ctx.beginPath();
+      ctx.roundRect(headCx - 3.0 * u, headTopY + 1.6 * u, 8.2 * u, 6.0 * u, 1.4 * u);
+      ctx.fill();
+      ctx.fillStyle = '#27272a';
+      ctx.beginPath();
+      ctx.roundRect(headCx - 2.3 * u, headTopY + 2.2 * u, 6.8 * u, 4.7 * u, 1.2 * u);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(headCx - 0.5 * u, headTopY + 3.3 * u, 1.1 * u, 0, Math.PI * 2);
+      ctx.arc(headCx + 2.8 * u, headTopY + 3.3 * u, 1.1 * u, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -1309,6 +1334,17 @@ function drawSpriteGenWeaponOverlay(
   const wep = weaponCode.toLowerCase();
   const isShooting = stateKey === 'shoot';
   const isAttacking = stateKey === 'attack';
+  // Attack row already renders the baked melee slash blade on default/blunt melee sheets — avoid double-overlay!
+  const isMeleeWeapon =
+    !wep.includes('pistol') &&
+    !wep.includes('smg') &&
+    !wep.includes('shotgun') &&
+    !wep.includes('sniper') &&
+    !wep.includes('plasma') &&
+    !wep.includes('senapan') &&
+    !wep.includes('rifle') &&
+    !wep.includes('busur');
+  if (isAttacking && isMeleeWeapon) return;
   // Row 8 (shoot) already includes a drawn handgun and muzzle flash in the base atlas.
   if (isShooting && (wep.includes('pistol') || wep.includes('smg'))) return;
 

@@ -3375,6 +3375,59 @@ test('Interactive Base Building placement validation rejects water, collisions, 
   assert.equal(vehRes.valid, false);
 });
 
+test('Outbreak opening starts zombie-free (PEACEFUL_PREP) -> OUTBREAK_WARNING -> OUTBREAK_ACTIVE horde arrival', async () => {
+  const { createInitialOutbreakState, stepOutbreakPhase } = await import('./baseRaidSystem');
+  const initial = createInitialOutbreakState(180, 30, -14, -6.8);
+  assert.equal(initial.phase, 'PEACEFUL_PREP');
+  assert.equal(initial.remainingSeconds, 180);
+  assert.equal(initial.firstWaveSpawned, false);
+
+  // During peaceful exploration, 0 zombies spawn
+  const step1 = stepOutbreakPhase({
+    state: initial,
+    anchorX: -14,
+    anchorZ: -6.8,
+    difficultyMult: 1,
+    dt: 60,
+  });
+  assert.equal(step1.nextState.phase, 'PEACEFUL_PREP');
+  assert.equal(step1.warningStartedNow, false);
+  assert.equal(step1.outbreakStartedNow, false);
+  assert.equal(step1.spawnedHorde.length, 0);
+  assert.equal(step1.ambientZombies.length, 0);
+
+  // Entering T-30s triggers OUTBREAK_WARNING with valid approach vector
+  const stepWarn = stepOutbreakPhase({
+    state: step1.nextState,
+    anchorX: -14,
+    anchorZ: -6.8,
+    difficultyMult: 1,
+    dt: 95,
+  });
+  assert.equal(stepWarn.nextState.phase, 'OUTBREAK_WARNING');
+  assert.equal(stepWarn.warningStartedNow, true);
+  assert.equal(stepWarn.outbreakStartedNow, false);
+  assert.ok(stepWarn.nextState.approachDir);
+
+  // Reaching 0 transitions to OUTBREAK_ACTIVE and spawns horde + outer ambient zombies safely away
+  const stepActive = stepOutbreakPhase({
+    state: stepWarn.nextState,
+    anchorX: -14,
+    anchorZ: -6.8,
+    difficultyMult: 1,
+    dt: 30,
+  });
+  assert.equal(stepActive.nextState.phase, 'OUTBREAK_ACTIVE');
+  assert.equal(stepActive.outbreakStartedNow, true);
+  assert.equal(stepActive.nextState.firstWaveSpawned, true);
+  assert.ok(stepActive.spawnedHorde.length >= 8);
+  assert.ok(stepActive.ambientZombies.length > 0);
+  for (const z of [...stepActive.spawnedHorde, ...stepActive.ambientZombies]) {
+    const d = Math.hypot(z.x - -14, z.z - -6.8);
+    assert.ok(d >= 24, `Zombie should not spawn directly on top of player (${d.toFixed(1)}m)`);
+  }
+});
+
 
 
 

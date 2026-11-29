@@ -964,9 +964,29 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           </div>
 
-          {/* CONTEXTUAL ZOMBIE / WAVE / EVENT THREAT ALERTS (Only when urgent!) */}
+          {/* CONTEXTUAL ZOMBIE / WAVE / EVENT THREAT ALERTS (Only when urgent or in peaceful prep!) */}
           {!isEditingHud && (
             <div className="pointer-events-auto flex flex-col items-end gap-1">
+              {sim.outbreakState && sim.outbreakState.phase !== 'OUTBREAK_ACTIVE' && (
+                <div
+                  data-testid="outbreak-phase-pill"
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-[10px] font-mono font-bold shadow ${
+                    sim.outbreakState.phase === 'OUTBREAK_WARNING'
+                      ? 'bg-[#7f1d1d]/95 border-[#ef4444] text-[#fecaca] animate-pulse'
+                      : 'bg-[#0e2618]/92 border-[#22c55e]/70 text-[#bbf7d0]'
+                  }`}
+                >
+                  <span>
+                    {sim.outbreakState.phase === 'OUTBREAK_WARNING'
+                      ? `⚠️ ROMBONGAN ZOMBIE MENDEKAT`
+                      : `🕊️ ZONA TENANG · Persiapan`}
+                  </span>
+                  <span className="tabular-nums text-white">
+                    {String(Math.floor(Math.max(0, sim.outbreakState.remainingSeconds) / 60)).padStart(2, '0')}:
+                    {String(Math.floor(Math.max(0, sim.outbreakState.remainingSeconds) % 60)).padStart(2, '0')}
+                  </span>
+                </div>
+              )}
               {siege?.phase === 'SIEGE_ACTIVE' && (
                 <div
                   data-testid="hud-siege-alert"

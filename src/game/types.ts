@@ -774,10 +774,26 @@ export interface CraftingRecipeDefinition {
   requiresBlueprint?: boolean;
 }
 
+export type OutbreakPhase = 'PEACEFUL_PREP' | 'OUTBREAK_WARNING' | 'OUTBREAK_ACTIVE';
+
+export interface OutbreakPhaseState {
+  phase: OutbreakPhase;
+  prepTotalSeconds: number;
+  remainingSeconds: number;
+  warningLeadSeconds: number;
+  firstWaveSpawned: boolean;
+  approachDir?: CompassDirection8;
+  approachX?: number;
+  approachZ?: number;
+  originX?: number;
+  originZ?: number;
+}
+
 export interface RemotePlayerState {
   id: string;
   username: string;
   role?: CoopPlayerRole;
+  partyRole?: 'host' | 'member';
   x: number;
   z: number;
   rotation: number;
@@ -785,6 +801,10 @@ export interface RemotePlayerState {
   health: number;
   equippedItemCode: string;
   shirtColor: string;
+  appearance?: CharacterAppearance;
+  hasArmor?: boolean;
+  hasHelmet?: boolean;
+  hasBackpack?: boolean;
   vitalStatus?: PlayerVitalStatus;
   bleedoutSeconds?: number;
   reviveProgress?: number;

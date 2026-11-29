@@ -1,0 +1,10 @@
+{
+  "name": "AFTERFALL — Zombie Survival",
+  "short_name": "AFTERFALL",
+  "description": "2D Isometric Zombie Survival dengan Multiplayer Party & Base Building.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a0c0b",
+  "theme_color": "#0a0c0b"
+}

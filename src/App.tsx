@@ -195,6 +195,22 @@ import { NPCModal } from './components/NPCModal';
 import { VehicleModal } from './components/VehicleModal';
 import { DeathReviveOverlay } from './components/DeathReviveOverlay';
 import { GameLoadingScreen } from './components/GameLoadingScreen';
+import { MobileLandscapeGuard } from './components/MobileLandscapeGuard';
+import { MultiplayerLobbyScreen } from './components/MultiplayerLobbyScreen';
+import {
+  getInitialMpUsername,
+  getOrCreateLocalMpPlayerId,
+} from './lib/multiplayerLobbyClient';
+import {
+  getMpGameMode,
+  getMpMap,
+  MP_GAME_MODES,
+  MpFriendRecord,
+  MpInvitationStatus,
+  MpMatchSession,
+  MpPartyInvitation,
+  MpPartyState,
+} from './game/multiplayerLobbyTypes';
 import { CharacterModal } from './components/CharacterModal';
 import { HudEditorOverlay } from './components/HudEditorOverlay';
 import { TutorialSpotlightOverlay } from './components/TutorialSpotlightOverlay';
@@ -232,9 +248,27 @@ import {
 } from './game/bossAndEndingSystem';
 import {
   computeRaidProfile,
+  createInitialOutbreakState,
   pickRaidApproachVector,
   spawnDirectionalRaidWave,
 } from './game/baseRaidSystem';
+
+function resolveOutbreakPrepSeconds(defaultSec = 180): number {
+  if (typeof window !== 'undefined') {
+    try {
+      const q = new URLSearchParams(window.location.search).get('prepSec');
+      if (q !== null && q.trim() !== '') {
+        const parsed = Number(q);
+        if (Number.isFinite(parsed)) {
+          return Math.max(4, Math.min(600, Math.round(parsed)));
+        }
+      }
+    } catch {
+      // ignore invalid query params
+    }
+  }
+  return defaultSec;
+}
 import {
   cancelCraftQueueItem,
   claimCraftingOutputItem,
@@ -395,7 +429,7 @@ export default function App() {
     return new URLSearchParams(window.location.search).get('autostart') !== '1';
   });
   const [titleInitialScreen, setTitleInitialScreen] = useState<'landing' | 'main_menu'>('landing');
-  const [characterName, setCharacterName] = useState('Raka Pratama');
+  const [characterName, setCharacterName] = useState(() => getInitialMpUsername('Raka Pratama'));
   const [profession, setProfession] = useState('Mekanik Bengkel');
   const [difficulty, setDifficulty] = useState<GameDifficulty>('Normal');
   const [gameMode, setGameMode] = useState<GameModeType>('survival');
@@ -408,6 +442,19 @@ export default function App() {
   const [saveExitConfirm, setSaveExitConfirm] = useState(false);
   const [squadLobbyOpen, setSquadLobbyOpen] = useState(false);
   const [activeSquadLobby, setActiveSquadLobby] = useState<SquadLobbyState | null>(null);
+  const [mpLobbyOpen, setMpLobbyOpen] = useState(false);
+  const [mpParty, setMpParty] = useState<MpPartyState | null>(null);
+  const [mpFriends, setMpFriends] = useState<{ online: MpFriendRecord[]; offline: MpFriendRecord[] }>({
+    online: [],
+    offline: [],
+  });
+  const [mpSearchResults, setMpSearchResults] = useState<MpFriendRecord[] | null>(null);
+  const [mpPendingInvites, setMpPendingInvites] = useState<MpPartyInvitation[]>([]);
+  const [mpSentInviteStatus, setMpSentInviteStatus] = useState<Record<string, MpInvitationStatus>>({});
+  const [mpStartError, setMpStartError] = useState<{ message: string; retryable: boolean } | null>(null);
+  const [mpLobbyNotice, setMpLobbyNotice] = useState<string | null>(null);
+  const [mpInviteCountdownTick, setMpInviteCountdownTick] = useState(Date.now());
+  const mpPartyRef = useRef<MpPartyState | null>(null);
   const [friendsList, setFriendsList] = useState<SocialUserProfile[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequestRecord[]>([]);
   const [lobbyInvites, setLobbyInvites] = useState<LobbyInviteRecord[]>([]);
@@ -442,8 +489,9 @@ export default function App() {
   const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>('idle');
   const [userEmail, setUserEmail] = useState('');
   const firebaseUidRef = useRef<string | null>(null);
+  const mpPlayerIdRef = useRef<string>(getOrCreateLocalMpPlayerId(null));
   const userEmailRef = useRef<string>('');
-  const characterNameRef = useRef<string>('Raka Pratama');
+  const characterNameRef = useRef<string>(characterName);
   const cloudSaveTimerRef = useRef<number | null>(null);
   const [characterId, setCharacterId] = useState<string>('default-char-id');
   const [worldId, setWorldId] = useState<string>('default-world-id');
@@ -662,7 +710,8 @@ export default function App() {
     ],
     farmingPlots: createInitialBaseFarmingPlots(),
     vehicles: generateInitialVehicles(),
-    zombies: generateInitialZombies(),
+    zombies: [],
+    outbreakState: createInitialOutbreakState(resolveOutbreakPrepSeconds(180)),
     remotePlayers: {},
     discoveredChunks: new Set(['0,0']),
     survivalSeconds: 0,
@@ -815,6 +864,7 @@ export default function App() {
       baseGenerator: sim.baseGenerator || createInitialGeneratorState(),
       craftingWorkbench: sim.craftingWorkbench || createInitialCraftingWorkbenchState(),
       baseSiegeState: sim.baseSiegeState || null,
+      outbreakState: sim.outbreakState || null,
       bossEventState: sim.bossEventState || createInitialBossEventState(),
       flashlightBattery: sim.flashlightBattery ?? 100,
       activeFoodBuffs: sim.activeFoodBuffs || [],
@@ -1119,6 +1169,18 @@ export default function App() {
       sim.baseGenerator = {
         ...createInitialGeneratorState(),
         ...(sp.baseGenerator as Partial<ReturnType<typeof createInitialGeneratorState>>),
+      };
+    }
+    if ((sp as { outbreakState?: unknown }).outbreakState && typeof (sp as { outbreakState?: unknown }).outbreakState === 'object') {
+      sim.outbreakState = (sp as { outbreakState: SimulationSharedState['outbreakState'] }).outbreakState;
+    } else if ((sim.zombies || []).length > 0) {
+      // Preserve loaded pre-overhaul saves as already in active outbreak
+      sim.outbreakState = {
+        phase: 'OUTBREAK_ACTIVE',
+        prepTotalSeconds: 180,
+        remainingSeconds: 0,
+        warningLeadSeconds: 30,
+        firstWaveSpawned: true,
       };
     }
     if (sp.craftingWorkbench && typeof sp.craftingWorkbench === 'object') {
@@ -1778,77 +1840,366 @@ export default function App() {
     shirtColorRef.current = appearance.shirtColor;
   }, [appearance.shirtColor]);
 
+  const appearanceRef = useRef(appearance);
+  useEffect(() => {
+    appearanceRef.current = appearance;
+  }, [appearance]);
+
+  const professionRef = useRef(profession);
+  useEffect(() => {
+    professionRef.current = profession;
+  }, [profession]);
+
+  const controlSettingsRef = useRef(controlSettings);
+  useEffect(() => {
+    controlSettingsRef.current = controlSettings;
+  }, [controlSettings]);
+
+  useEffect(() => {
+    mpPartyRef.current = mpParty;
+  }, [mpParty]);
+
   useEffect(() => {
     activeRoomCodeRef.current = activeRoomCode;
   }, [activeRoomCode]);
 
-  // Stable Persistent WebSocket Co-op Connection (Never disconnects when switching rooms or editing profile)
+  useEffect(() => {
+    if (mpPendingInvites.length === 0) return;
+    const t = window.setInterval(() => {
+      const nowMs = Date.now();
+      setMpInviteCountdownTick(nowMs);
+      setMpPendingInvites((prev) => prev.filter((inv) => nowMs <= inv.expiresAt + 1500));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [mpPendingInvites.length]);
+
+  const sendMpWs = useCallback((payload: Record<string, unknown>) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }, []);
+
+  const buildMpIdentifyPayload = useCallback(() => {
+    const sim = simRef.current;
+    const wep =
+      sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats)
+        ?.itemCode || 'parang_baja';
+    const hasArm = sim.inventory.some(
+      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
+    );
+    const hasHelm = sim.inventory.some(
+      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
+    );
+    const hasPack = sim.inventory.some(
+      (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
+    );
+    const pid = getOrCreateLocalMpPlayerId(firebaseUidRef.current);
+    mpPlayerIdRef.current = pid;
+    return {
+      type: 'mp:identify',
+      playerId: pid,
+      username: characterNameRef.current || 'Survivor',
+      survivorName: characterNameRef.current || 'Survivor',
+      profession: professionRef.current,
+      level: sim.progression?.level || 1,
+      appearance: appearanceRef.current,
+      equippedWeaponCode: wep,
+      hasArmor: hasArm,
+      hasHelmet: hasHelm,
+      hasBackpack: hasPack,
+    };
+  }, []);
+
+  const openMultiplayerLobby = useCallback(() => {
+    setMpStartError(null);
+    setMpLobbyNotice(null);
+    setActiveModal('none');
+    setShopModalOpen(false);
+    setLevelSelectOpen(false);
+    setSquadLobbyOpen(false);
+    setMpLobbyOpen(true);
+    sendMpWs(buildMpIdentifyPayload());
+    sendMpWs({
+      type: 'mp:lobby_enter',
+      playerId: mpPlayerIdRef.current,
+      username: characterNameRef.current || 'Survivor',
+    });
+  }, [buildMpIdentifyPayload, sendMpWs]);
+
+  // Stable Persistent WebSocket Co-op & Lobby Connection (auto-reconnect on drop)
   useEffect(() => {
     const wsUrl = getWsUrl();
     let socket: WebSocket | null = null;
+    let disposed = false;
+    let reconnectTimer: number | null = null;
+    let reconnectDelay = 600;
 
-    try {
-      socket = new WebSocket(wsUrl);
-      wsRef.current = socket;
+    const connect = () => {
+      if (disposed) return;
+      try {
+        socket = new WebSocket(wsUrl);
+        wsRef.current = socket;
 
-      socket.onopen = () => {
-        setWsConnected(true);
-        if (activeRoomCodeRef.current) {
-          socket?.send(
-            JSON.stringify({
-              type: 'player:join',
-              username: characterNameRef.current,
-              roomId: activeRoomCodeRef.current,
-              roomCode: activeRoomCodeRef.current,
-              x: simRef.current.playerX,
-              z: simRef.current.playerZ,
-              shirtColor: shirtColorRef.current,
-            })
-          );
-        }
-      };
+        socket.onopen = () => {
+          if (disposed) {
+            socket?.close();
+            return;
+          }
+          reconnectDelay = 600;
+          setWsConnected(true);
+          socket?.send(JSON.stringify(buildMpIdentifyPayload()));
+          if (activeRoomCodeRef.current) {
+            const sim = simRef.current;
+            const myRole = mpPartyRef.current?.members.find(
+              (m) => m.playerId === mpPlayerIdRef.current
+            )?.role;
+            socket?.send(
+              JSON.stringify({
+                type: 'player:join',
+                username: characterNameRef.current,
+                roomId: activeRoomCodeRef.current,
+                roomCode: activeRoomCodeRef.current,
+                x: sim.playerX,
+                z: sim.playerZ,
+                shirtColor: shirtColorRef.current,
+                appearance: appearanceRef.current,
+                partyRole: myRole,
+              })
+            );
+          }
+        };
 
-      socket.onmessage = (evt) => {
-        try {
-          const msg = JSON.parse(evt.data);
-          const sim = simRef.current;
-          if (msg.type === 'rooms:updated' && Array.isArray(msg.rooms)) {
-            setWsRooms(msg.rooms);
-          } else if ((msg.type === 'world:init' || msg.type === 'server:joined') && Array.isArray(msg.players)) {
-            if (Array.isArray(msg.rooms)) {
+        socket.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(evt.data);
+            const sim = simRef.current;
+            if (msg.type === 'rooms:updated' && Array.isArray(msg.rooms)) {
               setWsRooms(msg.rooms);
-            }
-            const map: Record<string, RemotePlayerState> = {};
-            for (const p of msg.players) {
-              if (p.id !== msg.selfId) map[p.id] = p;
-            }
-            sim.remotePlayers = map;
-            if (msg.sharedStorage && Array.isArray(msg.sharedStorage.items)) {
-              sim.sharedStorage = {
-                id: 'shared_coop_storage',
-                name: 'Shared Base Locker',
-                scope: 'shared',
-                maxWeightKg: msg.sharedStorage.maxWeightKg || 200,
-                items: msg.sharedStorage.items,
+            } else if ((msg.type === 'world:init' || msg.type === 'server:joined') && Array.isArray(msg.players)) {
+              if (Array.isArray(msg.rooms)) {
+                setWsRooms(msg.rooms);
+              }
+              const map: Record<string, RemotePlayerState> = {};
+              for (const p of msg.players) {
+                if (p.id !== msg.selfId) map[p.id] = p;
+              }
+              sim.remotePlayers = map;
+              if (msg.sharedStorage && Array.isArray(msg.sharedStorage.items)) {
+                sim.sharedStorage = {
+                  id: 'shared_coop_storage',
+                  name: 'Shared Base Locker',
+                  scope: 'shared',
+                  maxWeightKg: msg.sharedStorage.maxWeightKg || 200,
+                  items: msg.sharedStorage.items,
+                };
+              }
+              if (msg.announcement) setAnnouncement(msg.announcement);
+            } else if (msg.type === 'mp:state_sync') {
+              if (msg.party !== undefined) setMpParty(msg.party);
+              if (msg.friends) setMpFriends(msg.friends);
+              if (Array.isArray(msg.pendingInvites)) setMpPendingInvites(msg.pendingInvites);
+            } else if (msg.type === 'mp:party_updated') {
+              setMpParty(msg.party || null);
+              setMpStartError(null);
+              if (msg.reason) setMpLobbyNotice(String(msg.reason));
+            } else if (msg.type === 'mp:friends_updated' && msg.friends) {
+              setMpFriends(msg.friends);
+            } else if (msg.type === 'mp:friends_search_result' && Array.isArray(msg.results)) {
+              setMpSearchResults(msg.results);
+            } else if (msg.type === 'mp:invite_received' && msg.invitation) {
+              const inv = msg.invitation as MpPartyInvitation;
+              setMpPendingInvites((prev) => [inv, ...prev.filter((p) => p.id !== inv.id)]);
+              soundEngine.playButtonClick();
+            } else if (msg.type === 'mp:invite_updated' && msg.invitation) {
+              const inv = msg.invitation as MpPartyInvitation;
+              if (inv.senderId === mpPlayerIdRef.current) {
+                setMpSentInviteStatus((prev) => ({ ...prev, [inv.receiverId]: inv.status }));
+              }
+              if (inv.status !== 'pending') {
+                setMpPendingInvites((prev) => prev.filter((p) => p.id !== inv.id));
+              }
+            } else if (msg.type === 'mp:invite_result' && msg.ok === false) {
+              if (msg.receiverId) {
+                setMpSentInviteStatus((prev) => {
+                  const next = { ...prev };
+                  delete next[String(msg.receiverId)];
+                  return next;
+                });
+              }
+              if (msg.message) setMpLobbyNotice(String(msg.message));
+            } else if (msg.type === 'mp:host_migrated') {
+              if (msg.party) setMpParty(msg.party);
+              setMpLobbyNotice('Host sebelumnya keluar — Host Lobby berpindah otomatis.');
+            } else if (msg.type === 'mp:kicked') {
+              setMpParty(null);
+              setMpLobbyOpen(false);
+              pushToast(sim, String(msg.message || 'Kamu dikeluarkan dari lobby.'), 'warning');
+            } else if (msg.type === 'mp:error' && msg.message) {
+              setMpLobbyNotice(String(msg.message));
+              if (msg.inviteId) {
+                setMpPendingInvites((prev) => prev.filter((p) => p.id !== msg.inviteId));
+              }
+            } else if (msg.type === 'mp:match_start_error') {
+              if (msg.party) setMpParty(msg.party);
+              setMpStartError({
+                message: String(msg.message || 'Gagal memulai pertandingan.'),
+                retryable: Boolean(msg.retryable),
+              });
+            } else if (msg.type === 'mp:match_loading' && msg.matchSession) {
+              const sess = msg.matchSession as MpMatchSession;
+              const modeDef = getMpGameMode(sess.modeId);
+              const mapDef = getMpMap(sess.mapId);
+              setMpStartError(null);
+              if (msg.party) setMpParty(msg.party);
+              setLoadingProgress(58);
+              setLoadingStage(`Memasuki ${mapDef.name}`);
+              setLoadingDetail(
+                `${modeDef.name} · ${sess.participants.length} Survivor Sinkron · Mempersiapkan Sektor...`
+              );
+              setGameState('loading');
+            } else if (msg.type === 'mp:match_spawn' && msg.matchSession) {
+              const sess = msg.matchSession as MpMatchSession;
+              const modeDef = getMpGameMode(sess.modeId);
+              const mapDef = getMpMap(sess.mapId);
+              const myPart =
+                sess.participants.find((p) => p.playerId === mpPlayerIdRef.current) ||
+                sess.participants[0];
+              const mods = getWorldGameplayModifiers(DEFAULT_WORLD_CONFIG);
+              const freshBuildings = generateInitialBuildings();
+              const freshContainers = applyLootFrequencyToContainers(
+                generateInitialContainers(),
+                DEFAULT_WORLD_CONFIG.lootFrequency
+              );
+              sim.buildings = freshBuildings;
+              sim.containers = freshContainers;
+              sim.vehicles = generateInitialVehicles();
+              sim.resourceNodes = generateWorldResourceNodes(freshBuildings);
+              const stream = syncActiveWorldChunks({
+                worldSeed: sess.seed,
+                playerX: myPart.spawnX,
+                playerZ: myPart.spawnZ,
+                loadedChunkKeys: [],
+                chunkDeltas: {},
+                buildings: freshBuildings,
+                resourceNodes: sim.resourceNodes,
+                containers: freshContainers,
+                chunkProps: [],
+                boundMin: mods.boundMin,
+                boundMax: mods.boundMax,
+                lootQtyMult: mods.lootQtyMult,
+              });
+              sim.loadedChunkKeys = stream.loadedChunkKeys;
+              sim.resourceNodes = stream.resourceNodes;
+              sim.containers = stream.containers;
+              sim.chunkProps = stream.chunkProps;
+              sim.worldSeed = sess.seed;
+              sim.gameMode = sess.modeId === 'horde_mode' ? 'horde' : 'survival';
+              setGameMode(sim.gameMode);
+              sim.playerX = myPart.spawnX;
+              sim.playerZ = myPart.spawnZ;
+              sim.currentLocationId = mapDef.locationId;
+              sim.currentLocationName = mapDef.name;
+              sim.visitedLocations = [mapDef.locationId];
+              sim.dayCount = 1;
+              sim.timeOfDay = 8.5;
+              sim.weather = sess.mapId === 'dark_forest' ? 'Kabut' : 'Cerah';
+              // Begin peaceful zombie-free! First zombie horde attacks after prepSeconds!
+              sim.zombies = [];
+              sim.outbreakState = createInitialOutbreakState(
+                sess.prepSeconds,
+                sess.warningLeadSeconds,
+                myPart.spawnX,
+                myPart.spawnZ
+              );
+              sim.npcs = createExpandedNPCs();
+              sim.quests = createInitialQuests();
+              sim.dynamicEvents = createInitialWorldEvents();
+              sim.remotePlayers = {};
+              sim.deathDropMarkers = [];
+              sim.squadWiped = false;
+              sim.attributes = {
+                health: 100,
+                hunger: 94,
+                thirst: 95,
+                fatigue: 6,
+                stamina: 100,
+                stress: 4,
+                panic: 0,
+                bodyTemp: 36.8,
+                infection: 0,
+                pain: 0,
+                bleeding: false,
+                isSakit: false,
+                rainExposureSeconds: 0,
               };
-            }
-            if (msg.announcement) setAnnouncement(msg.announcement);
-          } else if (msg.type === 'player:joined' && msg.player) {
-            sim.remotePlayers[msg.player.id] = msg.player;
-          } else if (msg.type === 'player:moved' && msg.id) {
-            sim.remotePlayers[msg.id] = {
-              id: msg.id,
-              username: msg.username || 'Survivor',
-              x: msg.x,
-              z: msg.z,
-              rotation: msg.rotation || 0,
-              animState: msg.animState || 'Idle',
-              health: msg.health ?? 100,
-              equippedItemCode: msg.equippedItemCode || 'parang_baja',
-              shirtColor: msg.shirtColor || '#1e3a8a',
-              vitalStatus: msg.vitalStatus || 'alive',
-              bleedoutSeconds: msg.bleedoutSeconds || 0,
-            };
+              sim.inventory = generateInitialInventory();
+              sim.vitalLifecycle = createInitialVitalLifecycle(sim.difficulty);
+              sim.cameraZoom = clamp(controlSettingsRef.current.defaultCameraZoom || 1.18, 0.62, 2.85);
+
+              activeRoomCodeRef.current = sess.roomId;
+              setActiveRoomCode(sess.roomCode);
+              setConnectedServerId(sess.roomId);
+              setActiveServerName(`${mapDef.name} · ${modeDef.name}`);
+              if (msg.party) setMpParty(msg.party);
+
+              const hasArm = sim.inventory.some(
+                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'body_armor'
+              );
+              const hasHelm = sim.inventory.some(
+                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'helmet'
+              );
+              const hasPack = sim.inventory.some(
+                (i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.equipmentStats?.slot === 'backpack'
+              );
+              socket?.send(
+                JSON.stringify({
+                  type: 'player:join',
+                  username: characterNameRef.current || myPart.username,
+                  roomId: sess.roomId,
+                  roomCode: sess.roomCode,
+                  x: myPart.spawnX,
+                  z: myPart.spawnZ,
+                  shirtColor: appearanceRef.current.shirtColor,
+                  appearance: appearanceRef.current,
+                  hasArmor: hasArm,
+                  hasHelmet: hasHelm,
+                  hasBackpack: hasPack,
+                  partyRole: myPart.role,
+                })
+              );
+
+              setMpLobbyOpen(false);
+              setShowSplash(false);
+              setLoadingProgress(100);
+              setGameState('playing');
+              pushToast(sim, `Sektor ${mapDef.name} siap — Zona Tenang (${sess.prepSeconds}s sebelum wabah)!`, 'success');
+              handleHudTickRef.current();
+            } else if (msg.type === 'outbreak:synced' && msg.outbreakState) {
+              sim.outbreakState = msg.outbreakState;
+            } else if (msg.type === 'player:joined' && msg.player) {
+              sim.remotePlayers[msg.player.id] = msg.player;
+            } else if (msg.type === 'player:moved' && msg.id) {
+              const existing = sim.remotePlayers[msg.id];
+              sim.remotePlayers[msg.id] = {
+                id: msg.id,
+                username: msg.username || existing?.username || 'Survivor',
+                x: msg.x,
+                z: msg.z,
+                rotation: msg.rotation || 0,
+                animState: msg.animState || 'Idle',
+                health: msg.health ?? 100,
+                equippedItemCode: msg.equippedItemCode || 'parang_baja',
+                shirtColor: msg.shirtColor || existing?.shirtColor || '#1e3a8a',
+                appearance: msg.appearance || existing?.appearance,
+                hasArmor: typeof msg.hasArmor === 'boolean' ? msg.hasArmor : existing?.hasArmor,
+                hasHelmet: typeof msg.hasHelmet === 'boolean' ? msg.hasHelmet : existing?.hasHelmet,
+                hasBackpack: typeof msg.hasBackpack === 'boolean' ? msg.hasBackpack : existing?.hasBackpack,
+                partyRole: msg.partyRole || existing?.partyRole,
+                vitalStatus: msg.vitalStatus || 'alive',
+                bleedoutSeconds: msg.bleedoutSeconds || 0,
+              };
           } else if (msg.type === 'player:downed' && msg.id) {
             if (sim.remotePlayers[msg.id]) {
               sim.remotePlayers[msg.id].vitalStatus = 'downed';
@@ -2007,35 +2358,60 @@ export default function App() {
         } catch {
           // ignore malformed packet
         }
-      };
+        };
 
-      socket.onclose = () => setWsConnected(false);
-    } catch {
-      setWsConnected(false);
-    }
+        socket.onclose = () => {
+          setWsConnected(false);
+          if (!disposed) {
+            reconnectTimer = window.setTimeout(() => {
+              reconnectDelay = Math.min(5000, Math.round(reconnectDelay * 1.5));
+              connect();
+            }, reconnectDelay);
+          }
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+
+    connect();
 
     return () => {
+      disposed = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, []);
+  }, [buildMpIdentifyPayload]);
+
+  // Keep server identity & appearance synchronized when user customizes character
+  useEffect(() => {
+    if (!wsConnected) return;
+    sendMpWs(buildMpIdentifyPayload());
+  }, [wsConnected, characterName, profession, appearance, firebaseUid, buildMpIdentifyPayload, sendMpWs]);
 
   // Join selected Co-op room cleanly without reconnecting WebSocket
   useEffect(() => {
     if (!wsConnected || !activeRoomCode || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       return;
     }
+    const sim = simRef.current;
+    const myRole = mpPartyRef.current?.members.find(
+      (m) => m.playerId === mpPlayerIdRef.current
+    )?.role;
     wsRef.current.send(
       JSON.stringify({
         type: 'player:join',
         username: characterName,
         roomId: activeRoomCode,
         roomCode: activeRoomCode,
-        x: simRef.current.playerX,
-        z: simRef.current.playerZ,
+        x: sim.playerX,
+        z: sim.playerZ,
         shirtColor: appearance.shirtColor,
+        appearance,
+        partyRole: myRole,
       })
     );
-  }, [wsConnected, activeRoomCode, characterName, appearance.shirtColor]);
+  }, [wsConnected, activeRoomCode, characterName, appearance]);
 
   // Quick Hotbar Consume
   const handleUseItem = useCallback(
@@ -2600,11 +2976,10 @@ export default function App() {
             sim.dayCount = 1;
             sim.timeOfDay = 8.5;
             sim.weather = 'Cerah';
-            sim.zombies = applyZombiePopulationToZombies(
-              generateInitialZombies(),
-              cfg.zombiePopulation,
-              cfg.difficulty
-            );
+            const prepSec = resolveOutbreakPrepSeconds(cfg.gameMode === 'horde' ? 45 : 180);
+            const warnLead = Math.min(30, Math.max(2, Math.round(prepSec * 0.25)));
+            sim.zombies = [];
+            sim.outbreakState = createInitialOutbreakState(prepSec, warnLead, -14, -6.8);
             sim.npcs = createExpandedNPCs();
             sim.quests = createInitialQuests();
             sim.dynamicEvents = createInitialWorldEvents();
@@ -2799,7 +3174,10 @@ export default function App() {
         sim.dayCount = 1;
         sim.timeOfDay = 8.5;
         sim.weather = 'Cerah';
-        sim.zombies = generateInitialZombies();
+        const prepSec = resolveOutbreakPrepSeconds(180);
+        const warnLead = Math.min(30, Math.max(2, Math.round(prepSec * 0.25)));
+        sim.zombies = [];
+        sim.outbreakState = createInitialOutbreakState(prepSec, warnLead, -14, -6.8);
         sim.npcs = createExpandedNPCs();
         sim.quests = createInitialQuests();
         sim.dynamicEvents = createInitialWorldEvents();
@@ -4483,7 +4861,9 @@ export default function App() {
           sim.dayCount = 1;
           sim.timeOfDay = 8.5;
           sim.weather = level >= 7 ? 'Kabut' : level % 3 === 0 ? 'Hujan' : 'Cerah';
-          sim.zombies = generateInitialZombies();
+          const campPrep = resolveOutbreakPrepSeconds(12);
+          sim.zombies = [];
+          sim.outbreakState = createInitialOutbreakState(campPrep, Math.min(5, Math.max(2, Math.round(campPrep * 0.35))), -14, -6.8);
           sim.npcs = createExpandedNPCs();
           sim.quests = createInitialQuests();
           sim.dynamicEvents = createInitialWorldEvents();
@@ -4750,13 +5130,14 @@ export default function App() {
     setShopModalOpen(false);
     setLevelSelectOpen(false);
     setSquadLobbyOpen(false);
+    setMpLobbyOpen(false);
     setActiveModal('none');
     if (tab === 'character') {
       setActiveModal('character');
     } else if (tab === 'campaign') {
       setLevelSelectOpen(true);
     } else if (tab === 'squad') {
-      setSquadLobbyOpen(true);
+      openMultiplayerLobby();
     } else if (tab === 'shop') {
       setShopModalOpen(true);
     } else if (tab === 'daily') {
@@ -4765,7 +5146,7 @@ export default function App() {
     } else if (tab === 'settings') {
       setActiveModal('settings');
     }
-  }, []);
+  }, [openMultiplayerLobby]);
 
   const nearbyContainers = simRef.current.containers.filter(
     (c) => Math.hypot(c.x - simRef.current.playerX, c.z - simRef.current.playerZ) <= 18
@@ -4857,11 +5238,16 @@ export default function App() {
         }}
         onBroadcastMove={(payload) => {
           if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+            const myRole = mpPartyRef.current?.members.find(
+              (m) => m.playerId === mpPlayerIdRef.current
+            )?.role;
             wsRef.current.send(
               JSON.stringify({
                 type: 'player:move',
                 username: characterName,
                 shirtColor: appearance.shirtColor,
+                appearance,
+                partyRole: myRole,
                 ...payload,
               })
             );
@@ -4875,6 +5261,9 @@ export default function App() {
           }
         }}
       />
+
+      {/* MOBILE LANDSCAPE ORIENTATION LOCK & GUARD (Active from Splash through Gameplay) */}
+      <MobileLandscapeGuard />
 
       {/* REAL-LOADING CINEMATIC SPLASH SCREEN */}
       {showSplash && gameState === 'title' && (
@@ -5022,7 +5411,7 @@ export default function App() {
               handleStartNewGame();
             }
           }}
-          onOpenMultiplayer={() => setActiveModal('multiplayer')}
+          onOpenMultiplayer={openMultiplayerLobby}
           onOpenCharacterPanel={() => setActiveModal('character')}
           onPlayStoryIntro={() => {
             pendingAfterIntroRef.current = null;
@@ -5043,10 +5432,16 @@ export default function App() {
           metaProfile={metaProfile}
           onOpenShop={() => setShopModalOpen(true)}
           onOpenLevelSelect={() => setLevelSelectOpen(true)}
-          onOpenSquadLobby={() => setSquadLobbyOpen(true)}
+          onOpenSquadLobby={openMultiplayerLobby}
           onOpenSettings={() => setActiveModal('settings')}
-          squadMemberCount={activeSquadLobby ? Object.keys(activeSquadLobby.members || {}).length : 1}
-          pendingSocialNotifCount={friendRequests.length + lobbyInvites.length}
+          squadMemberCount={
+            mpParty
+              ? mpParty.members.length
+              : activeSquadLobby
+              ? Object.keys(activeSquadLobby.members || {}).length
+              : 1
+          }
+          pendingSocialNotifCount={friendRequests.length + lobbyInvites.length + mpPendingInvites.length}
           tutorialProgress={tutorialProgress}
           onReplayTutorialFromMenu={(moduleId) => {
             const next = replayTutorialModule(tutorialProgressRef.current, moduleId, true);
@@ -5398,6 +5793,7 @@ export default function App() {
                     data-testid="pause-confirm-save-exit-btn"
                     onClick={async () => {
                       await handleSaveProgress();
+                      sendMpWs({ type: 'mp:match_leave' });
                       setSaveExitConfirm(false);
                       setExitNoSaveConfirm(false);
                       setActiveModal('none');
@@ -5444,6 +5840,7 @@ export default function App() {
                     fullWidth
                     data-testid="pause-confirm-exit-nosave-btn"
                     onClick={() => {
+                      sendMpWs({ type: 'mp:match_leave' });
                       setExitNoSaveConfirm(false);
                       setActiveModal('none');
                       setTitleInitialScreen('main_menu');
@@ -5915,7 +6312,129 @@ export default function App() {
         onSyncMyScore={handleSyncMyLeaderboardScore}
       />
 
-      {/* FREE FIRE-STYLE 4-PLAYER SQUAD LOBBY & FRIEND SEARCH */}
+      {/* AFTERFALL FREE FIRE-STYLE MULTIPLAYER LOBBY & PARTY SYSTEM */}
+      <MultiplayerLobbyScreen
+        isOpen={mpLobbyOpen}
+        selfPlayerId={mpPlayerIdRef.current}
+        party={mpParty}
+        wsConnected={wsConnected}
+        friends={mpFriends}
+        searchResults={mpSearchResults}
+        pendingInvites={mpPendingInvites}
+        sentInviteStatus={mpSentInviteStatus}
+        lobbyNotice={mpLobbyNotice}
+        startMatchError={mpStartError}
+        onDismissNotice={() => {
+          setMpLobbyNotice(null);
+          setMpStartError(null);
+        }}
+        onLeaveLobby={() => {
+          sendMpWs({ type: 'mp:lobby_leave' });
+          setMpLobbyOpen(false);
+          setMpLobbyNotice(null);
+          setMpStartError(null);
+          setTitleInitialScreen('main_menu');
+        }}
+        onJoinByCode={(code) => {
+          sendMpWs({ type: 'mp:lobby_join_code', code });
+        }}
+        onSelectMode={(modeId) => {
+          sendMpWs({ type: 'mp:mode_select', modeId });
+        }}
+        onSelectMap={(mapId) => {
+          sendMpWs({ type: 'mp:map_select', mapId });
+        }}
+        onToggleReady={() => {
+          sendMpWs({ type: 'mp:ready_toggle' });
+        }}
+        onStartMatch={() => {
+          const q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('prepSec') : null;
+          const prepOverride = q !== null && q.trim() !== '' && Number.isFinite(Number(q)) ? Number(q) : undefined;
+          setMpStartError(null);
+          sendMpWs({ type: 'mp:match_start', prepSecondsOverride: prepOverride });
+        }}
+        onKickMember={(targetPlayerId) => {
+          sendMpWs({ type: 'mp:kick_member', targetPlayerId });
+        }}
+        onSendInvite={(targetPlayerId) => {
+          setMpSentInviteStatus((prev) => ({ ...prev, [targetPlayerId]: 'sending' }));
+          sendMpWs({ type: 'mp:invite_send', targetPlayerId });
+        }}
+        onAddFriend={(targetPlayerId) => {
+          sendMpWs({ type: 'mp:friend_add', targetPlayerId });
+        }}
+        onSearchPlayers={(query) => {
+          sendMpWs({ type: 'mp:friends_search', query });
+        }}
+        onJoinFriendLobby={(friendPlayerId) => {
+          sendMpWs({ type: 'mp:friend_join', friendPlayerId });
+        }}
+        onAcceptInvite={(inviteId) => {
+          sendMpWs({ type: 'mp:invite_respond', inviteId, action: 'accept' });
+          setMpLobbyOpen(true);
+        }}
+        onDeclineInvite={(inviteId) => {
+          sendMpWs({ type: 'mp:invite_respond', inviteId, action: 'decline' });
+        }}
+      />
+
+      {/* REAL-TIME GLOBAL INCOMING PARTY INVITE NOTIFICATION TOAST */}
+      {mpPendingInvites.length > 0 && gameState !== 'playing' && (
+        <div
+          data-testid="mp-incoming-invite-toast"
+          className="fixed top-3 right-3 z-[85] w-80 max-w-[calc(100vw-24px)] bg-[#0d1511]/96 border-2 border-[#38bdf8] rounded-xl p-3 shadow-2xl space-y-2"
+        >
+          {(() => {
+            const topInv = mpPendingInvites[0];
+            const secLeft = Math.max(0, Math.ceil((topInv.expiresAt - mpInviteCountdownTick) / 1000));
+            const modeDef = getMpGameMode(topInv.modeId);
+            const mapDef = getMpMap(topInv.mapId);
+            return (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#38bdf8]">
+                    Undangan Party Masuk
+                  </span>
+                  <span className="text-[10px] font-mono text-[#fde047] tabular-nums">
+                    {secLeft}s
+                  </span>
+                </div>
+                <div className="text-xs font-bold text-white">
+                  {topInv.senderName} mengundangmu ke lobby [{topInv.partyCode}]
+                </div>
+                <div className="text-[10px] font-mono text-[#94a39b]">
+                  Mode: {modeDef.name} · Map: {mapDef.name}
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    data-testid="mp-invite-accept-btn"
+                    onClick={() => {
+                      sendMpWs({ type: 'mp:invite_respond', inviteId: topInv.id, action: 'accept' });
+                      setMpLobbyOpen(true);
+                    }}
+                    className="flex-1 py-1.5 rounded bg-[#15803d] hover:bg-[#16a34a] text-white text-xs font-mono font-bold cursor-pointer"
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mp-invite-decline-btn"
+                    onClick={() => {
+                      sendMpWs({ type: 'mp:invite_respond', inviteId: topInv.id, action: 'decline' });
+                    }}
+                    className="flex-1 py-1.5 rounded bg-[#3b1515] hover:bg-[#521e1e] text-[#fecaca] text-xs font-mono font-bold cursor-pointer"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* FREE FIRE-STYLE 4-PLAYER SQUAD LOBBY & FRIEND SEARCH (Legacy Cloud Squad fallback) */}
       <SquadLobbyPanel
         isOpen={squadLobbyOpen}
         onClose={() => setSquadLobbyOpen(false)}

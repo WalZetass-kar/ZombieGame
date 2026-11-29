@@ -862,9 +862,10 @@ export function drawPixelBoss2D(
     ctx.stroke();
   }
 
-  // Render baked `sprite-gen` Boss Atlas when available & enabled (keeps unique aura + sonic/dash FX!)
+  // Render smooth articulated 32-Bit Procedural Pipeline for default 'style_32bit' and all stylized 32-bit styles!
   const spriteMode = getSpriteAtlasMode();
   if (
+    spriteMode === 'style_32bit' ||
     spriteMode === 'chibi' ||
     spriteMode === 'anime' ||
     spriteMode === 'watercolor' ||
@@ -875,7 +876,7 @@ export function drawPixelBoss2D(
     return;
   }
 
-  if (spriteMode === 'style_32bit' || spriteMode === 'atlas_hd') {
+  if (spriteMode === 'atlas_hd') {
     const bossAtlasId = resolveEntitySpriteAtlasId({
       isZombie: true,
       bossKind: kind,

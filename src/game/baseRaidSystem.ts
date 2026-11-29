@@ -2,12 +2,14 @@ import {
   BaseRaidSummary,
   BaseSiegeState,
   CompassDirection8,
+  OutbreakPhaseState,
   PlayerStructure,
   WeatherType,
   WorldBuilding,
   ZombieInstance,
 } from './types';
 import { getCompassDirection8 } from './rules';
+import { generateInitialZombies } from './worldGen';
 
 export type RaidDifficultyType = 'Small Horde' | 'Medium Horde' | 'Large Horde' | 'Special Horde';
 export type RaidThreatLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'EXTREME';
@@ -513,4 +515,166 @@ export function stepBaseDefenseStructures(params: {
   });
 
   return { updatedStructures, damagedZombies, alarmTriggered, turretShots };
+}
+
+/**
+ * Initializes the peaceful zombie-free world opening ("Zona Tenang"):
+ * fresh matches start with 0 zombies (only player(s) + living NPCs) while players explore,
+ * talk to NPCs, gather materials, and reinforce before the outbreak wave arrives.
+ */
+export function createInitialOutbreakState(
+  prepSeconds = 180,
+  warningLeadSeconds = Math.min(30, Math.max(2, Math.round(prepSeconds * 0.25))),
+  originX = -14,
+  originZ = -6.8
+): OutbreakPhaseState {
+  const safePrep = Math.max(4, prepSeconds);
+  const safeWarn = Math.min(safePrep - 1, Math.max(2, warningLeadSeconds));
+  return {
+    phase: 'PEACEFUL_PREP',
+    prepTotalSeconds: safePrep,
+    remainingSeconds: safePrep,
+    warningLeadSeconds: safeWarn,
+    firstWaveSpawned: false,
+    originX,
+    originZ,
+  };
+}
+
+export interface OutbreakStepResult {
+  nextState: OutbreakPhaseState;
+  warningStartedNow: boolean;
+  outbreakStartedNow: boolean;
+  spawnedHorde: ZombieInstance[];
+  ambientZombies: ZombieInstance[];
+}
+
+export function stepOutbreakPhase(params: {
+  state: OutbreakPhaseState;
+  anchorX: number;
+  anchorZ: number;
+  difficultyMult: number;
+  isHordeMode?: boolean;
+  dt: number;
+}): OutbreakStepResult {
+  const { state, anchorX, anchorZ, difficultyMult, isHordeMode = false, dt } = params;
+  if (state.phase === 'OUTBREAK_ACTIVE') {
+    return {
+      nextState: state,
+      warningStartedNow: false,
+      outbreakStartedNow: false,
+      spawnedHorde: [],
+      ambientZombies: [],
+    };
+  }
+
+  const nextRemaining = Math.max(0, state.remainingSeconds - Math.max(0, dt));
+  const lead = Math.max(2, state.warningLeadSeconds ?? 30);
+
+  if (state.phase === 'PEACEFUL_PREP' && nextRemaining > 0 && nextRemaining <= lead) {
+    const vec = pickRaidApproachVector(anchorX, anchorZ, 1);
+    return {
+      nextState: {
+        ...state,
+        phase: 'OUTBREAK_WARNING',
+        remainingSeconds: nextRemaining,
+        approachDir: vec.approachDir,
+        approachX: vec.approachX,
+        approachZ: vec.approachZ,
+      },
+      warningStartedNow: true,
+      outbreakStartedNow: false,
+      spawnedHorde: [],
+      ambientZombies: [],
+    };
+  }
+
+  if (nextRemaining <= 0) {
+    const vec = state.approachDir
+      ? {
+          approachDir: state.approachDir,
+          approachX: state.approachX ?? anchorX + 30,
+          approachZ: state.approachZ ?? anchorZ + 12,
+        }
+      : pickRaidApproachVector(anchorX, anchorZ, 1);
+    const waveCount = isHordeMode ? 12 : 8;
+    const now = Date.now();
+    const spawnedHorde: ZombieInstance[] = [];
+    const baseAngle = Math.atan2(vec.approachX - anchorX, vec.approachZ - anchorZ);
+
+    for (let i = 0; i < waveCount; i++) {
+      const spread = ((i - waveCount / 2) / Math.max(1, waveCount)) * 0.9;
+      const ang = baseAngle + spread;
+      const dist = 26 + (i % 3) * 3.2;
+      const x = Math.round((anchorX + Math.sin(ang) * dist) * 10) / 10;
+      const z = Math.round((anchorZ + Math.cos(ang) * dist) * 10) / 10;
+      const archetype: ZombieInstance['archetype'] =
+        isHordeMode && i === 0
+          ? 'brute'
+          : i % 3 === 1
+          ? 'runner'
+          : i % 4 === 2
+          ? 'sprinter'
+          : 'walker';
+      const baseHp =
+        archetype === 'brute' ? 190 : archetype === 'runner' || archetype === 'sprinter' ? 70 : 90;
+      const hp = Math.round(baseHp * Math.max(0.75, Math.min(1.5, difficultyMult)));
+
+      spawnedHorde.push({
+        id: `outbreak_horde_${now}_${i}`,
+        archetype,
+        variant: i % 3 === 0 ? 'keamanan' : i % 2 === 0 ? 'pekerja' : 'sipil',
+        x,
+        z,
+        spawnX: x,
+        spawnZ: z,
+        rotation: Math.atan2(anchorX - x, anchorZ - z),
+        health: hp,
+        maxHealth: hp,
+        state: 'Chasing',
+        targetX: anchorX,
+        targetZ: anchorZ,
+        attackCooldown: 0.75,
+        windupTimer: 0,
+        hitFlashTimer: 0,
+        koTimer: 0,
+        stateTimer: 2.5,
+        shirtColor:
+          archetype === 'brute' ? '#ea580c' : archetype === 'runner' ? '#991b1b' : '#475569',
+        raidSpawned: true,
+      });
+    }
+
+    // Populate outer-world ambient zombies strictly >= 28m from player anchor so exploration feels alive post-outbreak
+    const ambientZombies = generateInitialZombies().filter(
+      (z) => Math.hypot(z.x - anchorX, z.z - anchorZ) >= 28
+    );
+
+    return {
+      nextState: {
+        ...state,
+        phase: 'OUTBREAK_ACTIVE',
+        remainingSeconds: 0,
+        firstWaveSpawned: true,
+        approachDir: vec.approachDir,
+        approachX: vec.approachX,
+        approachZ: vec.approachZ,
+      },
+      warningStartedNow: state.phase === 'PEACEFUL_PREP',
+      outbreakStartedNow: true,
+      spawnedHorde,
+      ambientZombies,
+    };
+  }
+
+  return {
+    nextState: {
+      ...state,
+      remainingSeconds: nextRemaining,
+    },
+    warningStartedNow: false,
+    outbreakStartedNow: false,
+    spawnedHorde: [],
+    ambientZombies: [],
+  };
 }

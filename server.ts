@@ -7,6 +7,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import * as dotenv from 'dotenv';
 import { optionalAuth, AuthRequest } from './src/middleware/auth.ts';
 import { getAdminFirestore } from './src/lib/firebase-admin.ts';
+import { MP_GAME_MODES, MP_MAPS, MpGameModeId, MpMapId } from './src/game/multiplayerLobbyTypes.ts';
+import { MpLobbyManager } from './src/server/mpLobbyManager.ts';
 import {
   createMultiplayerServerRecord,
   createOrUpdateWorldAdmin,
@@ -112,6 +114,7 @@ async function startServer() {
   interface ConnectedClient {
     ws: WebSocket;
     playerId: string;
+    playerAccountId?: string;
     username: string;
     serverId: number;
     roomId: string;
@@ -122,6 +125,11 @@ async function startServer() {
     health: number;
     equippedItemCode: string;
     shirtColor: string;
+    appearance?: Record<string, unknown>;
+    hasArmor?: boolean;
+    hasHelmet?: boolean;
+    hasBackpack?: boolean;
+    partyRole?: 'host' | 'member';
     vitalStatus: 'alive' | 'downed' | 'dead';
     bleedoutSeconds: number;
     reviveProgress: number;
@@ -166,6 +174,71 @@ async function startServer() {
 
   // Real player-created rooms only — starts empty with zero dummy/fake rooms
   const survivalRooms = new Map<string, SurvivalRoomState>();
+
+  // Server-authoritative Multiplayer Lobby & Party Engine (Free Fire x AFTERFALL)
+  const mpLobbyManager = new MpLobbyManager();
+  const accountSockets = new Map<string, Set<WebSocket>>();
+
+  function bindAccountSocket(accountId: string, sock: WebSocket) {
+    let set = accountSockets.get(accountId);
+    if (!set) {
+      set = new Set<WebSocket>();
+      accountSockets.set(accountId, set);
+    }
+    set.add(sock);
+  }
+
+  function unbindAccountSocket(accountId: string, sock: WebSocket): number {
+    const set = accountSockets.get(accountId);
+    if (!set) return 0;
+    set.delete(sock);
+    if (set.size === 0) {
+      accountSockets.delete(accountId);
+      return 0;
+    }
+    return set.size;
+  }
+
+  function pushToAccount(accountId: string, payload: unknown) {
+    const set = accountSockets.get(accountId);
+    if (!set) return;
+    const raw = JSON.stringify(payload);
+    for (const sock of set) {
+      if (sock.readyState === WebSocket.OPEN) {
+        sock.send(raw);
+      }
+    }
+  }
+
+  function broadcastFriendsRefresh() {
+    for (const accId of accountSockets.keys()) {
+      const friends = mpLobbyManager.getFriendsList(accId);
+      pushToAccount(accId, { type: 'mp:friends_updated', friends });
+    }
+  }
+
+  function pushPartySnapshotToMembers(
+    party: ReturnType<MpLobbyManager['getPartyById']>,
+    extra?: { reason?: string; migratedHostToId?: string | null }
+  ) {
+    if (!party) return;
+    for (const m of party.members) {
+      pushToAccount(m.playerId, {
+        type: 'mp:party_updated',
+        party,
+        reason: extra?.reason || party.lastConfigChangeReason,
+        migratedHostToId: extra?.migratedHostToId ?? null,
+      });
+    }
+  }
+
+  setInterval(() => {
+    const expired = mpLobbyManager.expireStaleInvitations(Date.now());
+    for (const inv of expired) {
+      pushToAccount(inv.senderId, { type: 'mp:invite_updated', invitation: inv });
+      pushToAccount(inv.receiverId, { type: 'mp:invite_updated', invitation: inv });
+    }
+  }, 5_000);
 
   function generateUnique4CharRoomCode(requestedCode?: string): string {
     const used = new Set(Array.from(survivalRooms.values()).map((r) => r.code.toUpperCase()));
@@ -278,6 +351,11 @@ async function startServer() {
       health: c.health,
       equippedItemCode: c.equippedItemCode,
       shirtColor: c.shirtColor,
+      appearance: c.appearance,
+      hasArmor: c.hasArmor,
+      hasHelmet: c.hasHelmet,
+      hasBackpack: c.hasBackpack,
+      partyRole: c.partyRole,
       vitalStatus: c.vitalStatus,
       bleedoutSeconds: c.bleedoutSeconds,
       reviveProgress: c.reviveProgress,
@@ -347,6 +425,15 @@ async function startServer() {
               clientState.roomId = '';
             }
             clientState.shirtColor = String(msg.shirtColor || '#1e3a8a');
+            if (msg.appearance && typeof msg.appearance === 'object') {
+              clientState.appearance = msg.appearance as Record<string, unknown>;
+            }
+            if (typeof msg.hasArmor === 'boolean') clientState.hasArmor = msg.hasArmor;
+            if (typeof msg.hasHelmet === 'boolean') clientState.hasHelmet = msg.hasHelmet;
+            if (typeof msg.hasBackpack === 'boolean') clientState.hasBackpack = msg.hasBackpack;
+            if (msg.partyRole === 'host' || msg.partyRole === 'member') {
+              clientState.partyRole = msg.partyRole;
+            }
             clientState.vitalStatus = 'alive';
             clientState.bleedoutSeconds = 0;
             clientState.reviveProgress = 0;
@@ -466,13 +553,22 @@ async function startServer() {
             const maxAllowedStep = Math.max(25, dtSec * 22);
 
             if (dist <= maxAllowedStep) {
-              clientState.x = Math.max(-75, Math.min(75, nx));
-              clientState.z = Math.max(-75, Math.min(75, nz));
+              clientState.x = Math.max(-192, Math.min(192, nx));
+              clientState.z = Math.max(-192, Math.min(192, nz));
             }
             clientState.rotation = Number(msg.rotation) || 0;
             clientState.animState = String(msg.animState || 'Idle');
             clientState.health = Math.max(0, Math.min(100, Number(msg.health ?? 100)));
             clientState.equippedItemCode = String(msg.equippedItemCode || 'parang_baja');
+            if (msg.appearance && typeof msg.appearance === 'object') {
+              clientState.appearance = msg.appearance as Record<string, unknown>;
+            }
+            if (typeof msg.hasArmor === 'boolean') clientState.hasArmor = msg.hasArmor;
+            if (typeof msg.hasHelmet === 'boolean') clientState.hasHelmet = msg.hasHelmet;
+            if (typeof msg.hasBackpack === 'boolean') clientState.hasBackpack = msg.hasBackpack;
+            if (msg.partyRole === 'host' || msg.partyRole === 'member') {
+              clientState.partyRole = msg.partyRole;
+            }
             if (msg.vitalStatus === 'alive' || msg.vitalStatus === 'downed' || msg.vitalStatus === 'dead') {
               clientState.vitalStatus = msg.vitalStatus;
             }
@@ -847,6 +943,407 @@ async function startServer() {
             ws.send(JSON.stringify({ type: 'pong:reply', clientTime: msg.clientTime }));
             break;
           }
+
+          case 'outbreak:sync': {
+            if (!clientState.roomId || !msg.outbreakState) break;
+            broadcastToRoom(
+              clientState.roomId,
+              {
+                type: 'outbreak:synced',
+                fromId: playerId,
+                outbreakState: msg.outbreakState,
+              },
+              playerId
+            );
+            break;
+          }
+
+          // ==================================================================
+          // AFTERFALL AUTHORITATIVE MULTIPLAYER LOBBY & PARTY PROTOCOL (mp:*)
+          // ==================================================================
+          case 'mp:identify': {
+            const accId = String(msg.playerId || playerId).trim().slice(0, 80);
+            const prevAcc = clientState.playerAccountId;
+            if (prevAcc && prevAcc !== accId) {
+              unbindAccountSocket(prevAcc, ws);
+            }
+            clientState.playerAccountId = accId;
+            bindAccountSocket(accId, ws);
+
+            const profile = mpLobbyManager.registerPlayer({
+              playerId: accId,
+              username: String(msg.username || clientState.username || 'Survivor'),
+              survivorName: String(msg.survivorName || msg.username || 'Survivor'),
+              profession: msg.profession ? String(msg.profession) : undefined,
+              avatar: msg.avatar ? String(msg.avatar) : undefined,
+              level: typeof msg.level === 'number' ? msg.level : 1,
+              appearance:
+                msg.appearance && typeof msg.appearance === 'object'
+                  ? (msg.appearance as Record<string, unknown>)
+                  : undefined,
+              equippedWeaponCode: msg.equippedWeaponCode ? String(msg.equippedWeaponCode) : undefined,
+              hasArmor: typeof msg.hasArmor === 'boolean' ? msg.hasArmor : undefined,
+              hasHelmet: typeof msg.hasHelmet === 'boolean' ? msg.hasHelmet : undefined,
+              hasBackpack: typeof msg.hasBackpack === 'boolean' ? msg.hasBackpack : undefined,
+              now,
+            });
+            clientState.username = profile.username;
+            clientState.appearance = profile.appearance as unknown as Record<string, unknown>;
+
+            const party = mpLobbyManager.getPartyForPlayer(accId);
+            const pendingInvites = mpLobbyManager.getPendingInvitesForPlayer(accId, now);
+            const friends = mpLobbyManager.getFriendsList(accId);
+            ws.send(
+              JSON.stringify({
+                type: 'mp:state_sync',
+                profile,
+                party,
+                friends,
+                pendingInvites,
+                modes: MP_GAME_MODES,
+                maps: MP_MAPS,
+              })
+            );
+            if (party) {
+              pushPartySnapshotToMembers(party);
+            }
+            broadcastFriendsRefresh();
+            break;
+          }
+
+          case 'mp:lobby_enter': {
+            const accId = clientState.playerAccountId || String(msg.playerId || playerId);
+            if (!clientState.playerAccountId) {
+              clientState.playerAccountId = accId;
+              bindAccountSocket(accId, ws);
+            }
+            if (!mpLobbyManager.getPlayer(accId)) {
+              mpLobbyManager.registerPlayer({
+                playerId: accId,
+                username: String(msg.username || clientState.username || 'Survivor'),
+                now,
+              });
+            }
+            const res = mpLobbyManager.enterOrCreateLobby(accId, now);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            pushPartySnapshotToMembers(res.party ?? null);
+            broadcastFriendsRefresh();
+            break;
+          }
+
+          case 'mp:lobby_leave': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const res = mpLobbyManager.leaveParty(accId, now, false);
+            ws.send(
+              JSON.stringify({
+                type: 'mp:party_updated',
+                party: null,
+                leftByUser: true,
+              })
+            );
+            if (res.party) {
+              pushPartySnapshotToMembers(res.party, {
+                reason: res.party.lastConfigChangeReason,
+                migratedHostToId: res.migratedHostToId,
+              });
+              if (res.migratedHostToId) {
+                for (const m of res.party.members) {
+                  pushToAccount(m.playerId, {
+                    type: 'mp:host_migrated',
+                    newHostId: res.migratedHostToId,
+                    party: res.party,
+                  });
+                }
+              }
+            }
+            broadcastFriendsRefresh();
+            break;
+          }
+
+          case 'mp:lobby_join_code': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const res = mpLobbyManager.joinByPartyCode(accId, String(msg.code || ''), now);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            if (res.oldParty) {
+              pushPartySnapshotToMembers(res.oldParty, { migratedHostToId: res.migratedHostToId });
+            }
+            pushPartySnapshotToMembers(res.party ?? null);
+            broadcastFriendsRefresh();
+            break;
+          }
+
+          case 'mp:friends_search': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const query = String(msg.query || '').slice(0, 60);
+            const results = mpLobbyManager.searchPlayers(accId, query);
+            ws.send(JSON.stringify({ type: 'mp:friends_search_result', query, results }));
+            break;
+          }
+
+          case 'mp:friend_add': {
+            const accId = clientState.playerAccountId;
+            const targetId = String(msg.targetPlayerId || '');
+            if (!accId || !targetId) break;
+            const res = mpLobbyManager.addFriend(accId, targetId);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            pushToAccount(accId, { type: 'mp:friends_updated', friends: mpLobbyManager.getFriendsList(accId) });
+            pushToAccount(targetId, {
+              type: 'mp:friends_updated',
+              friends: mpLobbyManager.getFriendsList(targetId),
+            });
+            break;
+          }
+
+          case 'mp:invite_send': {
+            const accId = clientState.playerAccountId;
+            const targetId = String(msg.targetPlayerId || '');
+            if (!accId || !targetId) break;
+            const res = mpLobbyManager.sendInvite(accId, targetId, now, Number(msg.ttlMs) || 60_000);
+            if (!res.ok || !res.invitation) {
+              ws.send(
+                JSON.stringify({
+                  type: 'mp:invite_result',
+                  ok: false,
+                  receiverId: targetId,
+                  code: res.code,
+                  message: res.message,
+                })
+              );
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            pushToAccount(accId, { type: 'mp:invite_updated', invitation: res.invitation });
+            pushToAccount(targetId, { type: 'mp:invite_received', invitation: res.invitation });
+            break;
+          }
+
+          case 'mp:invite_respond': {
+            const accId = clientState.playerAccountId;
+            const inviteId = String(msg.inviteId || '');
+            const action = msg.action === 'decline' ? 'decline' : 'accept';
+            if (!accId || !inviteId) break;
+            const res = mpLobbyManager.respondInvite(accId, inviteId, action, now);
+            if (!res.ok) {
+              if (res.invitation) {
+                pushToAccount(res.invitation.senderId, {
+                  type: 'mp:invite_updated',
+                  invitation: res.invitation,
+                });
+              }
+              ws.send(
+                JSON.stringify({
+                  type: 'mp:error',
+                  code: res.code,
+                  message: res.message,
+                  inviteId,
+                })
+              );
+              break;
+            }
+            if (res.invitation) {
+              pushToAccount(res.invitation.senderId, {
+                type: 'mp:invite_updated',
+                invitation: res.invitation,
+              });
+              pushToAccount(res.invitation.receiverId, {
+                type: 'mp:invite_updated',
+                invitation: res.invitation,
+              });
+            }
+            if (action === 'accept' && res.party) {
+              if (res.oldParty) {
+                pushPartySnapshotToMembers(res.oldParty, { migratedHostToId: res.migratedHostToId });
+              }
+              pushPartySnapshotToMembers(res.party);
+              broadcastFriendsRefresh();
+            }
+            break;
+          }
+
+          case 'mp:friend_join': {
+            const accId = clientState.playerAccountId;
+            const friendId = String(msg.friendPlayerId || '');
+            if (!accId || !friendId) break;
+            const res = mpLobbyManager.joinFriendLobby(accId, friendId, now);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            if (res.oldParty) {
+              pushPartySnapshotToMembers(res.oldParty, { migratedHostToId: res.migratedHostToId });
+            }
+            pushPartySnapshotToMembers(res.party ?? null);
+            broadcastFriendsRefresh();
+            break;
+          }
+
+          case 'mp:mode_select': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const res = mpLobbyManager.selectMode(accId, String(msg.modeId || '') as MpGameModeId, now);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            pushPartySnapshotToMembers(res.party ?? null);
+            break;
+          }
+
+          case 'mp:map_select': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const res = mpLobbyManager.selectMap(accId, String(msg.mapId || '') as MpMapId, now);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            pushPartySnapshotToMembers(res.party ?? null);
+            break;
+          }
+
+          case 'mp:ready_toggle': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const curParty = mpLobbyManager.getPartyForPlayer(accId);
+            const curMem = curParty?.members.find((m) => m.playerId === accId);
+            const nextReady = typeof msg.ready === 'boolean' ? msg.ready : !Boolean(curMem?.isReady);
+            const res = mpLobbyManager.setReady(accId, nextReady, now);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            pushPartySnapshotToMembers(res.party ?? null);
+            break;
+          }
+
+          case 'mp:kick_member': {
+            const accId = clientState.playerAccountId;
+            const targetId = String(msg.targetPlayerId || '');
+            if (!accId || !targetId) break;
+            const res = mpLobbyManager.kickMember(accId, targetId, now);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'mp:error', code: res.code, message: res.message }));
+              break;
+            }
+            pushToAccount(targetId, {
+              type: 'mp:kicked',
+              message: 'Kamu telah dikeluarkan dari party oleh Host.',
+            });
+            pushToAccount(targetId, { type: 'mp:party_updated', party: null });
+            pushPartySnapshotToMembers(res.party ?? null);
+            broadcastFriendsRefresh();
+            break;
+          }
+
+          case 'mp:match_start': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const prepOverride =
+              typeof msg.prepSecondsOverride === 'number' && Number.isFinite(msg.prepSecondsOverride)
+                ? msg.prepSecondsOverride
+                : undefined;
+            const startRes = mpLobbyManager.startMatch(accId, {
+              now,
+              prepSecondsOverride: prepOverride,
+              simulateFailure: Boolean(msg.simulateFailure),
+            });
+            if (!startRes.ok || !startRes.matchSession) {
+              ws.send(
+                JSON.stringify({
+                  type: 'mp:match_start_error',
+                  code: startRes.code,
+                  message: startRes.message,
+                  retryable: Boolean(startRes.retryable),
+                  party: startRes.party || mpLobbyManager.getPartyForPlayer(accId),
+                })
+              );
+              break;
+            }
+
+            const session = startRes.matchSession;
+            try {
+              const modeDef = MP_GAME_MODES.find((m) => m.id === session.modeId);
+              const mapDef = MP_MAPS.find((m) => m.id === session.mapId);
+              const newRoom: SurvivalRoomState = {
+                id: session.roomId,
+                code: session.roomCode,
+                name: `${mapDef?.name || 'AFTERFALL'} · ${modeDef?.name || 'Squad'}`,
+                hostName:
+                  session.participants.find((p) => p.role === 'host')?.username || clientState.username,
+                isPrivate: Boolean(modeDef?.isPrivate),
+                region: 'Indonesia (Jakarta)',
+                mode: modeDef?.name || 'Squad Survival',
+                difficulty: modeDef?.difficultyLabel || 'Normal',
+                maxPlayers: modeDef?.maxPlayers || 4,
+                createdAt: now,
+                zombieStates: {},
+                buildingStates: {},
+                structures: [],
+                sharedStorage: { maxWeightKg: 200, items: [] },
+                recentActivities: [],
+              };
+              survivalRooms.set(session.roomId, newRoom);
+              broadcastRoomsList();
+
+              for (const part of session.participants) {
+                pushToAccount(part.playerId, {
+                  type: 'mp:match_loading',
+                  matchSession: session,
+                  party: startRes.party,
+                });
+              }
+
+              setTimeout(() => {
+                const confirmed = mpLobbyManager.confirmMatchSpawned(session.id, Date.now());
+                if (!confirmed.ok || !confirmed.matchSession) return;
+                for (const part of confirmed.matchSession.participants) {
+                  pushToAccount(part.playerId, {
+                    type: 'mp:match_spawn',
+                    matchSession: confirmed.matchSession,
+                    party: confirmed.party,
+                  });
+                }
+                broadcastFriendsRefresh();
+              }, 1100);
+            } catch {
+              const rb = mpLobbyManager.failMatchStart(session.id, Date.now());
+              ws.send(
+                JSON.stringify({
+                  type: 'mp:match_start_error',
+                  code: 'MATCH_INIT_FAILED',
+                  message: 'Gagal membuat room pertandingan. Party dipertahankan, silakan coba lagi.',
+                  retryable: true,
+                  party: rb.party,
+                })
+              );
+            }
+            break;
+          }
+
+          case 'mp:match_leave': {
+            const accId = clientState.playerAccountId;
+            if (!accId) break;
+            const res = mpLobbyManager.returnToLobby(accId, now);
+            if (res.ok && res.party) {
+              pushPartySnapshotToMembers(res.party);
+            } else {
+              ws.send(JSON.stringify({ type: 'mp:party_updated', party: null }));
+            }
+            broadcastFriendsRefresh();
+            break;
+          }
         }
       } catch (err) {
         console.error('WebSocket message error:', err);
@@ -859,6 +1356,28 @@ async function startServer() {
       if (roomId) {
         broadcastToRoom(roomId, { type: 'player:left', id: playerId });
       }
+      if (clientState.playerAccountId) {
+        const remainingSockets = unbindAccountSocket(clientState.playerAccountId, ws);
+        if (remainingSockets === 0) {
+          const discRes = mpLobbyManager.handleDisconnect(clientState.playerAccountId, Date.now());
+          if (discRes.party) {
+            pushPartySnapshotToMembers(discRes.party, {
+              reason: discRes.party.lastConfigChangeReason,
+              migratedHostToId: discRes.migratedHostToId,
+            });
+            if (discRes.migratedHostToId) {
+              for (const m of discRes.party.members) {
+                pushToAccount(m.playerId, {
+                  type: 'mp:host_migrated',
+                  newHostId: discRes.migratedHostToId,
+                  party: discRes.party,
+                });
+              }
+            }
+          }
+          broadcastFriendsRefresh();
+        }
+      }
       broadcastRoomsList();
     });
   });
@@ -866,6 +1385,15 @@ async function startServer() {
   // ============================================================================
   // REST API ROUTES (/api/*)
   // ============================================================================
+  app.get('/api/mp/modes', (_req, res) => {
+    res.json({ modes: MP_GAME_MODES });
+  });
+  app.get('/api/mp/maps', (_req, res) => {
+    res.json({ maps: MP_MAPS });
+  });
+  app.get('/api/mp/status', (_req, res) => {
+    res.json({ ok: true, connectedSockets: clients.size, activeRooms: survivalRooms.size });
+  });
 
   // In-memory account & markas progress registry synced with PostgreSQL
   interface LocalAuthAccount {
@@ -1511,7 +2039,7 @@ async function startServer() {
     });
   }
 
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`AFTERFALL Server running on http://0.0.0.0:${PORT}`);
   });

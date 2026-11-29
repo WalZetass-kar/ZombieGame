@@ -73,11 +73,12 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       const h = canvas.height;
       const spriteMode: SpriteAtlasMode = artStyleOverride || getSpriteAtlasMode();
       const isProceduralStyle =
+        spriteMode === 'style_32bit' ||
         spriteMode === 'chibi' ||
         spriteMode === 'anime' ||
         spriteMode === 'watercolor' ||
         spriteMode === 'style_3d';
-      const is32BitAtlas = spriteMode === 'style_32bit' || spriteMode === 'atlas_hd';
+      const is32BitAtlas = spriteMode === 'atlas_hd';
       const isSmooth32 = isProceduralStyle || is32BitAtlas;
       ctx.imageSmoothingEnabled = isSmooth32;
 
@@ -196,8 +197,8 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
         coneGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
         ctx.fillStyle = coneGrad;
         ctx.fillRect(0, 0, w, h);
-      } else if (is32BitAtlas) {
-        // DEFAULT 32-Bit HD-2D Survival Twilight
+      } else if (spriteMode === 'style_32bit' || is32BitAtlas) {
+        // DEFAULT Smooth 32-Bit HD Survival Twilight Stage
         const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
         if (variant === 'studio') {
           skyGrad.addColorStop(0, '#0d1314');
@@ -678,7 +679,7 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
       if (isProceduralStyle) {
         const procStyle = spriteMode as ProceduralArtStyle32;
         const divisor =
-          procStyle === 'anime'
+          procStyle === 'anime' || procStyle === 'style_32bit'
             ? 36
             : procStyle === 'style_3d'
             ? 35

@@ -93,6 +93,7 @@ import {
   MarkasRoomId,
   MarkasRoomType,
   NPCInstance,
+  OutbreakPhaseState,
   PerkModifierSummary,
   PixelResolutionMode,
   PlayerAnimationState,
@@ -148,6 +149,7 @@ import {
 import {
   stepBaseDefenseStructures,
   stepBaseRaidScheduler,
+  stepOutbreakPhase,
 } from './baseRaidSystem';
 import {
   createInitialCraftingWorkbenchState,
@@ -254,6 +256,7 @@ export interface SimulationSharedState {
   activeMarkasRoomId?: MarkasRoomId | null;
   selectedBuildingId?: string | null;
   pendingBuildPlacement?: BuildingPlacementPreview | null;
+  outbreakState?: OutbreakPhaseState;
   baseSiegeState?: BaseSiegeState;
   mobileInput: { dx: number; dz: number; sprinting: boolean };
   isTouchDevice?: boolean;
@@ -1557,8 +1560,9 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
                 }
               }
             }
-            // Spawn wandering new-day zombies only if Zombie Respawn rule is enabled
-            if (worldMods.zombieRespawn && sim.zombies.filter((z) => z.state !== 'Dead').length < 48) {
+            // Spawn wandering new-day zombies only if Zombie Respawn rule is enabled and outbreak is active
+            const outbreakAllowsZombies = !sim.outbreakState || sim.outbreakState.phase === 'OUTBREAK_ACTIVE';
+            if (outbreakAllowsZombies && worldMods.zombieRespawn && sim.zombies.filter((z) => z.state !== 'Dead').length < 48) {
               const count = Math.max(1, Math.round(3 * worldMods.zombieCountMult));
               for (let zi = 0; zi < count; zi++) {
                 const ang = (zi / count) * Math.PI * 2 + sim.dayCount;
@@ -2364,7 +2368,9 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             if (evSpawn.event) {
               sim.dynamicEvents = [evSpawn.event, ...(sim.dynamicEvents || [])].slice(0, 10);
               if (evSpawn.spawnedContainers.length > 0) sim.containers.push(...evSpawn.spawnedContainers);
-              if (evSpawn.spawnedZombies.length > 0) sim.zombies.push(...evSpawn.spawnedZombies);
+              if (evSpawn.spawnedZombies.length > 0 && (!sim.outbreakState || sim.outbreakState.phase === 'OUTBREAK_ACTIVE')) {
+                sim.zombies.push(...evSpawn.spawnedZombies);
+              }
               if (evSpawn.spawnedNpc) sim.npcs.push(evSpawn.spawnedNpc);
               if (evSpawn.soundAlert) {
                 emitSoundWave(evSpawn.soundAlert.x, evSpawn.soundAlert.z, evSpawn.soundAlert.radius, sim.weather);
@@ -2528,7 +2534,9 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               if (evSpawn.event) {
                 sim.dynamicEvents = [evSpawn.event, ...(sim.dynamicEvents || [])].slice(0, 10);
                 if (evSpawn.spawnedContainers.length > 0) sim.containers.push(...evSpawn.spawnedContainers);
-                if (evSpawn.spawnedZombies.length > 0) sim.zombies.push(...evSpawn.spawnedZombies);
+                if (evSpawn.spawnedZombies.length > 0 && (!sim.outbreakState || sim.outbreakState.phase === 'OUTBREAK_ACTIVE')) {
+                sim.zombies.push(...evSpawn.spawnedZombies);
+              }
                 if (evSpawn.spawnedNpc) sim.npcs.push(evSpawn.spawnedNpc);
                 if (evSpawn.soundAlert) {
                   emitSoundWave(evSpawn.soundAlert.x, evSpawn.soundAlert.z, evSpawn.soundAlert.radius, sim.weather);
@@ -3605,8 +3613,59 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             actionTriggerRef.current.attack = false;
           }
 
-          // Step Dynamic Base Raid Scheduler (EXPLORATION -> SIEGE_WARNING -> SIEGE_ACTIVE -> REPAIR_PHASE)
-          if (sim.baseSiegeState && mainBase) {
+          // Step Peaceful-Prep -> Outbreak Warning -> Outbreak Active Wave Scheduler
+          if (sim.outbreakState && sim.outbreakState.phase !== 'OUTBREAK_ACTIVE') {
+            const outbreakRes = stepOutbreakPhase({
+              state: sim.outbreakState,
+              anchorX: sim.playerX,
+              anchorZ: sim.playerZ,
+              difficultyMult: worldMods.zombieDamageMult || 1.0,
+              isHordeMode: sim.gameMode === 'horde',
+              dt,
+            });
+            sim.outbreakState = outbreakRes.nextState;
+
+            if (outbreakRes.warningStartedNow) {
+              soundEngine.playRaidAlarm();
+              const mins = Math.floor(outbreakRes.nextState.remainingSeconds / 60);
+              const secs = Math.floor(outbreakRes.nextState.remainingSeconds % 60);
+              const eta = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+              pushToast(
+                sim,
+                `📡 SINYAL DARURAT: Rombongan zombie mendekat dari arah ${outbreakRes.nextState.approachDir || 'TIMUR'}! (${eta})`,
+                'critical'
+              );
+              recordSurvivalLog(
+                sim,
+                `📡 SINYAL DARURAT: Rombongan zombie pertama terdeteksi di arah ${outbreakRes.nextState.approachDir || 'TIMUR'} (ETA ${eta})!`,
+                'combat'
+              );
+              callbacksRef.current.onHudTick();
+            }
+
+            if (outbreakRes.outbreakStartedNow) {
+              const incoming = [...outbreakRes.spawnedHorde, ...outbreakRes.ambientZombies];
+              sim.zombies = [...sim.zombies, ...incoming];
+              soundEngine.playRaidAlarm();
+              soundEngine.playZombieGrowl('brute');
+              spawnFloatingText(
+                sim.playerX,
+                2.5,
+                sim.playerZ,
+                '🚨 ROMBONGAN ZOMBIE PERTAMA MENYERBU!',
+                '#ef4444'
+              );
+              recordSurvivalLog(
+                sim,
+                `🚨 WABAH DIMULAI: ${outbreakRes.spawnedHorde.length} rombongan zombie menyerang dari arah ${outbreakRes.nextState.approachDir || 'TIMUR'}!`,
+                'combat'
+              );
+              callbacksRef.current.onHudTick();
+            }
+          }
+
+          // Step Dynamic Base Raid Scheduler ONLY after the initial outbreak is active
+          if ((!sim.outbreakState || sim.outbreakState.phase === 'OUTBREAK_ACTIVE') && sim.baseSiegeState && mainBase) {
             const raidRes = stepBaseRaidScheduler({
               state: sim.baseSiegeState,
               markas: mainBase,
@@ -4176,16 +4235,19 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
             }
           }
 
-          // Step Scheduled Zombie Boss Event System (Day 5 Brute, Day 10 Screamer, Day 15 Abomination, Day 20 Stalker)
+          // Step Scheduled Zombie Boss Event System ONLY after initial outbreak is active
           if (!sim.bossEventState) sim.bossEventState = createInitialBossEventState();
-          const bossSched = stepBossEventScheduler({
-            bossEvent: sim.bossEventState,
-            dayCount: sim.dayCount,
-            playerX: sim.playerX,
-            playerZ: sim.playerZ,
-            zombies: sim.zombies,
-            difficultyMult: worldMods.zombieDamageMult || 1.0,
-          });
+          const bossSched =
+            !sim.outbreakState || sim.outbreakState.phase === 'OUTBREAK_ACTIVE'
+              ? stepBossEventScheduler({
+                  bossEvent: sim.bossEventState,
+                  dayCount: sim.dayCount,
+                  playerX: sim.playerX,
+                  playerZ: sim.playerZ,
+                  zombies: sim.zombies,
+                  difficultyMult: worldMods.zombieDamageMult || 1.0,
+                })
+              : { nextBossEvent: sim.bossEventState, spawnedBoss: null, announcement: null };
           sim.bossEventState = bossSched.nextBossEvent;
           if (bossSched.spawnedBoss) {
             sim.zombies = [...sim.zombies, bossSched.spawnedBoss];

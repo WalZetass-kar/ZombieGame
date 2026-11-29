@@ -3,15 +3,16 @@ import type { BossKind, ZombieInstance } from './types';
 
 // ============================================================================
 // MULTI-STYLE 32-BIT CHARACTER, NPC, ZOMBIE & BOSS RENDERER
-// Distinct handcrafted rendering pipelines for 4 separate selectable art styles:
-//   1. 'chibi'      — Cute compact Chibi proportions (~1:2.0), big sparkling eyes, rosy blush
-//   2. 'anime'      — Tall athletic Japanese cel-shaded Anime (~1:4.2), sharp V-jaw, rim lighting
-//   3. 'watercolor' — Storybook hand-painted Watercolor washes, delicate sepia ink, pastel blooms
-//   4. 'style_3d'   — Volumetric 3D Isometric shading, Phong specular hotspots & directional cast shadows
-// Full 100% live customization sync across all 4 styles!
+// Distinct handcrafted rendering pipelines for 5 separate selectable art styles:
+//   1. 'style_32bit' — Default Smooth 32-Bit Tactical Survival (~1:3.6 proportions, articulated joints, soft 3D shading)
+//   2. 'chibi'       — Cute compact Chibi proportions (~1:2.0), big sparkling eyes, rosy blush
+//   3. 'anime'       — Tall athletic Japanese cel-shaded Anime (~1:4.2), sharp V-jaw, rim lighting
+//   4. 'watercolor'  — Storybook hand-painted Watercolor washes, delicate sepia ink, pastel blooms
+//   5. 'style_3d'    — Volumetric 3D Isometric shading, Phong specular hotspots & directional cast shadows
+// Full 100% live customization sync across all 5 smooth non-boxy styles!
 // ============================================================================
 
-export type ProceduralArtStyle32 = 'chibi' | 'anime' | 'watercolor' | 'style_3d';
+export type ProceduralArtStyle32 = 'style_32bit' | 'chibi' | 'anime' | 'watercolor' | 'style_3d';
 
 interface StyleColorRamp {
   specular: string;
@@ -86,6 +87,15 @@ function getStyleRamp(hex: string, style: ProceduralArtStyle32): StyleColorRamp 
       shadow: rgbStr(r * 0.54, g * 0.55, b * 0.62 + 8),
       deep: rgbStr(r * 0.28, g * 0.3, b * 0.38 + 6),
     };
+  } else if (style === 'style_32bit') {
+    // Rich 32-bit HD survival realism: natural cloth highlight, crisp form, grounded warm-cool shadow
+    ramp = {
+      specular: rgbStr(r * 0.84 + 92, g * 0.84 + 88, b * 0.82 + 80),
+      light: rgbStr(r * 1.18 + 20, g * 1.16 + 18, b * 1.13 + 14),
+      base: rgbStr(r * 1.02, g * 1.01, b),
+      shadow: rgbStr(r * 0.62, g * 0.6, b * 0.67 + 10),
+      deep: rgbStr(r * 0.34, g * 0.33, b * 0.4 + 8),
+    };
   } else {
     // Chibi: bright cheerful warm highlight + soft cozy shadow
     ramp = {
@@ -105,6 +115,9 @@ function getStyleRamp(hex: string, style: ProceduralArtStyle32): StyleColorRamp 
 function getInkStyle(style: ProceduralArtStyle32, u: number): { color: string; width: number } {
   if (style === 'style_3d') {
     return { color: 'rgba(14, 18, 28, 0.45)', width: Math.max(0.45, Math.min(1.0, 0.45 * u)) };
+  }
+  if (style === 'style_32bit') {
+    return { color: '#181518', width: Math.max(0.75, Math.min(1.85, 0.85 * u)) };
   }
   if (style === 'watercolor') {
     return { color: '#46332c', width: Math.max(0.75, Math.min(1.9, 0.8 * u)) };
@@ -142,7 +155,7 @@ function drawTaperedSegment(
     grad.addColorStop(0.54, ramp.base);
     grad.addColorStop(0.57, ramp.shadow);
     grad.addColorStop(1, ramp.shadow);
-  } else if (style === 'style_3d') {
+  } else if (style === 'style_3d' || style === 'style_32bit') {
     grad.addColorStop(0, ramp.specular);
     grad.addColorStop(0.28, ramp.light);
     grad.addColorStop(0.62, ramp.base);
@@ -655,14 +668,41 @@ export function drawStyledCharacter32Bit(
   const bodyBaseY = -bounce + crouchDrop;
   const hipY =
     bodyBaseY -
-    (style === 'chibi' ? 7.6 : style === 'anime' ? 11.4 : style === 'style_3d' ? 11.8 : 9.4) * u;
+    (style === 'chibi'
+      ? 7.6
+      : style === 'anime'
+      ? 11.4
+      : style === 'style_3d'
+      ? 11.8
+      : style === 'style_32bit'
+      ? 11.2
+      : 9.4) *
+      u;
   const shoulderY =
     bodyBaseY -
-    (style === 'chibi' ? 14.6 : style === 'anime' ? 21.4 : style === 'style_3d' ? 22.0 : 18.2) * u -
+    (style === 'chibi'
+      ? 14.6
+      : style === 'anime'
+      ? 21.4
+      : style === 'style_3d'
+      ? 22.0
+      : style === 'style_32bit'
+      ? 20.8
+      : 18.2) *
+      u -
     breath * 0.28 * u;
   const headY =
     bodyBaseY -
-    (style === 'chibi' ? 21.8 : style === 'anime' ? 26.8 : style === 'style_3d' ? 27.1 : 24.4) * u -
+    (style === 'chibi'
+      ? 21.8
+      : style === 'anime'
+      ? 26.8
+      : style === 'style_3d'
+      ? 27.1
+      : style === 'style_32bit'
+      ? 26.1
+      : 24.4) *
+      u -
     breath * 0.36 * u;
   const torsoW =
     (isTanker
@@ -677,21 +717,55 @@ export function drawStyledCharacter32Bit(
       ? isFemale
         ? 3.9
         : 4.5
-      : style === 'style_3d'
+      : style === 'style_3d' || style === 'style_32bit'
       ? isFemale
-        ? 4.3
-        : 5.0
+        ? 4.2
+        : 4.9
       : isFemale
       ? 4.4
       : 4.9) *
     u *
     (1 + breath * 0.018);
   const headRx =
-    (style === 'chibi' ? (isTanker ? 6.6 : 7.6) : style === 'anime' ? 4.8 : style === 'style_3d' ? 4.6 : 5.7) * u;
+    (style === 'chibi'
+      ? isTanker
+        ? 6.6
+        : 7.6
+      : style === 'anime'
+      ? 4.8
+      : style === 'style_3d' || style === 'style_32bit'
+      ? 4.7
+      : 5.7) * u;
   const headRy =
-    (style === 'chibi' ? (isTanker ? 6.1 : 6.9) : style === 'anime' ? 5.3 : style === 'style_3d' ? 5.0 : 5.6) * u;
-  const limbRad = (style === 'chibi' ? 1.95 : style === 'anime' ? 1.52 : style === 'style_3d' ? 1.68 : 1.72) * u;
-  const armRad = (style === 'chibi' ? 1.68 : style === 'anime' ? 1.32 : style === 'style_3d' ? 1.5 : 1.45) * u;
+    (style === 'chibi'
+      ? isTanker
+        ? 6.1
+        : 6.9
+      : style === 'anime'
+      ? 5.3
+      : style === 'style_3d' || style === 'style_32bit'
+      ? 5.0
+      : 5.6) * u;
+  const limbRad =
+    (style === 'chibi'
+      ? 1.95
+      : style === 'anime'
+      ? 1.52
+      : style === 'style_3d'
+      ? 1.68
+      : style === 'style_32bit'
+      ? 1.64
+      : 1.72) * u;
+  const armRad =
+    (style === 'chibi'
+      ? 1.68
+      : style === 'anime'
+      ? 1.32
+      : style === 'style_3d'
+      ? 1.5
+      : style === 'style_32bit'
+      ? 1.44
+      : 1.45) * u;
   const headTilt = isDead
     ? 0
     : isScreamer && isAttacking
@@ -711,15 +785,15 @@ export function drawStyledCharacter32Bit(
   ctx.save();
   ctx.imageSmoothingEnabled = true;
 
-  // 1. Ground Shadow (Style 3D projects a long angled directional 3D cast shadow!)
-  if (style === 'style_3d' && !isDead) {
+  // 1. Ground Shadow (Style 3D & Style 32-Bit project soft angled directional cast shadows!)
+  if ((style === 'style_3d' || style === 'style_32bit') && !isDead) {
     ctx.save();
     ctx.translate(footX, footY);
-    ctx.fillStyle = 'rgba(10, 14, 24, 0.36)';
+    ctx.fillStyle = style === 'style_3d' ? 'rgba(10, 14, 24, 0.36)' : 'rgba(10, 14, 18, 0.26)';
     ctx.beginPath();
-    ctx.ellipse(6.5 * u, 2.2 * u, 11.2 * u, 3.8 * u, 0.24, 0, Math.PI * 2);
+    ctx.ellipse(5.5 * u, 2.0 * u, 10.2 * u, 3.4 * u, 0.22, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(8, 10, 18, 0.42)';
+    ctx.fillStyle = 'rgba(8, 10, 18, 0.38)';
     ctx.beginPath();
     ctx.ellipse(0.5 * u, 0.4 * u, 6.2 * u, 2.5 * u, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -945,7 +1019,7 @@ export function drawStyledCharacter32Bit(
     ctx.ellipse(bx, by + bootH * 0.56, bootW * 0.92, bootH * 0.34, 0, 0, Math.PI * 2);
     ctx.fill();
     // Metallic lace ticks & toe specular highlight
-    if (style === 'style_3d' || style === 'anime' || style === 'chibi') {
+    if (style === 'style_3d' || style === 'style_32bit' || style === 'anime' || style === 'chibi') {
       ctx.fillStyle = 'rgba(255,255,255,0.38)';
       ctx.beginPath();
       ctx.ellipse(bx + sideBias * 1.15 * u, by - 0.48 * u, 1.05 * u, 0.42 * u, 0, 0, Math.PI * 2);
@@ -1002,7 +1076,7 @@ export function drawStyledCharacter32Bit(
     torsoGrad.addColorStop(0.54, shirtTone.base);
     torsoGrad.addColorStop(0.57, shirtTone.shadow);
     torsoGrad.addColorStop(1, shirtTone.shadow);
-  } else if (style === 'style_3d') {
+  } else if (style === 'style_3d' || style === 'style_32bit') {
     torsoGrad.addColorStop(0, shirtTone.specular);
     torsoGrad.addColorStop(0.28, shirtTone.light);
     torsoGrad.addColorStop(0.65, shirtTone.base);
@@ -1214,7 +1288,7 @@ export function drawStyledCharacter32Bit(
     headGrad.addColorStop(0.65, skinTone.base);
     headGrad.addColorStop(0.68, skinTone.shadow);
     headGrad.addColorStop(1, skinTone.shadow);
-  } else if (style === 'style_3d') {
+  } else if (style === 'style_3d' || style === 'style_32bit') {
     headGrad.addColorStop(0, skinTone.specular);
     headGrad.addColorStop(0.3, skinTone.light);
     headGrad.addColorStop(0.68, skinTone.base);
@@ -1353,8 +1427,8 @@ export function drawStyledCharacter32Bit(
       }
       ctx.stroke();
 
-      // Expressive anime eyebrow
-      if (style === 'anime' || style === 'style_3d') {
+      // Expressive eyebrow for Anime, 3D, and 32-Bit Realistic styles
+      if (style === 'anime' || style === 'style_3d' || style === 'style_32bit') {
         ctx.strokeStyle = hairTone.deep;
         ctx.lineWidth = Math.max(0.8, 0.85 * u);
         ctx.beginPath();
@@ -1398,9 +1472,9 @@ export function drawStyledCharacter32Bit(
         ctx.lineTo(faceOffX + headRx * 0.44, eyeY + headRy * 0.34);
         ctx.stroke();
       }
-      // Subtle nose highlight/dot for Anime & 3D styles
-      if (style === 'anime' || style === 'style_3d') {
-        ctx.fillStyle = style === 'style_3d' ? skinTone.shadow : 'rgba(90, 56, 48, 0.45)';
+      // Subtle nose highlight/dot for Anime, 3D & 32-Bit styles
+      if (style === 'anime' || style === 'style_3d' || style === 'style_32bit') {
+        ctx.fillStyle = style === 'style_3d' || style === 'style_32bit' ? skinTone.shadow : 'rgba(90, 56, 48, 0.45)';
         ctx.beginPath();
         ctx.ellipse(
           faceOffX + sideBias * 0.35 * u,

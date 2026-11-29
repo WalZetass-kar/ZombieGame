@@ -342,3 +342,102 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   }),
   characters: many(characters),
 }));
+
+// ============================================================================
+// AFTERFALL MULTIPLAYER LOBBY, FRIENDS & PARTY SYSTEM TABLES
+// ============================================================================
+
+// 24. mp_players
+export const mpPlayers = pgTable('mp_players', {
+  id: serial('id').primaryKey(),
+  playerId: text('player_id').notNull().unique(),
+  username: text('username').notNull(),
+  friendCode: text('friend_code').notNull(),
+  survivorName: text('survivor_name').notNull(),
+  avatar: text('avatar').notNull().default('default'),
+  appearanceJson: text('appearance_json').notNull().default('{}'),
+  onlineStatus: text('online_status').notNull().default('online'), // 'online' | 'in_lobby' | 'in_match' | 'offline'
+  currentPartyId: text('current_party_id'),
+  currentMatchId: text('current_match_id'),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 25. mp_friends
+export const mpFriends = pgTable('mp_friends', {
+  id: serial('id').primaryKey(),
+  playerId: text('player_id').notNull(),
+  friendPlayerId: text('friend_player_id').notNull(),
+  status: text('status').notNull().default('accepted'), // 'pending' | 'accepted'
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// 26. mp_parties
+export const mpParties = pgTable('mp_parties', {
+  id: text('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  hostId: text('host_id').notNull(),
+  modeId: text('mode_id').notNull().default('squad_survival'),
+  mapId: text('map_id').notNull().default('abandoned_city'),
+  maxPlayers: integer('max_players').notNull().default(4),
+  isPrivate: boolean('is_private').notNull().default(false),
+  status: text('status').notNull().default('lobby'), // 'lobby' | 'loading' | 'in_match'
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 27. mp_party_members
+export const mpPartyMembers = pgTable('mp_party_members', {
+  id: serial('id').primaryKey(),
+  partyId: text('party_id').notNull(),
+  playerId: text('player_id').notNull(),
+  slotIndex: integer('slot_index').notNull().default(0),
+  role: text('role').notNull().default('member'), // 'host' | 'member'
+  isReady: boolean('is_ready').notNull().default(false),
+  joinedAt: timestamp('joined_at').defaultNow(),
+});
+
+// 28. mp_invitations
+export const mpInvitations = pgTable('mp_invitations', {
+  id: text('id').primaryKey(),
+  partyId: text('party_id').notNull(),
+  senderId: text('sender_id').notNull(),
+  receiverId: text('receiver_id').notNull(),
+  status: text('status').notNull().default('pending'), // 'pending' | 'accepted' | 'declined' | 'expired'
+  expiresAt: timestamp('expires_at').notNull(),
+  usedAt: timestamp('used_at'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// 29. mp_game_modes
+export const mpGameModes = pgTable('mp_game_modes', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  minPlayers: integer('min_players').notNull().default(1),
+  maxPlayers: integer('max_players').notNull().default(4),
+  prepSeconds: integer('prep_seconds').notNull().default(180),
+  isPrivate: boolean('is_private').notNull().default(false),
+});
+
+// 30. mp_maps
+export const mpMaps = pgTable('mp_maps', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  locationId: text('location_id').notNull(),
+  spawnX: doublePrecision('spawn_x').notNull().default(26),
+  spawnZ: doublePrecision('spawn_z').notNull().default(8),
+  threatLabel: text('threat_label').notNull().default('Tinggi'),
+});
+
+// 31. mp_match_sessions
+export const mpMatchSessions = pgTable('mp_match_sessions', {
+  id: text('id').primaryKey(),
+  partyId: text('party_id').notNull(),
+  roomId: text('room_id').notNull(),
+  modeId: text('mode_id').notNull(),
+  mapId: text('map_id').notNull(),
+  seed: integer('seed').notNull(),
+  status: text('status').notNull().default('loading'), // 'loading' | 'active' | 'ended'
+  participantsJson: text('participants_json').notNull().default('[]'),
+  startedAt: timestamp('started_at').defaultNow(),
+  endedAt: timestamp('ended_at'),
+});

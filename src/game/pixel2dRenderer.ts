@@ -378,7 +378,13 @@ function drawIsoDiamond(
 let activeArtStyle: SpriteAtlasMode = 'style_32bit';
 
 function isStylizedArtMode(style: SpriteAtlasMode): style is ProceduralArtStyle32 {
-  return style === 'chibi' || style === 'anime' || style === 'watercolor' || style === 'style_3d';
+  return (
+    style === 'style_32bit' ||
+    style === 'chibi' ||
+    style === 'anime' ||
+    style === 'watercolor' ||
+    style === 'style_3d'
+  );
 }
 
 // Helper: Draw a 2.5D isometric block adapted to active art style (32-Bit, Chibi, Anime, Watercolor, Style 3D, Pixel)
@@ -652,8 +658,8 @@ export function drawPixelCharacterSprite(
     return;
   }
 
-  // Default 'style_32bit' & 'atlas_hd' use crisp 32-bit Sprite-Gen HD Atlases with live custom palette & weapons!
-  const useAtlas = mode === 'style_32bit' || mode === 'atlas_hd';
+  // Optional baked Sprite-Gen HD Atlas mode ('atlas_hd')
+  const useAtlas = mode === 'atlas_hd';
   if (useAtlas) {
     const useLivePlayerSheet = Boolean(opts.isPlayer && !opts.isZombie);
     const atlasId = useLivePlayerSheet
@@ -2531,40 +2537,64 @@ function drawPixelTreeOrProp2D(
   }
 
   if (kind === 'drum') {
-    // Cylindrical ribbed steel burning barrel with rust, dancing pixel fire & cached warm glow!
+    // Organic cylindrical steel burn barrel with rimmed collar, curved tongues of flame & ember glow
     const fireStamp = getCachedRadialGlowStamp('fire');
     if (fireStamp) {
-      const gd = Math.round((24 + Math.sin(now * 0.015 + wx) * 3) * s);
+      const gd = Math.round((26 + Math.sin(now * 0.015 + wx) * 3) * s);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.drawImage(fireStamp, Math.round(base.px - gd * 0.5), Math.round(base.py - 10 * s - gd * 0.5), gd, gd);
       ctx.restore();
     }
-    fillPixelRect(ctx, base.px - 3.5 * s, base.py - 8.5 * s, 7 * s, 8.5 * s, '#44403c', '#090c0a');
-    fillPixelRect(ctx, base.px - 3.5 * s, base.py - 6 * s, 7 * s, 1 * s, '#78716c');
-    fillPixelRect(ctx, base.px - 3.5 * s, base.py - 3 * s, 7 * s, 1 * s, '#78716c');
-    fillPixelRect(ctx, base.px - 2.2 * s, base.py - 7.5 * s, 2 * s, 5 * s, '#7c2d12');
+    ctx.save();
+    ctx.fillStyle = '#44403c';
+    ctx.strokeStyle = '#090c0a';
+    ctx.lineWidth = Math.max(0.9, 1.0 * s);
+    ctx.beginPath();
+    ctx.roundRect(base.px - 3.6 * s, base.py - 8.5 * s, 7.2 * s, 8.6 * s, 1.4 * s);
+    ctx.fill();
+    ctx.stroke();
+    // Cylindrical ribs & rusted highlight
+    ctx.strokeStyle = '#78716c';
+    ctx.lineWidth = Math.max(0.7, 0.85 * s);
+    ctx.beginPath();
+    ctx.moveTo(base.px - 3.3 * s, base.py - 5.6 * s);
+    ctx.quadraticCurveTo(base.px, base.py - 4.9 * s, base.px + 3.3 * s, base.py - 5.6 * s);
+    ctx.moveTo(base.px - 3.3 * s, base.py - 2.8 * s);
+    ctx.quadraticCurveTo(base.px, base.py - 2.1 * s, base.px + 3.3 * s, base.py - 2.8 * s);
+    ctx.stroke();
+    ctx.fillStyle = '#9a3412';
+    ctx.beginPath();
+    ctx.ellipse(base.px - 1.4 * s, base.py - 4.4 * s, 1.1 * s, 2.2 * s, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#292524';
+    ctx.beginPath();
+    ctx.ellipse(base.px, base.py - 8.4 * s, 3.3 * s, 1.1 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     const f1 = Math.sin(now * 0.016 + wx) * 1.6 * s;
     const f2 = Math.cos(now * 0.022 + wz) * 1.2 * s;
     ctx.fillStyle = '#ea580c';
     ctx.beginPath();
-    ctx.moveTo(base.px - 3 * s, base.py - 8.5 * s);
-    ctx.lineTo(base.px + f2 * 0.5, base.py - 14.5 * s - f1);
-    ctx.lineTo(base.px + 3 * s, base.py - 8.5 * s);
+    ctx.moveTo(base.px - 3.0 * s, base.py - 8.4 * s);
+    ctx.quadraticCurveTo(base.px - 1.8 * s, base.py - 12.8 * s, base.px + f2 * 0.5, base.py - 14.8 * s - f1);
+    ctx.quadraticCurveTo(base.px + 2.0 * s, base.py - 12.5 * s, base.px + 3.0 * s, base.py - 8.4 * s);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#facc15';
     ctx.beginPath();
-    ctx.moveTo(base.px - 1.8 * s, base.py - 8.5 * s);
-    ctx.lineTo(base.px - f2 * 0.3, base.py - 12.2 * s - f1 * 0.7);
-    ctx.lineTo(base.px + 1.8 * s, base.py - 8.5 * s);
+    ctx.moveTo(base.px - 1.7 * s, base.py - 8.4 * s);
+    ctx.quadraticCurveTo(base.px - 0.8 * s, base.py - 11.2 * s, base.px - f2 * 0.3, base.py - 12.5 * s - f1 * 0.7);
+    ctx.quadraticCurveTo(base.px + 0.9 * s, base.py - 11.0 * s, base.px + 1.7 * s, base.py - 8.4 * s);
     ctx.closePath();
     ctx.fill();
-    // Rising tiny ember spark + smooth curling smoke puffs above burn barrel!
+
     const emberY = ((now * 0.02 + Math.abs(wx) * 9) % 12) * s;
-    const emberX = Math.round(Math.sin(now * 0.009 + wz) * 2.5 * s);
-    fillPixelRect(ctx, base.px + emberX, base.py - 12 * s - emberY, Math.max(1, s * 0.9), Math.max(1, s * 0.9), '#fde047');
-    ctx.save();
+    const emberX = Math.sin(now * 0.009 + wz) * 2.5 * s;
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(base.px + emberX, base.py - 12 * s - emberY, Math.max(0.8, s * 0.65), 0, Math.PI * 2);
+    ctx.fill();
     for (let si = 0; si < 3; si++) {
       const sp = (now * 0.00075 + Math.abs(wx) * 0.13 + si * 0.333) % 1;
       const sx = base.px + Math.sin(sp * 4.5 + si * 2.1 + wz) * (1.8 + sp * 3.8) * s;
@@ -2640,44 +2670,128 @@ function drawPixelResourceNode2D(
 
   if (node.kind === 'wildlife_chicken') {
     if (node.depleted) return;
-    const peck = Math.round(Math.sin(now * 0.008 + node.x * 2) * 1.4 * s);
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.fillRect(base.px - 3 * s, base.py - 1 * s, 6 * s, 2 * s);
-    // Plump tropical chicken body + tail + red comb + orange beak
-    fillPixelRect(ctx, base.px - 3 * s + peck, base.py - 4 * s, 5 * s, 3 * s, flash ? '#ffffff' : '#f5f5f4', outline);
-    fillPixelRect(ctx, base.px - 4 * s + peck, base.py - 5 * s, 2 * s, 2 * s, '#a16207', outline);
-    fillPixelRect(ctx, base.px + 1 * s + peck, base.py - 6 * s, 2.5 * s, 2.5 * s, flash ? '#ffffff' : '#e7e5e4', outline);
-    fillPixelRect(ctx, base.px + 1.5 * s + peck, base.py - 7 * s, 1.5 * s, 1.2 * s, '#dc2626');
-    fillPixelRect(ctx, base.px + 3 * s + peck, base.py - 5 * s, 1.5 * s, 1 * s, '#f59e0b');
-    fillPixelRect(ctx, base.px - 1 * s + peck, base.py - 1 * s, 1 * s, 1.5 * s, '#eab308');
-    fillPixelRect(ctx, base.px + 1 * s + peck, base.py - 1 * s, 1 * s, 1.5 * s, '#eab308');
+    const peck = Math.sin(now * 0.008 + node.x * 2) * 1.4 * s;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(base.px + peck * 0.4, base.py + 0.4 * s, 3.6 * s, 1.3 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(0.75, 0.85 * s);
+    // Tail feathers
+    ctx.fillStyle = '#a16207';
+    ctx.beginPath();
+    ctx.ellipse(base.px - 2.6 * s + peck, base.py - 3.8 * s, 1.8 * s, 1.1 * s, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Plump rounded chicken body
+    ctx.fillStyle = flash ? '#ffffff' : '#f5f5f4';
+    ctx.beginPath();
+    ctx.ellipse(base.px - 0.3 * s + peck, base.py - 2.7 * s, 2.7 * s, 1.8 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Neck & head + red comb + beak
+    ctx.fillStyle = flash ? '#ffffff' : '#fafaf9';
+    ctx.beginPath();
+    ctx.arc(base.px + 2.0 * s + peck, base.py - 4.7 * s, 1.45 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(base.px + 2.1 * s + peck, base.py - 6.3 * s, 0.85 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(base.px + 3.2 * s + peck, base.py - 5.0 * s);
+    ctx.lineTo(base.px + 4.4 * s + peck, base.py - 4.5 * s);
+    ctx.lineTo(base.px + 3.2 * s + peck, base.py - 4.0 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   } else if (node.kind === 'wildlife_rabbit') {
     if (node.depleted) return;
-    const hopY = Math.round(Math.abs(Math.sin(now * 0.006 + node.z)) * 2.2 * s);
-    const hopX = Math.round(Math.cos(now * 0.003 + node.x) * 1.5 * s);
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.fillRect(base.px - 3 * s + hopX, base.py - 1 * s, 6 * s, 2 * s);
-    fillPixelRect(ctx, base.px - 3 * s + hopX, base.py - 4 * s - hopY, 5 * s, 3 * s, flash ? '#ffffff' : '#d6d3d1', outline);
-    fillPixelRect(ctx, base.px + 1 * s + hopX, base.py - 5.5 * s - hopY, 2.5 * s, 2.5 * s, flash ? '#ffffff' : '#e7e5e4', outline);
-    fillPixelRect(ctx, base.px + 1 * s + hopX, base.py - 8 * s - hopY, 1 * s, 2.5 * s, '#a8a29e', outline);
-    fillPixelRect(ctx, base.px + 2.2 * s + hopX, base.py - 7.8 * s - hopY, 1 * s, 2.3 * s, '#a8a29e', outline);
-    fillPixelRect(ctx, base.px - 4 * s + hopX, base.py - 3 * s - hopY, 1.5 * s, 1.5 * s, '#ffffff');
+    const hopY = Math.abs(Math.sin(now * 0.006 + node.z)) * 2.2 * s;
+    const hopX = Math.cos(now * 0.003 + node.x) * 1.5 * s;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(base.px + hopX, base.py + 0.3 * s, 3.2 * s, 1.2 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(0.7, 0.8 * s);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(base.px - 2.9 * s + hopX, base.py - 2.6 * s - hopY, 1.0 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = flash ? '#ffffff' : '#d6d3d1';
+    ctx.beginPath();
+    ctx.ellipse(base.px - 0.4 * s + hopX, base.py - 2.5 * s - hopY, 2.5 * s, 1.65 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Upright curved ears + rounded head
+    ctx.fillStyle = '#a8a29e';
+    ctx.beginPath();
+    ctx.ellipse(base.px + 1.4 * s + hopX, base.py - 6.6 * s - hopY, 0.55 * s, 1.7 * s, -0.15, 0, Math.PI * 2);
+    ctx.ellipse(base.px + 2.4 * s + hopX, base.py - 6.5 * s - hopY, 0.55 * s, 1.65 * s, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = flash ? '#ffffff' : '#e7e5e4';
+    ctx.beginPath();
+    ctx.arc(base.px + 1.8 * s + hopX, base.py - 4.3 * s - hopY, 1.35 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   } else if (node.kind === 'wildlife_deer') {
     if (node.depleted) return;
-    const step = Math.round(Math.sin(now * 0.004 + node.x) * 1.6 * s);
-    ctx.fillStyle = 'rgba(0,0,0,0.36)';
-    ctx.fillRect(base.px - 5 * s, base.py - 1 * s, 10 * s, 2.5 * s);
-    // Slender legs + graceful deer body + neck + antlers
-    fillPixelRect(ctx, base.px - 4 * s + step, base.py - 3.5 * s, 1.2 * s, 3.5 * s, '#5c3a21');
-    fillPixelRect(ctx, base.px + 2.5 * s - step, base.py - 3.5 * s, 1.2 * s, 3.5 * s, '#5c3a21');
-    fillPixelRect(ctx, base.px - 5 * s, base.py - 7.5 * s, 9 * s, 4.2 * s, flash ? '#ffffff' : '#9a5b32', outline);
-    fillPixelRect(ctx, base.px - 6 * s, base.py - 7 * s, 1.6 * s, 1.8 * s, '#f8fafc'); // White tail
-    fillPixelRect(ctx, base.px + 2.5 * s, base.py - 11 * s, 2.5 * s, 4.5 * s, flash ? '#ffffff' : '#b4693a', outline);
-    fillPixelRect(ctx, base.px + 3 * s, base.py - 12.5 * s, 3.5 * s, 2.2 * s, flash ? '#ffffff' : '#b4693a', outline);
-    // Antlers
-    fillPixelRect(ctx, base.px + 2 * s, base.py - 15 * s, 1 * s, 3 * s, '#e7e5e4');
-    fillPixelRect(ctx, base.px + 4 * s, base.py - 15.5 * s, 1 * s, 3.5 * s, '#e7e5e4');
-    fillPixelRect(ctx, base.px + 1 * s, base.py - 14.5 * s, 4 * s, 1 * s, '#d6d3d1');
+    const step = Math.sin(now * 0.004 + node.x) * 1.6 * s;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(base.px, base.py + 0.5 * s, 5.4 * s, 1.8 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(0.75, 0.85 * s);
+    // Slender articulated legs
+    ctx.strokeStyle = '#5c3a21';
+    ctx.lineWidth = Math.max(1.2, 1.25 * s);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(base.px - 3.2 * s, base.py - 4.2 * s);
+    ctx.lineTo(base.px - 3.6 * s + step, base.py);
+    ctx.moveTo(base.px + 2.6 * s, base.py - 4.2 * s);
+    ctx.lineTo(base.px + 3.0 * s - step, base.py);
+    ctx.stroke();
+    // Contoured torso + arched neck + head
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(0.75, 0.85 * s);
+    ctx.fillStyle = flash ? '#ffffff' : '#9a5b32';
+    ctx.beginPath();
+    ctx.ellipse(base.px - 0.5 * s, base.py - 5.4 * s, 4.5 * s, 2.3 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(base.px - 5.0 * s, base.py - 6.0 * s, 0.95 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = flash ? '#ffffff' : '#b4693a';
+    ctx.beginPath();
+    ctx.ellipse(base.px + 3.2 * s, base.py - 8.6 * s, 1.45 * s, 2.8 * s, 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(base.px + 4.4 * s, base.py - 11.4 * s, 1.85 * s, 1.2 * s, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Branching antlers
+    ctx.strokeStyle = '#e7e5e4';
+    ctx.lineWidth = Math.max(0.9, 1.0 * s);
+    ctx.beginPath();
+    ctx.moveTo(base.px + 3.4 * s, base.py - 12.2 * s);
+    ctx.quadraticCurveTo(base.px + 2.2 * s, base.py - 14.8 * s, base.px + 1.4 * s, base.py - 15.6 * s);
+    ctx.moveTo(base.px + 4.2 * s, base.py - 12.3 * s);
+    ctx.quadraticCurveTo(base.px + 4.8 * s, base.py - 14.9 * s, base.px + 5.6 * s, base.py - 15.8 * s);
+    ctx.stroke();
+    ctx.restore();
   } else if (node.kind === 'river_fish_spot') {
     if (node.depleted) return;
     const ripple = (now * 0.0018 + node.z * 0.3) % 1;
@@ -2688,21 +2802,47 @@ function drawPixelResourceNode2D(
     ctx.beginPath();
     ctx.ellipse(base.px, base.py, Math.max(3, (4 + ripple * 8) * s), Math.max(1.5, (2 + ripple * 4) * s), 0, 0, Math.PI * 2);
     ctx.stroke();
+    const fy = base.py - fishArc * 5.5 * s;
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = '#0c4a6e';
+    ctx.lineWidth = Math.max(0.7, 0.8 * s);
+    ctx.beginPath();
+    ctx.ellipse(base.px, fy, 2.7 * s, 1.25 * s, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#7dd3fc';
+    ctx.beginPath();
+    ctx.moveTo(base.px - 2.3 * s, fy + 0.4 * s);
+    ctx.lineTo(base.px - 4.1 * s, fy - 0.9 * s);
+    ctx.lineTo(base.px - 3.7 * s, fy + 1.4 * s);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
-    // Jumping shimmering river fish silhouette
-    const fy = base.py - Math.round(fishArc * 5.5 * s);
-    fillPixelRect(ctx, base.px - 2.5 * s, fy - 1.5 * s, 5 * s, 2.2 * s, '#38bdf8', '#0c4a6e');
-    fillPixelRect(ctx, base.px - 4 * s, fy - 1 * s, 1.8 * s, 1.6 * s, '#7dd3fc');
   } else if (node.kind === 'wildlife_boar') {
     if (node.depleted) return;
-    const hop = Math.round(Math.sin(now * 0.004 + node.x) * 1.5 * s);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(base.px - 4 * s, base.py - 1 * s, 8 * s, 2 * s);
-    fillPixelRect(ctx, base.px - 4 * s + hop, base.py - 5 * s, 7 * s, 4 * s, flash ? '#ffffff' : '#6b4423', outline);
-    fillPixelRect(ctx, base.px + 2 * s + hop, base.py - 4 * s, 3 * s, 3 * s, flash ? '#ffffff' : '#543318', outline);
-    fillPixelRect(ctx, base.px + 4 * s + hop, base.py - 3 * s, 2 * s, 1.5 * s, '#d6a485');
-    fillPixelRect(ctx, base.px - 3 * s + hop, base.py - 1 * s, 1.5 * s, 2 * s, '#291a0e');
-    fillPixelRect(ctx, base.px + 1 * s + hop, base.py - 1 * s, 1.5 * s, 2 * s, '#291a0e');
+    const hop = Math.sin(now * 0.004 + node.x) * 1.5 * s;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(base.px + hop * 0.4, base.py + 0.4 * s, 4.4 * s, 1.5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(0.8, 0.9 * s);
+    ctx.fillStyle = flash ? '#ffffff' : '#6b4423';
+    ctx.beginPath();
+    ctx.ellipse(base.px - 0.4 * s + hop, base.py - 3.0 * s, 3.8 * s, 2.2 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = flash ? '#ffffff' : '#543318';
+    ctx.beginPath();
+    ctx.ellipse(base.px + 3.2 * s + hop, base.py - 2.7 * s, 1.8 * s, 1.55 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d6a485';
+    ctx.beginPath();
+    ctx.ellipse(base.px + 4.9 * s + hop, base.py - 2.3 * s, 0.95 * s, 0.75 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   } else if (node.kind === 'rock_stone' || node.kind === 'rock_iron') {
     // Sculpted Multi-Faceted Natural Rock / Iron Ore Boulder (NEVER a flat rectangle!)
     const isIron = node.kind === 'rock_iron';
@@ -3213,55 +3353,6 @@ export function renderPixel2DWorld(
     ctx.restore();
   }
 
-  for (const plot of sim.farmingPlots) {
-    drawIsoBox(
-      ctx,
-      plot.x - 0.85,
-      plot.z - 0.85,
-      plot.x + 0.85,
-      plot.z + 0.85,
-      0,
-      0.12,
-      camX,
-      camZ,
-      bufferW,
-      bufferH,
-      zoom,
-      '#452c1e',
-      '#362217',
-      '#291911'
-    );
-    const pt = worldToIsoPixel(plot.x, 0.18, plot.z, camX, camZ, bufferW, bufferH, zoom);
-    const s = Math.max(1, Math.round(zoom));
-    const cropH = (1 + plot.stage) * 2 * s;
-    const fruitColor =
-      plot.cropType === 'Cabai' || plot.cropType === 'Tomat'
-        ? '#dc2626'
-        : plot.cropType === 'Jagung' || plot.cropType === 'Pisang'
-        ? '#eab308'
-        : '#22c55e';
-    for (const [ox, oy] of [
-      [-3 * s, -2 * s],
-      [3 * s, -2 * s],
-      [-3 * s, 2 * s],
-      [3 * s, 2 * s],
-    ]) {
-      fillPixelRect(ctx, pt.px + ox - s, pt.py + oy - cropH, 2 * s, cropH, '#16a34a', '#090c0a');
-      if (plot.stage >= 2) {
-        fillPixelRect(ctx, pt.px + ox - s, pt.py + oy - cropH - s, 2 * s, 2 * s, fruitColor);
-      }
-    }
-  }
-
-  // 4b. Pooled Ground Tire Tracks & Combat Decals Layer (blood pools, acid puddles, blast scorches, brass casings)
-  if (sim.tireTracks && sim.tireTracks.length > 0) {
-    drawTireTracks2D(ctx, sim.tireTracks, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
-  }
-  if (groundDecals.length > 0) {
-    drawGroundDecals2D(ctx, groundDecals, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
-  }
-
-  // 5. Depth-Sorted Painter's Algorithm Render Queue (Zero-GC Flat Pool + Tight Screen-Space Frustum Culling!)
   const cullRadius = tileRadius + 6;
   const isWithinView = (wx: number, wz: number, margin = 0) => {
     if (Math.abs(wx - camX) > cullRadius + margin || Math.abs(wz - camZ) > cullRadius + margin) {
@@ -3276,6 +3367,83 @@ export function renderPixel2DWorld(
     return spx >= -padPxX && spx <= bufferW + padPxX && spy >= -padPxY && spy <= bufferH + padPxY;
   };
 
+  // Single canonical pass for Farming Plots (zero duplicate draw!) with moist organic soil + curved plants
+  for (const plot of sim.farmingPlots || []) {
+    if (!isWithinView(plot.x, plot.z, 3)) continue;
+    const isMoist = (plot.waterLevel ?? 0) >= 40;
+    drawIsoBox(
+      ctx,
+      plot.x - 0.85,
+      plot.z - 0.85,
+      plot.x + 0.85,
+      plot.z + 0.85,
+      0,
+      0.12,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      isMoist ? '#3d2518' : '#573926',
+      isMoist ? '#2f1c12' : '#442b1c',
+      isMoist ? '#23140c' : '#321f13'
+    );
+    const pt = worldToIsoPixel(plot.x, 0.16, plot.z, camX, camZ, bufferW, bufferH, zoom);
+    const s = Math.max(0.85, zoom);
+    const cropH = Math.max(2, (1.4 + plot.stage * 1.45) * s);
+    const fruitColor =
+      plot.cropType === 'Cabai' || plot.cropType === 'Tomat'
+        ? '#ef4444'
+        : plot.cropType === 'Jagung' || plot.cropType === 'Pisang'
+        ? '#facc15'
+        : '#4ade80';
+    ctx.save();
+    for (const [ox, oy] of [
+      [-3.4 * s, -1.8 * s],
+      [3.4 * s, -1.8 * s],
+      [-3.4 * s, 1.8 * s],
+      [3.4 * s, 1.8 * s],
+    ]) {
+      const cx = pt.px + ox;
+      const cy = pt.py + oy;
+      // Soft organic arched leaves & stem
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = Math.max(1.2, 1.35 * s);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo(cx + Math.sin(now * 0.0025 + cx) * 0.8 * s, cy - cropH * 0.55, cx, cy - cropH);
+      ctx.stroke();
+
+      ctx.fillStyle = plot.stage >= 3 ? '#22c55e' : '#4ade80';
+      ctx.beginPath();
+      ctx.ellipse(cx - 1.4 * s, cy - cropH * 0.52, 1.6 * s, 0.75 * s, -0.45, 0, Math.PI * 2);
+      ctx.ellipse(cx + 1.4 * s, cy - cropH * 0.62, 1.6 * s, 0.75 * s, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (plot.stage >= 2) {
+        const bob = plot.stage >= 4 ? Math.sin(now * 0.006 + cx) * 0.8 * s : 0;
+        ctx.fillStyle = fruitColor;
+        ctx.strokeStyle = '#141110';
+        ctx.lineWidth = Math.max(0.65, 0.7 * s);
+        ctx.beginPath();
+        ctx.arc(cx, cy - cropH - 0.6 * s + bob, (plot.stage >= 4 ? 1.45 : 1.1) * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 4b. Pooled Ground Tire Tracks & Combat Decals Layer (blood pools, acid puddles, blast scorches, brass casings)
+  if (sim.tireTracks && sim.tireTracks.length > 0) {
+    drawTireTracks2D(ctx, sim.tireTracks, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
+  }
+  if (groundDecals.length > 0) {
+    drawGroundDecals2D(ctx, groundDecals, worldToIsoPixel, camX, camZ, bufferW, bufferH, zoom);
+  }
+
+  // 5. Depth-Sorted Painter's Algorithm Render Queue (Zero-GC Flat Pool + Tight Screen-Space Frustum Culling!)
   activeRenderCount = 0;
   const playerScreenPt = worldToIsoPixel(sim.playerX, 0, sim.playerZ, camX, camZ, bufferW, bufferH, zoom);
   const playerDepth = sim.playerX + sim.playerZ;
@@ -3325,7 +3493,49 @@ export function renderPixel2DWorld(
   }
   for (let i = 0; i < STATIC_PIXEL_PROPS.length; i++) {
     const prop = STATIC_PIXEL_PROPS[i];
-    if (isWithinView(prop.x, prop.z, 2)) pushFlatRenderItem(prop.x + prop.z, RenderItemKind.STATIC_PROP, i);
+    if (!isWithinView(prop.x, prop.z, 2)) continue;
+    // Deduplicate against buildings, resource nodes, containers, and farming plots so zero double/overlapping props render!
+    let overlaps = false;
+    for (let bi = 0; bi < sim.buildings.length; bi++) {
+      const b = sim.buildings[bi];
+      if (
+        Math.abs(prop.x - b.x) < b.width * 0.5 + 1.2 &&
+        Math.abs(prop.z - b.z) < b.depth * 0.5 + 1.2
+      ) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (!overlaps) {
+      for (let ri = 0; ri < resourceNodesList.length; ri++) {
+        const rn = resourceNodesList[ri];
+        if (!rn.depleted && Math.hypot(prop.x - rn.x, prop.z - rn.z) < 1.35) {
+          overlaps = true;
+          break;
+        }
+      }
+    }
+    if (!overlaps) {
+      for (let ci = 0; ci < sim.containers.length; ci++) {
+        const c = sim.containers[ci];
+        if (Math.hypot(prop.x - c.x, prop.z - c.z) < 1.1) {
+          overlaps = true;
+          break;
+        }
+      }
+    }
+    if (!overlaps) {
+      for (let fi = 0; fi < (sim.farmingPlots || []).length; fi++) {
+        const fp = sim.farmingPlots[fi];
+        if (Math.hypot(prop.x - fp.x, prop.z - fp.z) < 1.45) {
+          overlaps = true;
+          break;
+        }
+      }
+    }
+    if (!overlaps) {
+      pushFlatRenderItem(prop.x + prop.z, RenderItemKind.STATIC_PROP, i);
+    }
   }
   for (let i = 0; i < resourceNodesList.length; i++) {
     const resNode = resourceNodesList[i];
@@ -3433,29 +3643,57 @@ export function renderPixel2DWorld(
           const pt = worldToIsoPixel(s.x, 0, s.z, camX, camZ, bufferW, bufferH, zoom);
           const fireStamp = getCachedRadialGlowStamp('fire');
           if (fireStamp) {
-            const glowD = Math.round((32 + Math.sin(now * 0.012 + s.x) * 6) * sc);
+            const glowD = Math.round((34 + Math.sin(now * 0.012 + s.x) * 6) * sc);
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';
             ctx.drawImage(fireStamp, Math.round(pt.px - glowD * 0.5), Math.round(pt.py - 2 * sc - glowD * 0.5), glowD, glowD);
             ctx.restore();
           }
-          fillPixelRect(ctx, pt.px - 4 * sc, pt.py - 2 * sc, 8 * sc, 3 * sc, '#57534e', '#090c0a');
-          fillPixelRect(ctx, pt.px - 3 * sc, pt.py - 3 * sc, 6 * sc, 2 * sc, '#451a03', '#090c0a');
-          const fH = (4 + Math.round(Math.sin(now * 0.018) * 1.8)) * sc;
-          const swayF = Math.round(Math.cos(now * 0.022 + s.z) * sc * 0.6);
-          fillPixelRect(ctx, pt.px - 2 * sc + swayF, pt.py - 2 * sc - fH, 4 * sc, fH, '#ea580c');
-          fillPixelRect(
-            ctx,
-            pt.px - sc + swayF,
-            pt.py - 2 * sc - Math.floor(fH * 0.7),
-            2 * sc,
-            Math.floor(fH * 0.7),
-            '#fef08a'
-          );
-          const sparkY = ((now * 0.025 + s.x * 13) % 14) * sc;
-          const sparkX = Math.round(Math.sin(now * 0.01 + s.x) * 3 * sc);
-          fillPixelRect(ctx, pt.px + sparkX, pt.py - 5 * sc - sparkY, sc, sc, '#fde047');
           ctx.save();
+          // Ring of rounded hearth stones + crossed charred logs + flickering curved flame
+          for (let st = 0; st < 6; st++) {
+            const ang = (st / 6) * Math.PI * 2;
+            ctx.fillStyle = st % 2 === 0 ? '#57534e' : '#78716c';
+            ctx.strokeStyle = '#090c0a';
+            ctx.lineWidth = Math.max(0.7, 0.8 * sc);
+            ctx.beginPath();
+            ctx.ellipse(pt.px + Math.cos(ang) * 3.8 * sc, pt.py + Math.sin(ang) * 1.9 * sc, 1.5 * sc, 1.0 * sc, ang * 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.strokeStyle = '#451a03';
+          ctx.lineWidth = Math.max(1.8, 2.0 * sc);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pt.px - 2.6 * sc, pt.py - 0.6 * sc);
+          ctx.lineTo(pt.px + 2.6 * sc, pt.py - 2.6 * sc);
+          ctx.moveTo(pt.px + 2.6 * sc, pt.py - 0.6 * sc);
+          ctx.lineTo(pt.px - 2.6 * sc, pt.py - 2.6 * sc);
+          ctx.stroke();
+
+          const fH = (4.6 + Math.sin(now * 0.018) * 1.6) * sc;
+          const swayF = Math.cos(now * 0.022 + s.z) * sc * 0.7;
+          ctx.fillStyle = '#ea580c';
+          ctx.beginPath();
+          ctx.moveTo(pt.px - 2.5 * sc, pt.py - 1.8 * sc);
+          ctx.quadraticCurveTo(pt.px - 2.2 * sc, pt.py - 2.5 * sc - fH * 0.6, pt.px + swayF, pt.py - 2.5 * sc - fH);
+          ctx.quadraticCurveTo(pt.px + 2.2 * sc, pt.py - 2.5 * sc - fH * 0.6, pt.px + 2.5 * sc, pt.py - 1.8 * sc);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.moveTo(pt.px - 1.3 * sc, pt.py - 1.8 * sc);
+          ctx.quadraticCurveTo(pt.px - 1.0 * sc, pt.py - 2.2 * sc - fH * 0.45, pt.px + swayF * 0.6, pt.py - 2.2 * sc - fH * 0.72);
+          ctx.quadraticCurveTo(pt.px + 1.0 * sc, pt.py - 2.2 * sc - fH * 0.45, pt.px + 1.3 * sc, pt.py - 1.8 * sc);
+          ctx.closePath();
+          ctx.fill();
+
+          const sparkY = ((now * 0.025 + s.x * 13) % 14) * sc;
+          const sparkX = Math.sin(now * 0.01 + s.x) * 3 * sc;
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(pt.px + sparkX, pt.py - 5 * sc - sparkY, Math.max(0.7, 0.7 * sc), 0, Math.PI * 2);
+          ctx.fill();
           for (let si = 0; si < 3; si++) {
             const sp = (now * 0.0008 + Math.abs(s.x) * 0.19 + si * 0.333) % 1;
             const sx = pt.px + Math.sin(sp * 4.8 + si * 2.0 + s.z) * (2.0 + sp * 4.0) * sc;
@@ -3865,18 +4103,51 @@ export function renderPixel2DWorld(
         const rp = remotePlayersList[idx];
         const pt = worldToIsoPixel(rp.x, 0, rp.z, camX, camZ, bufferW, bufferH, zoom);
         const isDowned = rp.vitalStatus === 'downed';
+        const rpApp = rp.appearance;
+        const rpMoving = /walk|run|sprint|strafe|loot|gather/i.test(String(rp.animState || ''));
         drawPixelCharacterSprite(ctx, pt.px, pt.py, zoom, {
           isZombie: false,
-          skinColor: '#d97706',
-          shirtColor: rp.shirtColor || '#0284c7',
-          pantsColor: '#1e293b',
-          hairColor: '#18181b',
+          appearance: rpApp,
+          gender: rpApp?.gender,
+          skinColor: rpApp?.skinColor || '#f2c29b',
+          shirtColor: rpApp?.shirtColor || rp.shirtColor || '#0284c7',
+          jacketColor: rpApp?.jacketColor,
+          jacketStyle: rpApp?.jacketStyle,
+          topStyle: rpApp?.topStyle,
+          pantsColor: rpApp?.pantsColor || '#1e293b',
+          pantsStyle: rpApp?.pantsStyle,
+          shoesColor: rpApp?.shoesColor || '#1c1917',
+          hairColor: rpApp?.hairColor || '#18181b',
+          hairStyle: rpApp?.hairStyle,
+          faceStyle: rpApp?.faceStyle,
+          backpackStyle: rpApp?.backpackStyle,
+          backpackColor: rpApp?.backpackColor,
+          accessory: rpApp?.accessory,
+          armorStyle: rpApp?.armorStyle,
+          hasArmor: rp.hasArmor,
+          hasHelmet: rp.hasHelmet,
+          hasBackpack: rp.hasBackpack,
           compassDir: getCompassDirection8(rp.rotation),
           animState: isDowned ? 'Death' : rp.animState,
-          walkPhase: now * 0.01,
+          walkPhase: (rpMoving ? now * 0.011 : now * 0.004) + (rp.x + rp.z) * 0.35,
           equippedWeaponCode: rp.equippedItemCode,
           isDead: isDowned || rp.vitalStatus === 'dead',
         });
+        if (!isDowned && rp.vitalStatus !== 'dead') {
+          const headY = pt.py - Math.round((isStylizedArtMode(activeArtStyle) ? 34 : 23) * zoom);
+          const nameLabel = rp.partyRole === 'host' ? `★ ${rp.username}` : rp.username;
+          ctx.save();
+          ctx.font = `bold ${Math.max(5, Math.round(4.6 * zoom))}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(10, 14, 18, 0.72)';
+          const tw = ctx.measureText(nameLabel).width + 8;
+          ctx.beginPath();
+          ctx.roundRect(pt.px - tw * 0.5, headY - 9, tw, 9, 3);
+          ctx.fill();
+          ctx.fillStyle = rp.partyRole === 'host' ? '#fde047' : '#bae6fd';
+          ctx.fillText(nameLabel, pt.px, headY - 2.2);
+          ctx.restore();
+        }
         if (isDowned) {
           const pulse = Math.sin(now * 0.012) > 0;
           fillPixelRect(ctx, pt.px - 4, pt.py - 14, 8, 8, pulse ? '#dc2626' : '#991b1b', '#090c0a');
@@ -4194,26 +4465,7 @@ export function renderPixel2DWorld(
     fillPixelRect(ctx, ePt.px - 2, ePt.py - 10, 4, 4, eColor, '#090c0a');
   }
 
-  // 5c2. Interactive Base Farming Plots, Generator & Evacuation Radio Tower
-  for (const plot of sim.farmingPlots || []) {
-    if (!isWithinView(plot.x, plot.z, 3)) continue;
-    const fp = worldToIsoPixel(plot.x, 0.04, plot.z, camX, camZ, bufferW, bufferH, zoom);
-    const hw = Math.max(4, Math.round(7.2 * zoom));
-    const hh = Math.max(2, Math.round(3.6 * zoom));
-    const soilColor = plot.waterLevel >= 40 ? '#3f2a1d' : '#573c28';
-    drawIsoDiamond(ctx, fp.px, fp.py, hw, hh, soilColor, '#1f140d');
-    if (plot.stage >= 1) {
-      const cropH = Math.max(2, Math.round((plot.stage * 2.1) * zoom));
-      const cropColor =
-        plot.stage >= 4 ? '#facc15' : plot.stage === 3 ? '#22c55e' : '#86efac';
-      fillPixelRect(ctx, fp.px - 2, fp.py - cropH, 4, cropH, cropColor, '#090c0a');
-      if (plot.stage >= 4) {
-        const bob = Math.round(Math.sin(now * 0.008) * 1.5);
-        fillPixelRect(ctx, fp.px - 1, fp.py - cropH - 5 + bob, 3, 3, '#fde047', '#090c0a');
-      }
-    }
-  }
-
+  // 5c2. Interactive Base Generator & Evacuation Radio Tower (farmingPlots rendered once cleanly in pass 4)
   if (sim.baseGenerator && isWithinView(sim.baseGenerator.x, sim.baseGenerator.z, 3)) {
     const g = sim.baseGenerator;
     drawIsoBox(
