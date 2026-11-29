@@ -61,6 +61,7 @@ import {
   AudioSettings,
   AutoAimMode,
   BuildingPartType,
+  BuildingPlacementPreview,
   CharacterAppearance,
   ContextualHintId,
   ControlSettings,
@@ -123,6 +124,7 @@ import {
   upgradeBuildingLevel,
   upgradeBuildingPart,
   upgradeWeaponTier,
+  validateStructurePlacement,
 } from './game/rules';
 import {
   DEFAULT_WORLD_SEED,
@@ -451,7 +453,7 @@ export default function App() {
     try {
       for (let i = 0; i < window.localStorage.length; i++) {
         const k = window.localStorage.key(i);
-        if (k && k.startsWith('pz_save_v2_')) return true;
+        if (k && (k.startsWith('pz_save_v2_') || k.startsWith('pz_world_saves_v3_'))) return true;
       }
     } catch {
       // ignore
@@ -817,6 +819,21 @@ export default function App() {
       flashlightBattery: sim.flashlightBattery ?? 100,
       activeFoodBuffs: sim.activeFoodBuffs || [],
       dailyReward,
+      containers: (sim.containers || []).filter((c) => !c.id.startsWith('chk_')),
+      buildingsState: sim.buildings.map((b) => ({
+        id: b.id,
+        level: b.level,
+        materialTier: b.materialTier,
+        health: b.health,
+        maxHealth: b.maxHealth,
+        windowBarricadeLevel: b.windowBarricadeLevel ?? 0,
+        turretLevel: b.turretLevel ?? 0,
+        doorOpen: b.doorOpen,
+        destructionPercent: b.destructionPercent ?? 0,
+        burnMarks: Boolean(b.burnMarks),
+        rooms: b.rooms,
+        parts: b.parts,
+      })),
       markasState: mainBase
         ? {
             level: mainBase.level,
@@ -824,6 +841,7 @@ export default function App() {
             health: mainBase.health,
             maxHealth: mainBase.maxHealth,
             windowBarricadeLevel: mainBase.windowBarricadeLevel ?? 0,
+            turretLevel: mainBase.turretLevel ?? 0,
             rooms: mainBase.rooms,
             parts: mainBase.parts,
           }
@@ -871,6 +889,51 @@ export default function App() {
     }
     if (Array.isArray(sp.npcs) && sp.npcs.length > 0) sim.npcs = sp.npcs;
     if (Array.isArray(sp.vehicles) && sp.vehicles.length > 0) sim.vehicles = sp.vehicles;
+    if (Array.isArray(sp.containers) && sp.containers.length > 0) {
+      const savedMap = new Map(
+        (sp.containers as SimulationSharedState['containers']).map((c) => [c.id, c])
+      );
+      const baseContainers = sim.containers
+        .filter((c) => !c.id.startsWith('chk_'))
+        .map((c) => savedMap.get(c.id) || c);
+      for (const c of savedMap.values()) {
+        if (!c.id.startsWith('chk_') && !baseContainers.some((b) => b.id === c.id)) {
+          baseContainers.push(c);
+        }
+      }
+      sim.containers = baseContainers;
+    }
+    if (Array.isArray(sp.buildingsState)) {
+      const bMap = new Map<string, Record<string, unknown>>(
+        (sp.buildingsState as Array<Record<string, unknown>>).map((b) => [String(b.id), b])
+      );
+      sim.buildings = sim.buildings.map((b) => {
+        const sb = bMap.get(b.id);
+        if (!sb) return b;
+        return {
+          ...b,
+          level: typeof sb.level === 'number' ? sb.level : b.level,
+          materialTier: (typeof sb.materialTier === 'string'
+            ? sb.materialTier
+            : b.materialTier) as typeof b.materialTier,
+          health: typeof sb.health === 'number' ? sb.health : b.health,
+          maxHealth: typeof sb.maxHealth === 'number' ? sb.maxHealth : b.maxHealth,
+          windowBarricadeLevel:
+            typeof sb.windowBarricadeLevel === 'number'
+              ? sb.windowBarricadeLevel
+              : b.windowBarricadeLevel,
+          turretLevel: typeof sb.turretLevel === 'number' ? sb.turretLevel : b.turretLevel,
+          doorOpen: typeof sb.doorOpen === 'boolean' ? sb.doorOpen : b.doorOpen,
+          destructionPercent:
+            typeof sb.destructionPercent === 'number'
+              ? sb.destructionPercent
+              : b.destructionPercent,
+          burnMarks: typeof sb.burnMarks === 'boolean' ? sb.burnMarks : b.burnMarks,
+          rooms: (sb.rooms as typeof b.rooms) || b.rooms,
+          parts: (sb.parts as typeof b.parts) || b.parts,
+        };
+      });
+    }
     if (Array.isArray(sp.structures)) sim.structures = sp.structures;
     if (Array.isArray(sp.farmingPlots)) sim.farmingPlots = sp.farmingPlots;
     if (Array.isArray(sp.quests) && sp.quests.length >= 9) sim.quests = sp.quests;
@@ -921,10 +984,13 @@ export default function App() {
     // Reset loaded chunks so engine streams deterministic chunk entities with saved deltas applied
     sim.loadedChunkKeys = [];
     sim.chunkProps = [];
-    const ms = sp.markasState as { windowBarricadeLevel?: number } | null | undefined;
-    if (ms && typeof ms.windowBarricadeLevel === 'number') {
+    const ms = sp.markasState as { windowBarricadeLevel?: number; turretLevel?: number } | null | undefined;
+    if (ms) {
       const mb = sim.buildings.find((b) => b.isMainBase);
-      if (mb) mb.windowBarricadeLevel = ms.windowBarricadeLevel;
+      if (mb) {
+        if (typeof ms.windowBarricadeLevel === 'number') mb.windowBarricadeLevel = ms.windowBarricadeLevel;
+        if (typeof ms.turretLevel === 'number') mb.turretLevel = ms.turretLevel;
+      }
     }
     if (typeof sp.characterName === 'string' && sp.characterName.trim()) {
       setCharacterName(sp.characterName);
@@ -1219,10 +1285,12 @@ export default function App() {
         setActiveWorldId(created.slot.worldId);
       }
     }
-    refreshSavedWorlds(acctKey);
-    scheduleCloudSave(snapshot);
-  }, [
-    activeWorldId,
+      refreshSavedWorlds(acctKey);
+      setHasSavedProgress(true);
+      scheduleCloudSave(snapshot);
+    },
+    [
+      activeWorldId,
     buildUnifiedSaveSnapshot,
     characterName,
     profession,
@@ -2639,7 +2707,10 @@ export default function App() {
     void runRealLoadingSequence({
       loadWorld: () => {
         try {
-          const raw = window.localStorage.getItem(`pz_save_v2_${userEmail}`);
+          const acctKey = userEmail || 'offline_local';
+          const raw =
+            window.localStorage.getItem(`pz_save_v2_${acctKey}`) ||
+            window.localStorage.getItem(`pz_save_v2_${userEmail}`);
           if (raw) applySavedSnapshot(JSON.parse(raw));
         } catch {
           // ignore
@@ -2670,7 +2741,7 @@ export default function App() {
         return `Entering Wanasurya · Day ${sim.dayCount}`;
       },
     });
-  }, [applySavedSnapshot, controlSettings, gameState, runRealLoadingSequence, userEmail]);
+  }, [applySavedSnapshot, controlSettings, gameState, handleSelectSavedWorld, refreshSavedWorlds, runRealLoadingSequence, userEmail]);
 
   const handleStartNewGame = useCallback(() => {
     void runRealLoadingSequence({
@@ -3244,7 +3315,8 @@ export default function App() {
     type: PlayerStructure['type'],
     name: string,
     woodCost: number,
-    maxHealth: number
+    maxHealth: number,
+    coords?: { x: number; z: number }
   ) => {
     const sim = simRef.current;
     const bp = BUILDING_BLUEPRINTS.find((b) => b.type === type);
@@ -3261,6 +3333,25 @@ export default function App() {
         return;
       }
     }
+    const rawPlaceX =
+      coords?.x ?? Math.round((sim.playerX + Math.sin(sim.playerRotation) * 2.2) * 10) / 10;
+    const rawPlaceZ =
+      coords?.z ?? Math.round((sim.playerZ + Math.cos(sim.playerRotation) * 2.2) * 10) / 10;
+    if (coords) {
+      const validRes = validateStructurePlacement({
+        x: rawPlaceX,
+        z: rawPlaceZ,
+        playerX: sim.playerX,
+        playerZ: sim.playerZ,
+        buildings: sim.buildings,
+        structures: sim.structures,
+        vehicles: sim.vehicles,
+      });
+      if (!validRes.valid) {
+        pushToast(sim, validRes.reason || 'Lokasi bangunan terhalang.', 'warning');
+        return;
+      }
+    }
     let nextInv = sim.inventory.map((s) => ({ ...s }));
     for (const req of reqList) {
       let rem = req.quantity;
@@ -3274,8 +3365,8 @@ export default function App() {
     }
     sim.inventory = nextInv.filter((s) => s.quantity > 0);
 
-    const placeX = Math.round((sim.playerX + Math.sin(sim.playerRotation) * 2.2) * 10) / 10;
-    const placeZ = Math.round((sim.playerZ + Math.cos(sim.playerRotation) * 2.2) * 10) / 10;
+    const placeX = rawPlaceX;
+    const placeZ = rawPlaceZ;
     const newStruct: PlayerStructure = {
       id: `struct_${Date.now()}`,
       type,
@@ -3325,6 +3416,75 @@ export default function App() {
       wsRef.current.send(JSON.stringify({ type: 'structure:placed', structure: newStruct }));
     }
     persistLocalSave();
+    handleHudTick();
+  };
+
+  const handleStartBuildPlacement = (
+    type: PlayerStructure['type'],
+    name: string,
+    woodCost: number,
+    maxHealth: number
+  ) => {
+    const sim = simRef.current;
+    const bp = BUILDING_BLUEPRINTS.find((b) => b.type === type);
+    const reqList: { itemCode: string; quantity: number }[] = [
+      ...(woodCost > 0 ? [{ itemCode: 'kayu_papan', quantity: woodCost }] : []),
+      ...(bp?.extraIngredients || []),
+    ];
+    for (const req of reqList) {
+      const owned = sim.inventory
+        .filter((s) => s.itemCode === req.itemCode && !s.isEquipped)
+        .reduce((acc, s) => acc + s.quantity, 0);
+      if (owned < req.quantity) {
+        pushToast(sim, `Material kurang untuk membangun ${name}.`, 'warning');
+        return;
+      }
+    }
+    const initX = Math.round((sim.playerX + Math.sin(sim.playerRotation) * 2.5) * 2) / 2;
+    const initZ = Math.round((sim.playerZ + Math.cos(sim.playerRotation) * 2.5) * 2) / 2;
+    const check = validateStructurePlacement({
+      x: initX,
+      z: initZ,
+      playerX: sim.playerX,
+      playerZ: sim.playerZ,
+      buildings: sim.buildings,
+      structures: sim.structures,
+      vehicles: sim.vehicles,
+    });
+    sim.pendingBuildPlacement = {
+      type,
+      name,
+      woodCost,
+      extraIngredients: bp?.extraIngredients,
+      maxHealth,
+      x: initX,
+      z: initZ,
+      isValid: check.valid,
+      invalidReason: check.reason,
+    };
+    setActiveModal('none');
+    soundEngine.playButtonClick();
+    pushToast(sim, `Mode Penempatan ${name}: Arahkan kursor lalu klik / tekan [E] untuk pasang`, 'info');
+    handleHudTick();
+  };
+
+  const handleConfirmBuildPlacement = (preview: BuildingPlacementPreview) => {
+    const sim = simRef.current;
+    sim.pendingBuildPlacement = null;
+    void handleBuildStructure(
+      preview.type,
+      preview.name,
+      preview.woodCost,
+      preview.maxHealth,
+      { x: preview.x, z: preview.z }
+    );
+  };
+
+  const handleCancelBuildPlacement = () => {
+    const sim = simRef.current;
+    sim.pendingBuildPlacement = null;
+    soundEngine.playButtonClick();
+    pushToast(sim, 'Penempatan bangunan dibatalkan.', 'info');
     handleHudTick();
   };
 
@@ -4672,6 +4832,8 @@ export default function App() {
         onInteractFarmPlot={handleInteractFarmPlot}
         onStartEvacuation={handleStartEvacuation}
         onEvacuationVictory={handleEvacuationVictory}
+        onConfirmBuildPlacement={handleConfirmBuildPlacement}
+        onCancelBuildPlacement={handleCancelBuildPlacement}
         onStageCleared={(clearedStageLv) => {
           setMetaProfile((prev) => unlockNextCampaignLevel(prev, clearedStageLv, 60));
           persistLocalSave();
@@ -5035,6 +5197,8 @@ export default function App() {
             handleHudTick();
           }}
           onTriggerZombieSiegeNow={handleTriggerZombieSiegeNow}
+          onConfirmBuildPlacement={handleConfirmBuildPlacement}
+          onCancelBuildPlacement={handleCancelBuildPlacement}
           onEquipNextWeapon={handleEquipNextWeapon}
           onQuickUseHotbarItem={handleQuickUseHotbarItem}
           quickSlots={quickSlots}
@@ -5473,6 +5637,7 @@ export default function App() {
         onUpgradeWorkbench={handleUpgradeWorkbench}
         onRepairInventoryItem={handleRepairInventoryItem}
         onBuildStructure={handleBuildStructure}
+        onStartBuildPlacement={handleStartBuildPlacement}
         onPlantCrop={handlePlantCrop}
         onWaterPlot={handleWaterPlot}
         onHarvestPlot={handleHarvestPlot}

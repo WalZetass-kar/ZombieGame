@@ -73,6 +73,7 @@ interface CraftingBuildingModalProps {
   onUpgradeWorkbench?: () => void;
   onRepairInventoryItem?: (itemId: string) => void;
   onBuildStructure: (type: PlayerStructure['type'], name: string, woodCost: number, maxHealth: number) => void;
+  onStartBuildPlacement?: (type: PlayerStructure['type'], name: string, woodCost: number, maxHealth: number) => void;
   onPlantCrop: (cropType: FarmingPlotState['cropType']) => void;
   onWaterPlot: (plotId: string) => void;
   onHarvestPlot: (plotId: string) => void;
@@ -112,6 +113,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
   onUpgradeWorkbench,
   onRepairInventoryItem,
   onBuildStructure,
+  onStartBuildPlacement,
   onPlantCrop,
   onWaterPlot,
   onHarvestPlot,
@@ -499,7 +501,8 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                               : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
                           }`}
                         >
-                          {INDONESIAN_ITEMS[c.itemCode]?.icon} {have}/{c.quantity}
+                          <PixelItemIcon itemCode={c.itemCode} size={12} className="inline-block mr-1 align-middle" />
+                          {have}/{c.quantity}
                         </span>
                       );
                     })}
@@ -608,8 +611,9 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                             key={out.id}
                             className="flex items-center justify-between gap-2 px-2 py-1.5 bg-[#161e18] border border-[#2a4230] rounded text-[11px] font-mono"
                           >
-                            <span className="truncate text-white">
-                              {def?.icon} {def?.name || out.itemCode} x{out.quantity}
+                            <span className="truncate text-white inline-flex items-center gap-1">
+                              <PixelItemIcon itemCode={out.itemCode} category={def?.category} size={13} />
+                              <span>{def?.name || out.itemCode} x{out.quantity}</span>
                             </span>
                             {onClaimCraftOutput && (
                               <GameButton
@@ -649,7 +653,8 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                         disabled={getItemCount('kit_perbaikan') <= 0}
                         onClick={() => onRepairInventoryItem(gear.id)}
                       >
-                        {def?.icon} {def?.name.split(' ')[0]} ({Math.round((gear.durability / maxD) * 100)}%)
+                        <PixelItemIcon itemCode={gear.itemCode} category={def?.category} size={13} className="inline-block mr-1" />
+                        {def?.name.split(' ')[0]} ({Math.round((gear.durability / maxD) * 100)}%)
                       </GameButton>
                     );
                   })}
@@ -837,15 +842,39 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                         })}
                       </div>
                     </div>
-                    <GameButton
-                      size="sm"
-                      variant={canBuild ? 'amber' : 'secondary'}
-                      fullWidth
-                      disabled={!canBuild}
-                      onClick={() => onBuildStructure(bp.type, bp.name.split(' (')[0], bp.woodCost, bp.maxHealth)}
-                    >
-                      Build
-                    </GameButton>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <GameButton
+                        size="sm"
+                        variant={canBuild ? 'primary' : 'secondary'}
+                        fullWidth
+                        disabled={!canBuild}
+                        data-testid={`preview-build-${bp.type}`}
+                        onClick={() => {
+                          if (onStartBuildPlacement) {
+                            onStartBuildPlacement(
+                              bp.type,
+                              bp.name.split(' (')[0],
+                              bp.woodCost,
+                              bp.maxHealth
+                            );
+                          } else {
+                            onBuildStructure(bp.type, bp.name.split(' (')[0], bp.woodCost, bp.maxHealth);
+                          }
+                        }}
+                      >
+                        Pilih Lokasi
+                      </GameButton>
+                      <GameButton
+                        size="sm"
+                        variant={canBuild ? 'amber' : 'secondary'}
+                        fullWidth
+                        disabled={!canBuild}
+                        data-testid={`build-blueprint-${bp.type}`}
+                        onClick={() => onBuildStructure(bp.type, bp.name.split(' (')[0], bp.woodCost, bp.maxHealth)}
+                      >
+                        Build
+                      </GameButton>
+                    </div>
                   </div>
                 );
               })}
@@ -1024,7 +1053,7 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                                 : 'bg-[#241313] border-[#522424] text-[#fca5a5]'
                             }`}
                           >
-                            {INDONESIAN_ITEMS[c.itemCode]?.icon || '📦'}{' '}
+                            <PixelItemIcon itemCode={c.itemCode} size={12} className="inline-block mr-1 align-middle" />
                             {INDONESIAN_ITEMS[c.itemCode]?.name.split(' ')[0]} {have}/{c.quantity}
                           </span>
                         );
@@ -1151,8 +1180,9 @@ export const CraftingBuildingModal: React.FC<CraftingBuildingModalProps> = ({
                         className="p-2 bg-[#0e120f] border border-[#252f27] rounded flex items-center justify-between gap-2 text-xs font-mono"
                       >
                         <div className="min-w-0">
-                          <div className="text-white font-bold truncate">
-                            {def?.icon} {def?.name.split(' ')[0]} Lv.{curLvl}
+                          <div className="text-white font-bold truncate inline-flex items-center gap-1">
+                            <PixelItemIcon itemCode={wep.itemCode} category={def?.category} size={13} />
+                            <span>{def?.name.split(' ')[0]} Lv.{curLvl}</span>
                           </div>
                           {nextSpec && (
                             <div className="text-[10px] text-[#949e95]">

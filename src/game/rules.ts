@@ -22,6 +22,7 @@ import {
   SurvivalLogCategory,
   SurvivalLogEntry,
   UpgradeMaterialTier,
+  VehicleInstance,
   WeatherIndicatorMeta,
   WeatherType,
   WorldBuilding,
@@ -29,6 +30,7 @@ import {
   ZombieInstance,
 } from './types';
 import { createInitialBuildingParts, createInitialMarkasRooms } from './worldGen';
+import { isPointInWater } from './worldEnvironment';
 
 export function getCompassDirection8(rotationRad: number): CompassDirection8 {
   const twoPi = Math.PI * 2;
@@ -3283,6 +3285,38 @@ export function getCoopRoleBonusMeta(role: CoopPlayerRole): {
         primarySkill: 'Survival',
       };
   }
+}
+
+export function validateStructurePlacement(params: {
+  x: number;
+  z: number;
+  playerX: number;
+  playerZ: number;
+  buildings: WorldBuilding[];
+  structures: PlayerStructure[];
+  vehicles?: VehicleInstance[];
+  maxRangeMeters?: number;
+  checkWaterFn?: (x: number, z: number) => boolean;
+}): { valid: boolean; reason?: string } {
+  const maxRange = params.maxRangeMeters ?? 8.5;
+  const distToPlayer = Math.hypot(params.x - params.playerX, params.z - params.playerZ);
+  if (distToPlayer > maxRange) {
+    return { valid: false, reason: `Terlalu jauh (maks ${maxRange.toFixed(0)}m)` };
+  }
+  const inWater = params.checkWaterFn ? params.checkWaterFn(params.x, params.z) : isPointInWater(params.x, params.z);
+  if (inWater) {
+    return { valid: false, reason: 'Tidak bisa dibangun di air' };
+  }
+  if (checkBuildingCollision(params.x, params.z, 0.52, params.buildings, [])) {
+    return { valid: false, reason: 'Menabrak dinding bangunan' };
+  }
+  if (params.structures.some((s) => Math.hypot(s.x - params.x, s.z - params.z) < 1.1)) {
+    return { valid: false, reason: 'Bertumpuk struktur lain' };
+  }
+  if ((params.vehicles || []).some((v) => Math.hypot(v.x - params.x, v.z - params.z) < 1.55)) {
+    return { valid: false, reason: 'Terhalang kendaraan' };
+  }
+  return { valid: true };
 }
 
 

@@ -709,7 +709,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   }}
                   className="justify-start px-4 min-h-11"
                 >
-                  <span className="flex-1 text-left">Play · Pilih Mode</span>
+                  <span className="flex-1 text-left mr-2">New Game</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/20 text-[#2a1702] font-bold">
+                    Pilih Mode
+                  </span>
                 </GameButton>
 
                 {onOpenLevelSelect && (
@@ -745,10 +748,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     }}
                     className="justify-start px-4 min-h-11 border-[#38bdf8]/50 hover:border-[#7dd3fc]"
                   >
-                    <span className="flex-1 text-left">Squad & Teman</span>
+                    <span className="flex-1 text-left">Multiplayer</span>
                     <span className="text-[10px] font-mono flex items-center gap-1">
                       <span className="px-1.5 py-0.5 rounded bg-[#0c2130] border border-[#38bdf8]/50 text-[#7dd3fc]">
-                        {squadMemberCount}/4
+                        Squad {squadMemberCount}/4
                       </span>
                       {pendingSocialNotifCount > 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-[#dc2626] text-white font-bold">

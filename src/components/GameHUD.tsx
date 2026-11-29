@@ -68,7 +68,13 @@ import {
   setSpriteAtlasMode,
   SpriteAtlasMode,
 } from '../game/spriteAtlasLoader';
-import { HudElementKey, HudSettings, QuickSlotBinding, TacticalPingKind } from '../game/types';
+import {
+  BuildingPlacementPreview,
+  HudElementKey,
+  HudSettings,
+  QuickSlotBinding,
+  TacticalPingKind,
+} from '../game/types';
 import { DEFAULT_HUD_SETTINGS, DEFAULT_QUICK_SLOTS } from '../game/worldEnvironment';
 import { CloudSyncState } from '../lib/firebaseSync';
 import { getHudElementTransform, patchHudElement } from './HudEditorOverlay';
@@ -123,6 +129,8 @@ interface GameHUDProps {
   onStartStageNow?: () => void;
   onToggleStageMode?: () => void;
   onTriggerZombieSiegeNow?: () => void;
+  onConfirmBuildPlacement?: (preview: BuildingPlacementPreview) => void;
+  onCancelBuildPlacement?: () => void;
   onEquipNextWeapon: () => void;
   onQuickUseHotbarItem?: (category: 'Food' | 'Medical') => void;
   quickSlots?: QuickSlotBinding[];
@@ -276,6 +284,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onStartNextStage,
   onStartStageNow,
   onToggleStageMode,
+  onConfirmBuildPlacement,
+  onCancelBuildPlacement,
   onEquipNextWeapon,
   onQuickUseHotbarItem,
   quickSlots,
@@ -513,6 +523,58 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* Auto-Dismiss Concise System Toast Notifications */}
       <ToastOverlay toasts={sim.toasts || []} />
+
+      {/* INTERACTIVE BASE BUILDING PLACEMENT CONFIRMATION BAR */}
+      {sim.pendingBuildPlacement && (
+        <div
+          data-testid="hud-build-placement-bar"
+          className={`fixed bottom-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-md border shadow-2xl font-mono text-xs ${
+            sim.pendingBuildPlacement.isValid
+              ? 'bg-[#0d1f14]/95 border-[#4ade80] text-[#dcfce7]'
+              : 'bg-[#280e10]/95 border-[#f87171] text-[#fee2e2]'
+          }`}
+        >
+          <Hammer className="w-4 h-4 shrink-0 text-[#fde047]" />
+          <div className="flex flex-col leading-tight">
+            <span className="font-bold text-white">
+              Preview: {sim.pendingBuildPlacement.name}
+            </span>
+            <span className="text-[10px] opacity-90">
+              {sim.pendingBuildPlacement.isValid
+                ? 'Lokasi valid · Arahkan kursor, Klik / [E] untuk pasang'
+                : sim.pendingBuildPlacement.invalidReason || 'Lokasi terhalang'}
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="hud-build-confirm-btn"
+            disabled={!sim.pendingBuildPlacement.isValid}
+            onClick={() => {
+              if (sim.pendingBuildPlacement && sim.pendingBuildPlacement.isValid) {
+                onConfirmBuildPlacement?.(sim.pendingBuildPlacement);
+              }
+            }}
+            className={`px-2.5 py-1 rounded text-[11px] font-bold border cursor-pointer ${
+              sim.pendingBuildPlacement.isValid
+                ? 'bg-[#16a34a] hover:bg-[#22c55e] border-[#86efac] text-white'
+                : 'bg-[#27272a] border-[#3f3f46] text-[#71717a] cursor-not-allowed'
+            }`}
+          >
+            Pasang [E]
+          </button>
+          <button
+            type="button"
+            data-testid="hud-build-cancel-btn"
+            onClick={() => {
+              sim.pendingBuildPlacement = null;
+              onCancelBuildPlacement?.();
+            }}
+            className="px-2.5 py-1 rounded text-[11px] font-bold bg-[#7f1d1d] hover:bg-[#991b1b] border border-[#f87171]/70 text-white cursor-pointer"
+          >
+            Batal [Esc]
+          </button>
+        </div>
+      )}
 
       {/* TOP BAR: Vitals + Minimap (Left), Clock/Weather + Threat + Pause/Menu (Right) */}
       <div className="flex items-start justify-between safe-pt safe-px sm:px-3 sm:pt-2.5 gap-1.5 sm:gap-2">
@@ -1615,8 +1677,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           )}
 
-          {/* DESKTOP CONTEXTUAL INTERACTION PROMPT (hidden while Vehicle Dashboard is active to prevent overlap) */}
-          {sim.interactionPrompt && !isEditingHud && !sim.drivingVehicleId && (
+          {/* DESKTOP CONTEXTUAL INTERACTION PROMPT (hidden while Vehicle Dashboard or Build Placement is active to prevent overlap) */}
+          {sim.interactionPrompt && !isEditingHud && !sim.drivingVehicleId && !sim.pendingBuildPlacement && (
             <div className="fixed left-1/2 bottom-20 -translate-x-1/2 pointer-events-auto">
               <button
                 type="button"

@@ -10,11 +10,12 @@ interface GameLoadingScreenProps {
 }
 
 const SURVIVAL_TIPS = [
-  'Hold Attack to perform continuous combos without clicking each zombie.',
-  'Use Dodge Roll (Q / Roll) to evade lunging runners and avoid bites.',
-  'Scroll mouse wheel or use Zoom -/+ to widen your tactical view distance.',
-  'Rescue stranded survivors and assign them to Woodcutter, Miner, Medic, or Guard.',
-  'Rain dampens gunfire sound radius, letting you move more safely through towns.',
+  'Tahan tombol Serang untuk combo melee berkelanjutan atau tembakan beruntun.',
+  'Gunakan Dodge Roll ([Q]) untuk menghindari sergapan Runner dan semburan Toxic.',
+  'Scroll mouse atau tekan [-]/[+] untuk memperluas jarak pandang taktis isometrik.',
+  'Selamatkan penyintas di kota lalu tugaskan sebagai Woodcutter, Miner, Medic, atau Guard.',
+  'Hujan meredam radius suara tembakan senjata api sehingga lebih aman menembus kota.',
+  'Pilih "Pilih Lokasi" di menu Build untuk melihat preview bayangan hijau/merah sebelum membangun.',
 ];
 
 export const GameLoadingScreen: React.FC<GameLoadingScreenProps> = ({
@@ -27,7 +28,7 @@ export const GameLoadingScreen: React.FC<GameLoadingScreenProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tipIndex = useRef(Math.floor(Math.random() * SURVIVAL_TIPS.length));
 
-  // Lightweight animated 2D Pixel Art Indonesian Zombie Apocalypse Backdrop
+  // Animated 32-Bit Isometric Twilight Safehouse & Glowing Campfire Diorama
   useEffect(() => {
     if (!visible) return;
     const canvas = canvasRef.current;
@@ -35,143 +36,212 @@ export const GameLoadingScreen: React.FC<GameLoadingScreenProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const W = 320;
-    const H = 180;
-    canvas.width = W;
-    canvas.height = H;
-    ctx.imageSmoothingEnabled = false;
-
-    const embers = Array.from({ length: 28 }, (_, i) => ({
-      x: (i * 41) % W,
-      y: H - ((i * 23) % 90),
-      vy: 8 + (i % 5) * 4,
-      vx: ((i % 3) - 1) * 4,
-      size: i % 4 === 0 ? 2 : 1,
+    let rafId = 0;
+    const stars = Array.from({ length: 28 }, (_, i) => ({
+      x: ((i * 113 + 29) % 460) + 10,
+      y: ((i * 59 + 11) % 105) + 8,
+      phase: i * 0.7,
+    }));
+    const embers = Array.from({ length: 18 }, (_, i) => ({
+      offset: i * 19,
+      drift: ((i % 5) - 2) * 3.5,
     }));
 
-    const zombies = [
-      { x: 42, speed: 5.5, scale: 1 },
-      { x: 118, speed: 4.2, scale: 1 },
-      { x: 254, speed: -5.0, scale: 1 },
-    ];
+    const renderScene = (now: number) => {
+      const W = 480;
+      const H = 270;
+      if (canvas.width !== W || canvas.height !== H) {
+        canvas.width = W;
+        canvas.height = H;
+      }
+      const t = now * 0.001;
 
-    let raf = 0;
-    let last = performance.now();
+      // Rich twilight gradient sky
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, '#091119');
+      sky.addColorStop(0.5, '#13242c');
+      sky.addColorStop(1, '#101813');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H);
 
-    const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
+      // Subtle moon & twinkling night stars
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(388, 52, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0d1922';
+      ctx.beginPath();
+      ctx.arc(394, 48, 14, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Deep night apocalyptic sky bands (crisp pixel bands)
-      ctx.fillStyle = '#090b0c';
-      ctx.fillRect(0, 0, W, 62);
-      ctx.fillStyle = '#141114';
-      ctx.fillRect(0, 62, W, 38);
-      ctx.fillStyle = '#241415';
-      ctx.fillRect(0, 100, W, 28);
-      ctx.fillStyle = '#181414';
-      ctx.fillRect(0, 128, W, 52);
-
-      // Blood Moon
-      ctx.fillStyle = '#7f1d1d';
-      ctx.fillRect(242, 22, 22, 22);
-      ctx.fillStyle = '#b91c1c';
-      ctx.fillRect(244, 24, 18, 18);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(247, 26, 12, 12);
-
-      // Distant Indonesian village & radio tower skyline silhouettes
-      ctx.fillStyle = '#0d1010';
-      // Roof houses (genteng silhouette)
-      ctx.fillRect(14, 96, 46, 36);
-      ctx.fillRect(20, 90, 34, 6);
-      ctx.fillRect(28, 86, 18, 4);
-      // Warm safe-house window glow
-      ctx.fillStyle = '#ca8a04';
-      ctx.fillRect(26, 106, 6, 5);
-      ctx.fillRect(42, 106, 6, 5);
-
-      // Town hall / Puskesmas silhouette
-      ctx.fillStyle = '#0d1010';
-      ctx.fillRect(82, 88, 68, 44);
-      ctx.fillRect(92, 82, 48, 6);
-      // Radio mast blinking red beacon
-      ctx.fillRect(198, 52, 3, 80);
-      ctx.fillRect(193, 66, 13, 2);
-      ctx.fillRect(195, 82, 9, 2);
-      if (Math.sin(now * 0.006) > 0) {
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(198, 49, 3, 3);
+      for (const st of stars) {
+        const alpha = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(t * 1.8 + st.phase));
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+        ctx.fillRect(st.x, st.y, 2, 2);
       }
 
-      // Ruined shophouse right
-      ctx.fillStyle = '#0d1010';
-      ctx.fillRect(228, 92, 74, 40);
-      ctx.fillRect(234, 86, 28, 6);
-
-      // Ground asphalt & grass strip
-      ctx.fillStyle = '#111612';
-      ctx.fillRect(0, 132, W, 48);
-      ctx.fillStyle = '#1b2024';
-      ctx.fillRect(0, 144, W, 20);
-      // Dashed yellow road markers
-      ctx.fillStyle = '#854d0e';
-      for (let rx = 8; rx < W; rx += 26) {
-        ctx.fillRect(rx, 153, 12, 2);
+      // Layered background pine / tropical canopy hills
+      ctx.fillStyle = '#0f1c17';
+      ctx.beginPath();
+      ctx.moveTo(0, 185);
+      for (let x = 0; x <= W; x += 24) {
+        const y = 158 - Math.abs(Math.sin(x * 0.021)) * 24 - Math.cos(x * 0.04) * 8;
+        ctx.lineTo(x, y);
       }
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
 
-      // Flickering campfire in foreground left-center
-      const flameH = 6 + Math.round(Math.sin(now * 0.018) * 2);
-      ctx.fillStyle = 'rgba(234, 88, 12, 0.2)';
-      ctx.fillRect(142, 128, 36, 22);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(154, 142, 12, 4);
-      ctx.fillStyle = '#ea580c';
-      ctx.fillRect(156, 142 - flameH, 8, flameH);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(158, 142 - Math.floor(flameH * 0.65), 4, Math.floor(flameH * 0.65));
-
-      // Shambling zombie silhouettes
-      for (const z of zombies) {
-        z.x += z.speed * dt;
-        if (z.x > W + 16) z.x = -12;
-        if (z.x < -16) z.x = W + 12;
-        const zx = Math.round(z.x);
-        const bob = Math.abs(Math.round(Math.sin(now * 0.008 + zx * 0.1)));
-        ctx.fillStyle = '#070909';
-        ctx.fillRect(zx, 128 - bob, 6, 14);
-        ctx.fillRect(zx + 1, 123 - bob, 4, 5);
-        // Reaching arms
-        const armX = z.speed > 0 ? zx + 5 : zx - 4;
-        ctx.fillRect(armX, 130 - bob, 4, 2);
-        // Glowing infected eye
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(z.speed > 0 ? zx + 4 : zx + 1, 125 - bob, 1, 1);
-      }
-
-      // Rising ember particles
-      for (const e of embers) {
-        e.y -= e.vy * dt;
-        e.x += e.vx * dt;
-        if (e.y < 10) {
-          e.y = H - 15;
-          e.x = (e.x + 73) % W;
+      // Organic multi-lobe tropical trees in mid-ground
+      const drawCanopyTree = (cx: number, baseY: number, scale: number, swayOffset: number) => {
+        const sway = Math.sin(t * 1.4 + swayOffset) * 2.2;
+        ctx.fillStyle = '#3b2416';
+        ctx.fillRect(cx - 3 * scale, baseY - 22 * scale, 6 * scale, 22 * scale);
+        const puffs: Array<[number, number, number, string]> = [
+          [-9, -24, 10, '#162b1c'],
+          [9, -23, 10, '#162b1c'],
+          [0, -31, 13, '#1d3823'],
+          [0, -22, 11, '#224229'],
+          [-3, -34, 8, '#2b5434'],
+        ];
+        for (const [ox, oy, r, col] of puffs) {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(cx + ox * scale + sway * 0.5, baseY + oy * scale, r * scale, 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.fillStyle = e.y < 85 ? '#fb923c' : '#fde047';
-        ctx.fillRect(Math.round(e.x), Math.round(e.y), e.size, e.size);
+      };
+
+      drawCanopyTree(62, 212, 1.05, 0.2);
+      drawCanopyTree(112, 206, 0.85, 1.1);
+      drawCanopyTree(398, 208, 0.95, 2.3);
+      drawCanopyTree(442, 216, 1.1, 3.0);
+
+      // Isometric Asphalt Road & Safehouse Ground
+      ctx.fillStyle = '#18241b';
+      ctx.fillRect(0, 202, W, 68);
+      ctx.fillStyle = '#24292e';
+      ctx.fillRect(0, 224, W, 38);
+      ctx.fillStyle = '#52525b';
+      for (let rx = ((now * 0.015) % 44) - 44; rx < W; rx += 44) {
+        ctx.fillRect(rx, 241, 20, 2);
       }
 
-      // Subtle scanlines
-      ctx.fillStyle = 'rgba(0,0,0,0.14)';
-      for (let sy = 0; sy < H; sy += 2) {
-        ctx.fillRect(0, sy, W, 1);
+      // Wanasurya Safehouse Building (Iso-styled cutaway front)
+      ctx.fillStyle = '#2b211a';
+      ctx.fillRect(156, 138, 120, 68);
+      ctx.fillStyle = '#3b2d22';
+      ctx.fillRect(160, 142, 112, 62);
+      // Terracotta Roof
+      ctx.fillStyle = '#7c2d12';
+      ctx.beginPath();
+      ctx.moveTo(148, 140);
+      ctx.lineTo(216, 110);
+      ctx.lineTo(286, 140);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#9a3412';
+      ctx.beginPath();
+      ctx.moveTo(156, 138);
+      ctx.lineTo(216, 114);
+      ctx.lineTo(276, 138);
+      ctx.closePath();
+      ctx.fill();
+
+      // Warm lit barricaded windows inside Safehouse
+      const glowPulse = 0.72 + Math.sin(t * 4.5) * 0.14;
+      ctx.fillStyle = `rgba(251, 191, 36, ${glowPulse.toFixed(2)})`;
+      ctx.fillRect(174, 158, 22, 18);
+      ctx.fillRect(238, 158, 22, 18);
+      // Wooden window barricade planks
+      ctx.fillStyle = '#5c3a21';
+      ctx.fillRect(173, 163, 24, 3);
+      ctx.fillRect(173, 170, 24, 3);
+      ctx.fillRect(237, 163, 24, 3);
+      ctx.fillRect(237, 170, 24, 3);
+      // Reinforced door
+      ctx.fillStyle = '#44403c';
+      ctx.fillRect(206, 162, 22, 42);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(223, 182, 3, 3);
+
+      // Campfire beside safehouse with warm radial light
+      const fireX = 314;
+      const fireY = 204;
+      const fireGlow = ctx.createRadialGradient(fireX, fireY - 6, 4, fireX, fireY - 6, 56);
+      fireGlow.addColorStop(0, `rgba(251, 146, 60, ${(0.42 + glowPulse * 0.18).toFixed(2)})`);
+      fireGlow.addColorStop(0.55, 'rgba(234, 88, 12, 0.14)');
+      fireGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = fireGlow;
+      ctx.fillRect(fireX - 60, fireY - 64, 120, 120);
+
+      // Campfire logs & flame layers
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(fireX - 9, fireY - 2, 18, 4);
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.ellipse(fireX, fireY - 6 - Math.sin(t * 9) * 1.2, 6, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.ellipse(fireX, fireY - 5, 3, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rising glowing embers
+      for (const emb of embers) {
+        const age = (t * 28 + emb.offset) % 64;
+        const alpha = 1 - age / 64;
+        ctx.fillStyle = `rgba(253, 224, 71, ${(alpha * 0.85).toFixed(2)})`;
+        ctx.fillRect(fireX + Math.sin(t * 2 + emb.offset) * 4 + emb.drift * (age / 64), fireY - 10 - age, 2, 2);
       }
 
-      raf = requestAnimationFrame(draw);
+      // Articulated survivor silhouette standing watch near campfire
+      const breath = Math.sin(t * 2.2) * 0.8;
+      const sx = 286;
+      const sy = 205;
+      // Legs
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(sx - 4, sy - 11, 3, 11);
+      ctx.fillRect(sx + 1, sy - 11, 3, 11);
+      // Torso + Backpack
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(sx - 7, sy - 22 + breath, 4, 10);
+      ctx.fillStyle = '#3f6212';
+      ctx.fillRect(sx - 4, sy - 23 + breath, 9, 13);
+      // Head + Hair
+      ctx.fillStyle = '#d4a373';
+      ctx.beginPath();
+      ctx.arc(sx + 0.5, sy - 27 + breath, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#18181b';
+      ctx.beginPath();
+      ctx.arc(sx + 0.5, sy - 28.5 + breath, 4.1, Math.PI, Math.PI * 2);
+      ctx.fill();
+
+      // Distant creeping zombie silhouette in street mist
+      const zx = 94 + Math.sin(t * 0.6) * 8;
+      const zy = 236;
+      ctx.fillStyle = 'rgba(20, 32, 24, 0.85)';
+      ctx.fillRect(zx - 3, zy - 24, 6, 13);
+      ctx.beginPath();
+      ctx.arc(zx, zy - 28, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(zx + 2, zy - 21, 7, 2.5);
+
+      // Gentle low-lying twilight mist band
+      const mist = ctx.createLinearGradient(0, 190, 0, 238);
+      mist.addColorStop(0, 'rgba(148, 163, 184, 0)');
+      mist.addColorStop(0.5, 'rgba(148, 163, 184, 0.08)');
+      mist.addColorStop(1, 'rgba(148, 163, 184, 0)');
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, 190, W, 48);
+
+      rafId = requestAnimationFrame(renderScene);
     };
 
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    rafId = requestAnimationFrame(renderScene);
+    return () => cancelAnimationFrame(rafId);
   }, [visible]);
 
   if (!visible) return null;
@@ -181,61 +251,61 @@ export const GameLoadingScreen: React.FC<GameLoadingScreenProps> = ({
   return (
     <div
       data-testid="game-loading-screen"
-      className="fixed inset-0 z-50 bg-[#080a09] flex flex-col items-center justify-center p-4 select-none overflow-hidden"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#090c0a] p-6 select-none overflow-hidden"
     >
-      {/* Animated Pixel-Art Zombie Apocalypse Canvas Background */}
+      {/* Crisp 32-Bit Isometric Camp Diorama Backdrop */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full object-cover opacity-55"
-        style={{ imageRendering: 'pixelated' }}
+        className="absolute inset-0 w-full h-full object-cover opacity-55 pointer-events-none"
       />
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(circle at center, rgba(9,12,10,0.35) 0%, rgba(7,9,8,0.92) 82%)',
-        }}
-      />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#090c0a] via-black/45 to-[#090c0a]/85 pointer-events-none" />
 
-      {/* Centered Loading Card */}
-      <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center px-2">
-        <h1 className="text-[clamp(2.5rem,9vw,4.25rem)] font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.14em] text-white leading-none">
-          AFTERFALL
-        </h1>
-        <div className="h-1 w-32 sm:w-36 bg-[#b91c1c] mt-2 mb-1.5" />
-        <div className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.22em] text-[#a8a29e] mb-4 sm:mb-6">
-          <ShieldAlert className="w-3.5 h-3.5 text-[#dc2626]" />
-          <span>Post-Apocalyptic Survival · {difficultyLabel}</span>
+      <div className="relative z-10 w-full max-w-lg bg-[#0d110f]/95 border border-[#2c3830] rounded-lg p-6 shadow-2xl space-y-5">
+        <div className="flex items-center justify-between border-b border-[#222c24] pb-4">
+          <div>
+            <div className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#eab308] font-bold">
+              AFTERFALL · SURVIVAL DUNIA TERBUKA
+            </div>
+            <h2 className="text-3xl font-black tracking-wide text-white uppercase font-['Big_Shoulders_Display']">
+              Mempersiapkan Sektor Wanasurya
+            </h2>
+          </div>
+          <span className="px-2.5 py-1 bg-[#161e18] border border-[#2f3c33] rounded text-[11px] font-mono text-[#86efac] font-bold uppercase">
+            {difficultyLabel}
+          </span>
         </div>
 
-        {/* Real Progress Panel */}
-        <div className="w-full bg-[#0f1310]/92 border border-[#2b362d] rounded p-3 sm:p-4 space-y-2">
+        {/* Progress Bar */}
+        <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-mono">
-            <div className="flex items-center gap-2 text-[#fde047] font-bold">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span data-testid="loading-stage-label">{stageLabel}</span>
-            </div>
-            <span data-testid="loading-percent" className="text-white font-bold tabular-nums">
+            <span className="flex items-center gap-2 font-bold text-[#f5f5f4]">
+              <Loader2 className="w-3.5 h-3.5 text-[#eab308] animate-spin" />
+              {stageLabel}
+            </span>
+            <span data-testid="loading-progress-pct" className="font-bold text-[#fde047] tabular-nums">
               {pct}%
             </span>
           </div>
-
-          <div className="w-full h-3 bg-[#090c0a] border border-[#2d3830] rounded-xs overflow-hidden p-0.5">
+          <div className="h-3 w-full bg-[#151b17] border border-[#2c3830] rounded-xs overflow-hidden">
             <div
-              className="h-full bg-[#dc2626] transition-all duration-150"
+              className="h-full bg-gradient-to-r from-[#ca8a04] to-[#eab308] transition-all duration-150"
               style={{ width: `${pct}%` }}
             />
           </div>
-
           {detailText && (
-            <div className="text-[11px] font-mono text-[#949e95] text-left truncate">
+            <div className="text-[11px] font-mono text-[#94a3b8] truncate">
               {detailText}
             </div>
           )}
         </div>
 
-        <div className="mt-4 text-[11px] font-mono text-[#a8a29e] max-w-sm">
-          Tip: {SURVIVAL_TIPS[tipIndex.current]}
+        {/* Survival Tip */}
+        <div className="p-3 bg-[#131815] border border-[#252e27] rounded flex items-start gap-2.5 text-xs text-[#d6d3cd]">
+          <ShieldAlert className="w-4 h-4 text-[#f59e0b] shrink-0 mt-0.5" />
+          <div>
+            <span className="font-mono font-bold text-[#fde047] mr-1.5">TIPS SURVIVAL:</span>
+            <span>{SURVIVAL_TIPS[tipIndex.current % SURVIVAL_TIPS.length]}</span>
+          </div>
         </div>
       </div>
     </div>

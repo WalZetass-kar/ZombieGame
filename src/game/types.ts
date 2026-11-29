@@ -585,6 +585,18 @@ export interface PlayerStructure {
   range?: number; // Watchtower/Searchlight/Turret/Alarm range
 }
 
+export interface BuildingPlacementPreview {
+  type: PlayerStructure['type'];
+  name: string;
+  woodCost: number;
+  extraIngredients?: { itemCode: string; quantity: number }[];
+  maxHealth: number;
+  x: number;
+  z: number;
+  isValid: boolean;
+  invalidReason?: string;
+}
+
 export interface FarmingPlotState {
   id: string;
   cropType: 'Cabai' | 'Kangkung' | 'Bayam' | 'Jagung' | 'Singkong' | 'Pisang' | 'Ubi' | 'Tomat';

@@ -64,6 +64,7 @@ import {
   upgradeBuildingLevel,
   upgradeBuildingPart,
   upgradeWeaponTier,
+  validateStructurePlacement,
 } from './rules';
 import { CRAFTING_RECIPES, INDONESIAN_ITEMS } from './itemsData';
 import { isoPixelToWorld, worldToIsoPixel } from './pixel2dRenderer';
@@ -3273,6 +3274,107 @@ test('Gameplay Polish Overhaul: 3x3 Minecraft Grid Craft, Toroidal Wrap-Around, 
     assert.ok(styleIds.includes(required), `GRAPHICS_ART_STYLES must include ${required}`);
   }
 });
+
+test('Interactive Base Building placement validation rejects water, collisions, overlaps & distance', () => {
+  const buildings = generateInitialBuildings();
+  const base = buildings[0];
+  const structures = [
+    {
+      id: 'st_existing',
+      type: 'wooden_fence' as const,
+      name: 'Wooden Fence',
+      x: 5,
+      z: 5,
+      health: 240,
+      maxHealth: 240,
+      builderName: 'Raka',
+    },
+  ];
+  const vehicles = generateInitialVehicles().slice(0, 1);
+  if (vehicles[0]) {
+    vehicles[0] = { ...vehicles[0], x: 12, z: 12 };
+  }
+
+  // Valid placement nearby open land
+  const validRes = validateStructurePlacement({
+    x: 2,
+    z: 2,
+    playerX: 0,
+    playerZ: 0,
+    buildings: [],
+    structures,
+    vehicles,
+    checkWaterFn: () => false,
+  });
+  assert.equal(validRes.valid, true);
+
+  // Rejects water placement
+  const waterRes = validateStructurePlacement({
+    x: 2,
+    z: 2,
+    playerX: 0,
+    playerZ: 0,
+    buildings: [],
+    structures: [],
+    vehicles: [],
+    checkWaterFn: () => true,
+  });
+  assert.equal(waterRes.valid, false);
+  assert.ok(waterRes.reason?.toLowerCase().includes('air'));
+
+  // Rejects too far (>8.5m)
+  const farRes = validateStructurePlacement({
+    x: 20,
+    z: 20,
+    playerX: 0,
+    playerZ: 0,
+    buildings: [],
+    structures: [],
+    vehicles: [],
+    checkWaterFn: () => false,
+  });
+  assert.equal(farRes.valid, false);
+
+  // Rejects building collision
+  const bldgRes = validateStructurePlacement({
+    x: base.x - base.width / 2 + 0.1,
+    z: base.z,
+    playerX: base.x - base.width / 2 - 1,
+    playerZ: base.z,
+    buildings,
+    structures: [],
+    vehicles: [],
+    checkWaterFn: () => false,
+  });
+  assert.equal(bldgRes.valid, false);
+
+  // Rejects overlapping structure
+  const overlapRes = validateStructurePlacement({
+    x: 5.2,
+    z: 5.2,
+    playerX: 3,
+    playerZ: 3,
+    buildings: [],
+    structures,
+    vehicles: [],
+    checkWaterFn: () => false,
+  });
+  assert.equal(overlapRes.valid, false);
+
+  // Rejects vehicle overlap
+  const vehRes = validateStructurePlacement({
+    x: 12.1,
+    z: 12.1,
+    playerX: 10,
+    playerZ: 10,
+    buildings: [],
+    structures: [],
+    vehicles,
+    checkWaterFn: () => false,
+  });
+  assert.equal(vehRes.valid, false);
+});
+
 
 
 

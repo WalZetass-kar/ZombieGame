@@ -1727,6 +1727,51 @@ export function drawPixelBuildingFrontAndRoof2D(
     ctx.restore();
   }
 
+  // Tier-Specific Facade Detailing (Plank grooves / Mortar masonry / Steel rivets / Baja hazard plating)
+  if (!isWallBreached && frontWallHeight > 0.36) {
+    ctx.save();
+    if (playerBehindFrontWall) ctx.globalAlpha = 0.44;
+    if (b.isMainBase || bLevel > 1) {
+      if (bTier === 'Baja') {
+        const stripeL = worldToIsoPixel(minX + 0.35, frontWallHeight * 0.72, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+        const stripeR = worldToIsoPixel(maxX - 0.35, frontWallHeight * 0.72, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = Math.max(1.4, 1.5 * zoom);
+        ctx.beginPath();
+        ctx.moveTo(stripeL.px, stripeL.py);
+        ctx.lineTo(stripeR.px, stripeR.py);
+        ctx.stroke();
+      } else if (bTier === 'Besi') {
+        for (let ri = 0; ri < 4; ri++) {
+          const rx = minX + 0.55 + ((b.width - 1.1) * ri) / 3;
+          const rPt = worldToIsoPixel(rx, frontWallHeight * 0.65, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+          fillPixelRect(ctx, rPt.px - 1, rPt.py - 1, 2, 2, '#7dd3fc', '#0f172a');
+        }
+      } else if (bTier === 'Batu') {
+        const courseL = worldToIsoPixel(minX + 0.2, frontWallHeight * 0.5, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+        const courseR = worldToIsoPixel(maxX - 0.2, frontWallHeight * 0.5, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+        ctx.strokeStyle = '#57534e';
+        ctx.lineWidth = Math.max(1, zoom);
+        ctx.beginPath();
+        ctx.moveTo(courseL.px, courseL.py);
+        ctx.lineTo(courseR.px, courseR.py);
+        ctx.stroke();
+      } else {
+        for (const px of [minX + 0.35, maxX - 0.35]) {
+          const pBot = worldToIsoPixel(px, 0.05, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+          const pTop = worldToIsoPixel(px, frontWallHeight, maxZ + 0.02, camX, camZ, bufferW, bufferH, zoom);
+          ctx.strokeStyle = '#5c3a21';
+          ctx.lineWidth = Math.max(1.3, 1.4 * zoom);
+          ctx.beginPath();
+          ctx.moveTo(pBot.px, pBot.py);
+          ctx.lineTo(pTop.px, pTop.py);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   // Sculpted Framed Door with Side Pillars, Canopy Awning & Brass Handle at (b.doorX, b.doorZ)
   const doorBreached = b.parts?.pintu ? b.parts.pintu.health <= 0 : false;
   const doorTier = b.parts?.pintu?.tier || 'Kayu';
@@ -1972,6 +2017,32 @@ export function drawPixelBuildingFrontAndRoof2D(
     drawIsoBox(ctx, maxX + 0.15, maxZ - 1.2, maxX + 0.95, maxZ - 0.3, 0, 0.65, camX, camZ, bufferW, bufferH, zoom, '#eab308', '#ca8a04', '#854d0e');
   } else if (b.buildingStyle === 'military') {
     drawIsoBox(ctx, minX + 0.3, maxZ + 0.1, minX + 2.4, maxZ + 0.52, 0, 0.44, camX, camZ, bufferW, bufferH, zoom, '#a3a380', '#7c7c5c', '#54543d');
+  }
+
+  // Live Construction Scaffolding & Hammer Sparks during Base Upgrade
+  if (b.isMainBase && (sim.baseUpgradeEffectTimer || 0) > 0) {
+    const scafAlpha = clamp((sim.baseUpgradeEffectTimer || 0) / 1.5, 0.2, 1);
+    ctx.save();
+    ctx.globalAlpha = scafAlpha;
+    for (const sx of [minX + 0.4, maxX - 0.4]) {
+      const botPt = worldToIsoPixel(sx, 0, maxZ + 0.22, camX, camZ, bufferW, bufferH, zoom);
+      const topPt = worldToIsoPixel(sx, frontWallHeight + 0.55, maxZ + 0.22, camX, camZ, bufferW, bufferH, zoom);
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = Math.max(1.5, 1.6 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(botPt.px, botPt.py);
+      ctx.lineTo(topPt.px, topPt.py);
+      ctx.stroke();
+    }
+    const plankL = worldToIsoPixel(minX + 0.3, frontWallHeight * 0.72, maxZ + 0.24, camX, camZ, bufferW, bufferH, zoom);
+    const plankR = worldToIsoPixel(maxX - 0.3, frontWallHeight * 0.72, maxZ + 0.24, camX, camZ, bufferW, bufferH, zoom);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = Math.max(2, 2.2 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(plankL.px, plankL.py);
+    ctx.lineTo(plankR.px, plankR.py);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // 4-Stage Progressive Destruction Visuals (0: Normal <25%, 1: Cracked 25-54%, 2: Heavily Damaged + Burn Marks 55-84%, 3: Destroyed/Breached 85%+)
@@ -4219,6 +4290,86 @@ export function renderPixel2DWorld(
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  // 5c4. Interactive Base Building Blueprint Ghost Preview (green = valid, red = blocked)
+  if (sim.pendingBuildPlacement && sim.gameState === 'playing') {
+    const bp = sim.pendingBuildPlacement;
+    const pulse = 0.72 + Math.sin(now * 0.01) * 0.14;
+    const ghostTop = bp.isValid ? 'rgba(74, 222, 128, 0.55)' : 'rgba(248, 113, 113, 0.55)';
+    const ghostL = bp.isValid ? 'rgba(34, 197, 94, 0.45)' : 'rgba(220, 38, 38, 0.45)';
+    const ghostR = bp.isValid ? 'rgba(21, 128, 61, 0.45)' : 'rgba(153, 27, 27, 0.45)';
+    const ghostBorder = bp.isValid ? '#86efac' : '#fca5a5';
+
+    // 3x3 snap alignment helper diamond grid on ground around preview target
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gz = -1; gz <= 1; gz++) {
+        const gPt = worldToIsoPixel(bp.x + gx * 0.5, 0.03, bp.z + gz * 0.5, camX, camZ, bufferW, bufferH, zoom);
+        const isCenter = gx === 0 && gz === 0;
+        drawIsoDiamond(
+          ctx,
+          gPt.px,
+          gPt.py,
+          Math.max(4, Math.round(halfTileW * 0.48)),
+          Math.max(2, Math.round(halfTileH * 0.48)),
+          isCenter ? (bp.isValid ? 'rgba(34, 197, 94, 0.25)' : 'rgba(239, 68, 68, 0.25)') : 'rgba(148, 163, 184, 0.06)',
+          isCenter ? ghostBorder : 'rgba(148, 163, 184, 0.25)'
+        );
+      }
+    }
+
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    const isTrapOrFloor =
+      bp.type === 'lantai_papan' ||
+      bp.type === 'spike_trap' ||
+      bp.type === 'metal_spike_trap' ||
+      bp.type === 'bear_trap';
+    const ghostH = bp.type === 'watchtower' ? 1.85 : isTrapOrFloor ? 0.24 : 0.92;
+    drawIsoBox(
+      ctx,
+      bp.x - 0.52,
+      bp.z - 0.52,
+      bp.x + 0.52,
+      bp.z + 0.52,
+      0,
+      ghostH,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      ghostTop,
+      ghostL,
+      ghostR,
+      ghostBorder
+    );
+    ctx.restore();
+
+    const labelPt = worldToIsoPixel(bp.x, ghostH + 0.55, bp.z, camX, camZ, bufferW, bufferH, zoom);
+    const labelText = bp.isValid
+      ? `[KLIK / E] Bangun ${bp.name}`
+      : `X ${bp.invalidReason || 'Lokasi Terhalang'}`;
+    ctx.save();
+    ctx.font = `bold ${Math.min(10.5, Math.max(8, Math.round(5.0 * zoom)))}px monospace`;
+    const metrics = ctx.measureText(labelText);
+    const padX = Math.max(4, Math.round(2.5 * zoom));
+    const pillW = metrics.width + padX * 2;
+    const pillH = Math.min(16, Math.max(11, Math.round(8.5 * zoom)));
+    fillPixelRect(
+      ctx,
+      Math.round(labelPt.px - pillW / 2),
+      Math.round(labelPt.py - pillH / 2),
+      Math.round(pillW),
+      Math.round(pillH),
+      bp.isValid ? 'rgba(11, 28, 16, 0.9)' : 'rgba(42, 12, 12, 0.9)',
+      ghostBorder
+    );
+    ctx.fillStyle = bp.isValid ? '#bbf7d0' : '#fecaca';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labelText, labelPt.px, labelPt.py);
+    ctx.restore();
   }
 
   // 5c3. Multi-Phase Boss AoE Telegraph Danger Circles (Slam, Toxic Nova, Sonic Scream, Acid Pool, Ambush Lunge)

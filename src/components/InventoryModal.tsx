@@ -330,7 +330,6 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     {[0, 1, 2, 3, 4, 5].map((slotIdx) => {
                       const bound = quickSlots.find((s) => s.slotIndex === slotIdx);
                       const isThisItem = bound?.itemCode === selectedItem.itemCode;
-                      const boundIcon = bound?.itemCode ? INDONESIAN_ITEMS[bound.itemCode]?.icon : null;
                       return (
                         <button
                           key={slotIdx}

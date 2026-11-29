@@ -53,6 +53,7 @@ import {
   spawnSiegeZombieWave,
   stepCharacterAttributes,
   stepZombieAI,
+  validateStructurePlacement,
 } from './rules';
 import { computeSpatialAudio, MusicIntensity, soundEngine } from './sound';
 import { getSpriteAtlasMode } from './spriteAtlasLoader';
@@ -66,6 +67,7 @@ import {
   BaseSiegeState,
   BossEventState,
   BossTelegraphZone,
+  BuildingPlacementPreview,
   CharacterAppearance,
   CharacterAttributes,
   CharacterSkills,
@@ -251,6 +253,7 @@ export interface SimulationSharedState {
   activeMarkasRoom?: MarkasRoomType | null;
   activeMarkasRoomId?: MarkasRoomId | null;
   selectedBuildingId?: string | null;
+  pendingBuildPlacement?: BuildingPlacementPreview | null;
   baseSiegeState?: BaseSiegeState;
   mobileInput: { dx: number; dz: number; sprinting: boolean };
   isTouchDevice?: boolean;
@@ -517,6 +520,8 @@ interface IsometricEngineProps {
   onStartEvacuation?: () => void;
   onEvacuationVictory?: () => void;
   onStageCleared?: (stageLevel: number) => void;
+  onConfirmBuildPlacement?: (preview: BuildingPlacementPreview) => void;
+  onCancelBuildPlacement?: () => void;
   onBroadcastWorldSync?: (payload: {
     timeOfDay: number;
     dayCount: number;
@@ -578,6 +583,8 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
   onStartEvacuation,
   onEvacuationVictory,
   onStageCleared,
+  onConfirmBuildPlacement,
+  onCancelBuildPlacement,
   onBroadcastWorldSync,
   onBroadcastMove,
   actionTriggerRef,
@@ -603,6 +610,8 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     onStartEvacuation,
     onEvacuationVictory,
     onStageCleared,
+    onConfirmBuildPlacement,
+    onCancelBuildPlacement,
     onBroadcastWorldSync,
     onBroadcastMove,
   });
@@ -626,6 +635,8 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     onStartEvacuation,
     onEvacuationVictory,
     onStageCleared,
+    onConfirmBuildPlacement,
+    onCancelBuildPlacement,
     onBroadcastWorldSync,
     onBroadcastMove,
   };
@@ -775,9 +786,43 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
 
       if (e.code === 'KeyC') {
         sim.isCrouching = !sim.isCrouching;
+      } else if (e.code === 'Escape' && sim.pendingBuildPlacement) {
+        e.preventDefault();
+        sim.pendingBuildPlacement = null;
+        callbacksRef.current.onCancelBuildPlacement?.();
+        return;
+      } else if (e.code === 'Enter' && sim.pendingBuildPlacement) {
+        e.preventDefault();
+        if (sim.pendingBuildPlacement.isValid) {
+          callbacksRef.current.onConfirmBuildPlacement?.(sim.pendingBuildPlacement);
+        } else {
+          spawnFloatingText(
+            sim.pendingBuildPlacement.x,
+            1.4,
+            sim.pendingBuildPlacement.z,
+            sim.pendingBuildPlacement.invalidReason || 'Lokasi terhalang!',
+            '#ef4444'
+          );
+        }
+        return;
       } else if (e.code === 'KeyF') {
         actionTriggerRef.current.toggleFlashlight = true;
       } else if (e.code === 'KeyE') {
+        if (sim.pendingBuildPlacement) {
+          e.preventDefault();
+          if (sim.pendingBuildPlacement.isValid) {
+            callbacksRef.current.onConfirmBuildPlacement?.(sim.pendingBuildPlacement);
+          } else {
+            spawnFloatingText(
+              sim.pendingBuildPlacement.x,
+              1.4,
+              sim.pendingBuildPlacement.z,
+              sim.pendingBuildPlacement.invalidReason || 'Lokasi terhalang!',
+              '#ef4444'
+            );
+          }
+          return;
+        }
         actionTriggerRef.current.interact = true;
       } else if (e.code === 'KeyR') {
         actionTriggerRef.current.reload = true;
@@ -896,10 +941,36 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         simRef.current.playerRotation = aimAngle;
         simRef.current.compassDir = getCompassDirection8(aimAngle);
       }
+
+      // Live snap & validate base building placement preview under cursor
+      const activePreview = simRef.current.pendingBuildPlacement;
+      if (activePreview && simRef.current.gameState === 'playing') {
+        const snapX = Math.round(pointerWorldX * 2) / 2;
+        const snapZ = Math.round(pointerWorldZ * 2) / 2;
+        const check = validateStructurePlacement({
+          x: snapX,
+          z: snapZ,
+          playerX: simRef.current.playerX,
+          playerZ: simRef.current.playerZ,
+          buildings: simRef.current.buildings,
+          structures: simRef.current.structures,
+          vehicles: simRef.current.vehicles,
+        });
+        activePreview.x = snapX;
+        activePreview.z = snapZ;
+        activePreview.isValid = check.valid;
+        activePreview.invalidReason = check.reason;
+      }
     };
 
     const handlePointerDown = (e: PointerEvent) => {
       if (simRef.current.gameState !== 'playing' || simRef.current.isEditingHud) return;
+      if (e.button === 2 && simRef.current.pendingBuildPlacement) {
+        e.preventDefault();
+        simRef.current.pendingBuildPlacement = null;
+        callbacksRef.current.onCancelBuildPlacement?.();
+        return;
+      }
       if (e.pointerType === 'touch') {
         // Touch devices inspect buildings on tap without misfiring attacks (dedicated Attack button handles combat)
         const rect = pixel2dCanvas.getBoundingClientRect();
@@ -929,6 +1000,21 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       if (e.button === 0) {
         handlePointerMove(e);
         const sim = simRef.current;
+        if (sim.pendingBuildPlacement) {
+          if (sim.pendingBuildPlacement.isValid) {
+            callbacksRef.current.onConfirmBuildPlacement?.(sim.pendingBuildPlacement);
+          } else {
+            soundEngine.playButtonClick();
+            spawnFloatingText(
+              sim.pendingBuildPlacement.x,
+              1.4,
+              sim.pendingBuildPlacement.z,
+              sim.pendingBuildPlacement.invalidReason || 'Lokasi terhalang!',
+              '#ef4444'
+            );
+          }
+          return;
+        }
         const clickedBuilding = sim.buildings.find(
           (b) =>
             Math.abs(pointerWorldX - b.x) <= b.width / 2 + 0.45 &&
@@ -1024,11 +1110,18 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       pixel2dCanvas.dataset.pixelBuffer = `${currentBufferW}x${currentBufferH}`;
     };
 
+    const handleContextMenu = (e: MouseEvent) => {
+      if (simRef.current.pendingBuildPlacement) {
+        e.preventDefault();
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
     window.addEventListener('resize', handleResize);
     window.addEventListener('pointerup', handlePointerUp);
+    pixel2dCanvas.addEventListener('contextmenu', handleContextMenu);
     pixel2dCanvas.addEventListener('pointermove', handlePointerMove);
     pixel2dCanvas.addEventListener('pointerdown', handlePointerDown);
     pixel2dCanvas.addEventListener('wheel', handleWheel, { passive: true });
@@ -2312,6 +2405,28 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
               triggerQuestAction(sim, 'enter_building', b.zone, 1);
               recordSurvivalLog(sim, `Entered ${b.name}`, 'explore');
             }
+          }
+
+          // Re-validate pending build placement smoothly while moving or if touch input adjusts aim
+          if (sim.pendingBuildPlacement) {
+            const staleMouse = performance.now() - lastMouseAimAt > 4000 || sim.isTouchDevice;
+            if (staleMouse) {
+              sim.pendingBuildPlacement.x =
+                Math.round((sim.playerX + Math.sin(sim.playerRotation) * 2.2) * 2) / 2;
+              sim.pendingBuildPlacement.z =
+                Math.round((sim.playerZ + Math.cos(sim.playerRotation) * 2.2) * 2) / 2;
+            }
+            const buildCheck = validateStructurePlacement({
+              x: sim.pendingBuildPlacement.x,
+              z: sim.pendingBuildPlacement.z,
+              playerX: sim.playerX,
+              playerZ: sim.playerZ,
+              buildings: sim.buildings,
+              structures: sim.structures,
+              vehicles: sim.vehicles,
+            });
+            sim.pendingBuildPlacement.isValid = buildCheck.valid;
+            sim.pendingBuildPlacement.invalidReason = buildCheck.reason;
           }
 
           // Coarse 1-Second System Tick (Spatially Throttled NPC Jobs/Needs, World Events, Atmosphere)
@@ -4717,6 +4832,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('pointerup', handlePointerUp);
+      pixel2dCanvas.removeEventListener('contextmenu', handleContextMenu);
       pixel2dCanvas.removeEventListener('pointermove', handlePointerMove);
       pixel2dCanvas.removeEventListener('pointerdown', handlePointerDown);
       pixel2dCanvas.removeEventListener('wheel', handleWheel);
