@@ -115,7 +115,7 @@ function getInkStyle(style: ProceduralArtStyle32, u: number): { color: string; w
   return { color: '#251d21', width: Math.max(0.9, Math.min(2.4, 0.95 * u)) };
 }
 
-function drawStyledLimb(
+function drawTaperedSegment(
   ctx: CanvasRenderingContext2D,
   x0: number,
   y0: number,
@@ -129,19 +129,18 @@ function drawStyledLimb(
 ): void {
   const dx = x1 - x0;
   const dy = y1 - y0;
-  const len = Math.hypot(dx, dy);
+  const len = Math.max(0.5, Math.hypot(dx, dy));
   const ang = Math.atan2(dy, dx);
-  const rMid = (r0 + r1) * 0.5;
+  const rMax = Math.max(r0, r1);
   ctx.save();
   ctx.translate(x0, y0);
   ctx.rotate(ang);
 
-  const grad = ctx.createLinearGradient(0, -rMid, 0, rMid);
+  const grad = ctx.createLinearGradient(0, -rMax, 0, rMax);
   if (style === 'anime') {
-    // Hard 2-tone cel-shaded limb band!
     grad.addColorStop(0, ramp.light);
-    grad.addColorStop(0.56, ramp.base);
-    grad.addColorStop(0.58, ramp.shadow);
+    grad.addColorStop(0.54, ramp.base);
+    grad.addColorStop(0.57, ramp.shadow);
     grad.addColorStop(1, ramp.shadow);
   } else if (style === 'style_3d') {
     grad.addColorStop(0, ramp.specular);
@@ -154,13 +153,75 @@ function drawStyledLimb(
     grad.addColorStop(1, ramp.shadow);
   }
 
+  // Organic tapered capsule (wider near shoulder/hip, tapered at wrist/ankle)
   ctx.beginPath();
-  ctx.roundRect(-r0 * 0.75, -rMid, len + rMid * 1.5, rMid * 2, rMid);
+  ctx.arc(0, 0, r0, Math.PI * 0.5, Math.PI * 1.5);
+  ctx.quadraticCurveTo(len * 0.5, -(r0 + r1) * 0.52, len, -r1);
+  ctx.arc(len, 0, r1, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.quadraticCurveTo(len * 0.5, (r0 + r1) * 0.52, 0, r0);
+  ctx.closePath();
   ctx.fillStyle = grad;
   ctx.fill();
   ctx.strokeStyle = ink.color;
   ctx.lineWidth = ink.width;
   ctx.stroke();
+
+  // Subtle fabric highlight ridge along upper edge
+  if (r0 >= 1.1) {
+    ctx.strokeStyle = style === 'style_3d' ? 'rgba(255,255,255,0.34)' : 'rgba(255,252,240,0.22)';
+    ctx.lineWidth = Math.max(0.5, r0 * 0.28);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(len * 0.14, -r0 * 0.45);
+    ctx.lineTo(len * 0.82, -r1 * 0.45);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws a natural 2-joint articulated limb (hip->knee->ankle or shoulder->elbow->wrist)
+ * eliminating stiff wooden stick silhouettes, with optional joint cuff/knee pad accent!
+ */
+function drawArticulatedLimb(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  mx: number,
+  my: number,
+  x1: number,
+  y1: number,
+  r0: number,
+  rMid: number,
+  r1: number,
+  upperRamp: StyleColorRamp,
+  lowerRamp: StyleColorRamp,
+  style: ProceduralArtStyle32,
+  ink: { color: string; width: number },
+  jointAccent?: { color: string; radius: number }
+): void {
+  // Upper segment (thigh / upper arm)
+  drawTaperedSegment(ctx, x0, y0, mx, my, r0, rMid, upperRamp, style, ink);
+  // Lower segment (shin / forearm)
+  drawTaperedSegment(ctx, mx, my, x1, y1, rMid * 0.96, r1, lowerRamp, style, ink);
+  // Subtle fabric fold / joint crease at knee or elbow
+  ctx.save();
+  ctx.strokeStyle = upperRamp.deep;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = Math.max(0.55, ink.width * 0.65);
+  ctx.beginPath();
+  ctx.arc(mx, my, rMid * 0.52, 0.3, Math.PI - 0.3);
+  ctx.stroke();
+  if (jointAccent) {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = jointAccent.color;
+    ctx.strokeStyle = ink.color;
+    ctx.lineWidth = Math.max(0.6, ink.width * 0.72);
+    ctx.beginPath();
+    ctx.ellipse(mx, my, jointAccent.radius, jointAccent.radius * 0.78, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -224,7 +285,7 @@ function drawStyledWeapon32(
   ink: { color: string; width: number }
 ): void {
   const code = (weaponCode || 'parang_baja').toLowerCase();
-  const wepScale = style === 'chibi' ? 1.05 : style === 'anime' ? 1.15 : 1.0;
+  const wepScale = style === 'chibi' ? 1.02 : style === 'anime' ? 1.16 : 1.0;
   const wu = u * wepScale;
 
   ctx.save();
@@ -245,28 +306,36 @@ function drawStyledWeapon32(
     gunGrad.addColorStop(0, style === 'style_3d' ? '#ffffff' : '#cbd5e1');
     gunGrad.addColorStop(0.45, '#64748b');
     gunGrad.addColorStop(1, '#1e293b');
-    ctx.fillStyle = '#5c3a21';
+    // Ergonomic grip + trigger guard
+    ctx.fillStyle = '#473123';
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width;
     ctx.beginPath();
-    ctx.roundRect(-1.4 * wu, -0.4 * wu, 3.0 * wu, 4.1 * wu, 0.8 * wu);
+    ctx.moveTo(-1.3 * wu, -0.4 * wu);
+    ctx.lineTo(1.5 * wu, -0.4 * wu);
+    ctx.lineTo(0.8 * wu, 3.8 * wu);
+    ctx.lineTo(-1.9 * wu, 3.6 * wu);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Slide & barrel with serrations
     ctx.fillStyle = gunGrad;
     ctx.beginPath();
-    ctx.roundRect(-1.6 * wu, -2.5 * wu, 8.2 * wu, 2.9 * wu, 0.8 * wu);
+    ctx.roundRect(-1.8 * wu, -2.5 * wu, 8.6 * wu, 2.7 * wu, 0.7 * wu);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.68)';
-    ctx.fillRect(0.2 * wu, -2.0 * wu, 5.0 * wu, 0.65 * wu);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(6.5 * wu, -2.0 * wu, 0.7 * wu, 1.4 * wu);
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.fillRect(0.2 * wu, -2.1 * wu, 5.4 * wu, 0.55 * wu);
     if (isShooting) {
-      const mGrad = ctx.createRadialGradient(8.0 * wu, -1.0 * wu, 0.4 * wu, 8.0 * wu, -1.0 * wu, 5.6 * wu);
+      const mGrad = ctx.createRadialGradient(8.4 * wu, -1.1 * wu, 0.4 * wu, 8.4 * wu, -1.1 * wu, 6.2 * wu);
       mGrad.addColorStop(0, '#ffffff');
       mGrad.addColorStop(0.45, '#fde047');
       mGrad.addColorStop(1, 'rgba(249,115,22,0)');
       ctx.fillStyle = mGrad;
       ctx.beginPath();
-      ctx.arc(8.0 * wu, -1.0 * wu, 5.6 * wu, 0, Math.PI * 2);
+      ctx.arc(8.4 * wu, -1.1 * wu, 6.2 * wu, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (isRifle || isShotgun) {
@@ -278,29 +347,47 @@ function drawStyledWeapon32(
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width;
     ctx.beginPath();
-    ctx.roundRect(-5.6 * wu, -1.4 * wu, 5.4 * wu, 3.1 * wu, 0.8 * wu);
+    ctx.moveTo(-6.2 * wu, -1.3 * wu);
+    ctx.lineTo(-0.8 * wu, -1.5 * wu);
+    ctx.lineTo(-0.8 * wu, 1.4 * wu);
+    ctx.lineTo(-6.2 * wu, 2.2 * wu);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = bodyGrad;
     ctx.beginPath();
-    ctx.roundRect(-1.4 * wu, -2.3 * wu, 13.2 * wu, 2.6 * wu, 0.7 * wu);
+    ctx.roundRect(-1.4 * wu, -2.3 * wu, 13.8 * wu, 2.5 * wu, 0.65 * wu);
     ctx.fill();
     ctx.stroke();
+    // Tactical curved magazine or pump forend
     ctx.fillStyle = isShotgun ? '#b45309' : '#1e293b';
     ctx.beginPath();
-    ctx.roundRect(2.1 * wu, 0.1 * wu, isShotgun ? 5.0 * wu : 2.1 * wu, isShotgun ? 1.6 * wu : 4.0 * wu, 0.5 * wu);
+    if (isShotgun) {
+      ctx.roundRect(2.4 * wu, 0.0 * wu, 5.2 * wu, 1.55 * wu, 0.5 * wu);
+    } else {
+      ctx.moveTo(2.0 * wu, 0.0 * wu);
+      ctx.lineTo(4.2 * wu, 0.0 * wu);
+      ctx.lineTo(4.9 * wu, 4.1 * wu);
+      ctx.lineTo(2.8 * wu, 4.3 * wu);
+      ctx.closePath();
+    }
     ctx.fill();
     ctx.stroke();
+    // Red-dot optic sight + specular barrel line
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(1.0 * wu, -3.5 * wu, 3.8 * wu, 1.2 * wu);
     ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(1.5 * wu, -3.2 * wu, 3.4 * wu, 0.9 * wu);
+    ctx.fillRect(1.5 * wu, -3.2 * wu, 2.8 * wu, 0.65 * wu);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(0.2 * wu, -1.9 * wu, 11.0 * wu, 0.45 * wu);
     if (isShooting) {
-      const mGrad = ctx.createRadialGradient(13.0 * wu, -1.0 * wu, 0.5 * wu, 13.0 * wu, -1.0 * wu, 6.8 * wu);
+      const mGrad = ctx.createRadialGradient(13.4 * wu, -1.0 * wu, 0.5 * wu, 13.4 * wu, -1.0 * wu, 7.2 * wu);
       mGrad.addColorStop(0, '#ffffff');
       mGrad.addColorStop(0.45, '#fef08a');
       mGrad.addColorStop(1, 'rgba(249,115,22,0)');
       ctx.fillStyle = mGrad;
       ctx.beginPath();
-      ctx.arc(13.0 * wu, -1.0 * wu, 6.8 * wu, 0, Math.PI * 2);
+      ctx.arc(13.4 * wu, -1.0 * wu, 7.2 * wu, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (isBow) {
@@ -322,13 +409,19 @@ function drawStyledWeapon32(
     ctx.lineTo(9.2 * wu, 0);
     ctx.stroke();
   } else if (isAxe || isHammer) {
-    ctx.fillStyle = '#92400e';
+    // Hickory wood haft with wrapped leather grip bands
+    const woodGrad = ctx.createLinearGradient(-1.2 * wu, 0, 1.2 * wu, 0);
+    woodGrad.addColorStop(0, '#b45309');
+    woodGrad.addColorStop(1, '#6b3410');
+    ctx.fillStyle = woodGrad;
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width;
     ctx.beginPath();
-    ctx.roundRect(-1.1 * wu, -10.5 * wu, 2.2 * wu, 12.2 * wu, 0.7 * wu);
+    ctx.roundRect(-1.0 * wu, -10.8 * wu, 2.0 * wu, 12.6 * wu, 0.7 * wu);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#3f2718';
+    ctx.fillRect(-1.05 * wu, -1.4 * wu, 2.1 * wu, 2.8 * wu);
     const mGrad = ctx.createLinearGradient(-4 * wu, -11 * wu, 5 * wu, -6 * wu);
     mGrad.addColorStop(0, '#ffffff');
     mGrad.addColorStop(0.5, '#94a3b8');
@@ -336,12 +429,12 @@ function drawStyledWeapon32(
     ctx.fillStyle = mGrad;
     ctx.beginPath();
     if (isAxe) {
-      ctx.moveTo(0.8 * wu, -10.4 * wu);
-      ctx.quadraticCurveTo(7.2 * wu, -11.2 * wu, 6.6 * wu, -5.8 * wu);
-      ctx.quadraticCurveTo(3.0 * wu, -5.4 * wu, 0.8 * wu, -6.6 * wu);
+      ctx.moveTo(0.6 * wu, -10.6 * wu);
+      ctx.quadraticCurveTo(7.4 * wu, -11.4 * wu, 6.6 * wu, -5.6 * wu);
+      ctx.quadraticCurveTo(3.2 * wu, -5.4 * wu, 0.6 * wu, -6.8 * wu);
       ctx.closePath();
     } else {
-      ctx.roundRect(-4.4 * wu, -11.4 * wu, 8.8 * wu, 4.0 * wu, 1.0 * wu);
+      ctx.roundRect(-4.2 * wu, -11.4 * wu, 8.4 * wu, 3.8 * wu, 0.9 * wu);
     }
     ctx.fill();
     ctx.stroke();
@@ -350,51 +443,86 @@ function drawStyledWeapon32(
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width;
     ctx.beginPath();
-    ctx.roundRect(-0.9 * wu, -13 * wu, 1.8 * wu, 18 * wu, 0.6 * wu);
+    ctx.roundRect(-0.85 * wu, -13 * wu, 1.7 * wu, 18 * wu, 0.6 * wu);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
     ctx.moveTo(0, -17.5 * wu);
-    ctx.lineTo(2.3 * wu, -12.4 * wu);
-    ctx.lineTo(-2.3 * wu, -12.4 * wu);
+    ctx.lineTo(2.1 * wu, -12.4 * wu);
+    ctx.lineTo(-2.1 * wu, -12.4 * wu);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   } else {
-    // Sleek Blade / Parang / Anime Katana
-    const bladeLen = style === 'anime' ? 14.5 : 12.2;
-    ctx.fillStyle = '#78350f';
+    // Sleek Indonesian Parang / Survival Machete / Katana with wrapped grip, fuller & razor bevel!
+    const bladeLen = style === 'anime' ? 14.8 : style === 'chibi' ? 11.4 : 12.6;
+    // Pommel & wrapped leather handle
+    ctx.fillStyle = '#452414';
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width;
     ctx.beginPath();
-    ctx.roundRect(-1.2 * wu, -1.5 * wu, 2.4 * wu, 4.2 * wu, 0.7 * wu);
+    ctx.roundRect(-1.05 * wu, -1.6 * wu, 2.1 * wu, 4.3 * wu, 0.65 * wu);
+    ctx.fill();
+    ctx.stroke();
+    // Diagonal handle cord wraps + brass pommel cap
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = Math.max(0.55, 0.65 * wu);
+    for (let wy = -0.7; wy <= 1.7; wy += 1.05) {
+      ctx.beginPath();
+      ctx.moveTo(-0.9 * wu, wy * wu);
+      ctx.lineTo(0.9 * wu, (wy + 0.55) * wu);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(-1.15 * wu, 2.1 * wu, 2.3 * wu, 0.85 * wu);
+    // Sleek forged steel crossguard
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = ink.color;
+    ctx.lineWidth = ink.width;
+    ctx.beginPath();
+    ctx.roundRect(-2.1 * wu, -2.35 * wu, 4.3 * wu, 1.15 * wu, 0.45 * wu);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.roundRect(-2.4 * wu, -2.4 * wu, 4.8 * wu, 1.4 * wu, 0.5 * wu);
-    ctx.fill();
-    ctx.stroke();
-    const bladeGrad = ctx.createLinearGradient(-2 * wu, -bladeLen * wu, 3 * wu, -2 * wu);
-    bladeGrad.addColorStop(0, '#ffffff');
-    bladeGrad.addColorStop(0.45, '#cbd5e1');
-    bladeGrad.addColorStop(1, '#475569');
+    ctx.fillRect(-0.55 * wu, -2.15 * wu, 1.1 * wu, 0.7 * wu);
+
+    // Swept forged steel blade with dark spine & bright razor bevel!
+    const bladeGrad = ctx.createLinearGradient(-1.5 * wu, -bladeLen * wu, 2.6 * wu, -2 * wu);
+    bladeGrad.addColorStop(0, '#f8fafc');
+    bladeGrad.addColorStop(0.38, '#cbd5e1');
+    bladeGrad.addColorStop(0.75, '#64748b');
+    bladeGrad.addColorStop(1, '#334155');
     ctx.fillStyle = bladeGrad;
     ctx.beginPath();
-    ctx.moveTo(-1.0 * wu, -2.4 * wu);
-    ctx.lineTo(-0.8 * wu, -bladeLen * wu);
-    ctx.quadraticCurveTo(2.3 * wu, -(bladeLen + 1.0) * wu, 2.6 * wu, -(bladeLen - 2.8) * wu);
-    ctx.lineTo(1.3 * wu, -2.4 * wu);
+    ctx.moveTo(-0.95 * wu, -2.35 * wu);
+    ctx.quadraticCurveTo(-1.2 * wu, -bladeLen * 0.58 * wu, -0.35 * wu, -bladeLen * wu);
+    ctx.quadraticCurveTo(1.85 * wu, -(bladeLen + 0.45) * wu, 2.15 * wu, -(bladeLen - 2.9) * wu);
+    ctx.quadraticCurveTo(1.65 * wu, -bladeLen * 0.48 * wu, 1.05 * wu, -2.35 * wu);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
+    // Bright razor edge specular highlight & recessed steel fuller groove
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.lineWidth = Math.max(0.65, 0.72 * wu);
+    ctx.beginPath();
+    ctx.moveTo(0.85 * wu, -3.2 * wu);
+    ctx.quadraticCurveTo(1.55 * wu, -(bladeLen - 3.6) * wu, 1.85 * wu, -(bladeLen - 2.6) * wu);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+    ctx.lineWidth = Math.max(0.5, 0.55 * wu);
+    ctx.beginPath();
+    ctx.moveTo(-0.2 * wu, -3.6 * wu);
+    ctx.quadraticCurveTo(-0.35 * wu, -bladeLen * 0.55 * wu, 0.1 * wu, -(bladeLen - 2.6) * wu);
+    ctx.stroke();
+
     if (isAttacking) {
-      ctx.strokeStyle = style === 'anime' ? 'rgba(56, 189, 248, 0.82)' : 'rgba(254, 240, 138, 0.68)';
-      ctx.lineWidth = Math.max(1.5, (style === 'anime' ? 3.2 : 2.4) * wu);
+      ctx.strokeStyle = style === 'anime' ? 'rgba(56, 189, 248, 0.86)' : 'rgba(254, 240, 138, 0.72)';
+      ctx.lineWidth = Math.max(1.6, (style === 'anime' ? 3.4 : 2.5) * wu);
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(0, -5 * wu, (bladeLen - 2.5) * wu, -1.95, -0.4);
+      ctx.arc(0, -5 * wu, (bladeLen - 2.0) * wu, -2.05, -0.35);
       ctx.stroke();
     }
   }
@@ -450,21 +578,30 @@ export function drawStyledCharacter32Bit(
 
   const phase = opts.walkPhase || 0;
   const animP = opts.animProgress ?? ((phase * 0.12) % 1);
-  const stride = isDead ? 0 : isWalking ? Math.sin(phase) * (isRunning ? 1.15 : 0.82) : 0;
-  const bounceMult = style === 'chibi' ? 1.0 : style === 'anime' ? 0.72 : 0.65;
+  const stride = isDead ? 0 : isWalking ? Math.sin(phase) * (isRunning ? 1.18 : 0.86) : 0;
+  const breath = isDead ? 0 : Math.sin(phase * 0.55);
+  const idleSway = isDead || isWalking ? 0 : Math.sin(phase * 0.35) * 0.65 * u;
+  const hipSwayX = isDead ? 0 : isWalking ? stride * 0.72 * u : idleSway * 0.45;
+  const windPhase = Math.sin(phase * 0.72 - 0.65);
+  const bounceMult = style === 'chibi' ? 1.0 : style === 'anime' ? 0.76 : 0.68;
   const bounce = isDead
     ? 0
     : isWalking
-    ? Math.abs(Math.cos(phase)) * (isRunning ? 2.4 : 1.55) * bounceMult * u
-    : Math.sin(phase * 0.45) * 0.45 * u;
+    ? Math.abs(Math.cos(phase)) * (isRunning ? 2.5 : 1.6) * bounceMult * u
+    : breath * 0.55 * u;
   const crouchDrop = opts.isCrouching ? 2.6 * u : 0;
+  // Natural periodic eye blink (~0.14s every ~4s) brings idle & walking characters alive!
+  const blinkCycle = ((phase * 0.11) % 1 + 1) % 1;
+  const isBlinking = !isDead && !isHurt && !opts.isZombie && blinkCycle > 0.94 && blinkCycle < 0.985;
 
   // Resolve full live customization palette
   const gender = opts.gender || opts.appearance?.gender || 'Pria';
   const isFemale = !opts.isZombie && gender === 'Wanita';
   const hairStyle = opts.hairStyle || opts.appearance?.hairStyle || (isFemale ? 'Sebahu' : 'Pendek Rapi');
   const faceStyle = opts.faceStyle || opts.appearance?.faceStyle || 'Tegas';
+  const topStyle = opts.topStyle || opts.appearance?.topStyle || 'Kaos Lapangan';
   const jacketStyle = opts.jacketStyle || opts.appearance?.jacketStyle || 'Tanpa Jaket';
+  const pantsStyle = opts.pantsStyle || opts.appearance?.pantsStyle || 'Celana Kargo';
   const backpackStyle = opts.backpackStyle || opts.appearance?.backpackStyle || (opts.hasBackpack ? 'Ransel Taktis' : 'Tanpa Tas');
   const accessory = opts.accessory || opts.appearance?.accessory || 'Tanpa Aksesori';
 
@@ -493,17 +630,19 @@ export function drawStyledCharacter32Bit(
   const hasVisibleJacket = !opts.isZombie && jacketStyle !== 'Tanpa Jaket';
   const hasVisiblePack = !opts.isZombie && (backpackStyle !== 'Tanpa Tas' || Boolean(opts.hasBackpack));
 
-  // PROPORTION PRESETS PER ART STYLE (makes Chibi vs Anime vs Watercolor vs 3D unmistakably distinct!)
+  // PROPORTION PRESETS PER ART STYLE (with subtle breathing chest lift & head bob!)
   const bodyBaseY = -bounce + crouchDrop;
   const hipY =
     bodyBaseY -
     (style === 'chibi' ? 7.6 : style === 'anime' ? 11.4 : style === 'style_3d' ? 11.8 : 9.4) * u;
   const shoulderY =
     bodyBaseY -
-    (style === 'chibi' ? 14.6 : style === 'anime' ? 21.4 : style === 'style_3d' ? 22.0 : 18.2) * u;
+    (style === 'chibi' ? 14.6 : style === 'anime' ? 21.4 : style === 'style_3d' ? 22.0 : 18.2) * u -
+    breath * 0.28 * u;
   const headY =
     bodyBaseY -
-    (style === 'chibi' ? 21.8 : style === 'anime' ? 26.8 : style === 'style_3d' ? 27.1 : 24.4) * u;
+    (style === 'chibi' ? 21.8 : style === 'anime' ? 26.8 : style === 'style_3d' ? 27.1 : 24.4) * u -
+    breath * 0.36 * u;
   const torsoW =
     (isTanker
       ? style === 'chibi'
@@ -523,13 +662,22 @@ export function drawStyledCharacter32Bit(
         : 5.0
       : isFemale
       ? 4.4
-      : 4.9) * u;
+      : 4.9) *
+    u *
+    (1 + breath * 0.018);
   const headRx =
     (style === 'chibi' ? (isTanker ? 6.6 : 7.6) : style === 'anime' ? 4.8 : style === 'style_3d' ? 4.6 : 5.7) * u;
   const headRy =
     (style === 'chibi' ? (isTanker ? 6.1 : 6.9) : style === 'anime' ? 5.3 : style === 'style_3d' ? 5.0 : 5.6) * u;
-  const limbRad = (style === 'chibi' ? 2.0 : style === 'anime' ? 1.55 : style === 'style_3d' ? 1.72 : 1.75) * u;
-  const armRad = (style === 'chibi' ? 1.75 : style === 'anime' ? 1.35 : style === 'style_3d' ? 1.55 : 1.5) * u;
+  const limbRad = (style === 'chibi' ? 1.95 : style === 'anime' ? 1.52 : style === 'style_3d' ? 1.68 : 1.72) * u;
+  const armRad = (style === 'chibi' ? 1.68 : style === 'anime' ? 1.32 : style === 'style_3d' ? 1.5 : 1.45) * u;
+  const headTilt = isDead
+    ? 0
+    : isAttacking
+    ? facingX * 0.08
+    : opts.isZombie
+    ? facingX * 0.1 + Math.sin(phase * 0.6) * 0.06
+    : Math.sin(phase * 0.35 + 0.5) * 0.032 + stride * 0.035;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -564,21 +712,25 @@ export function drawStyledCharacter32Bit(
     ctx.rotate(facingX * animP * Math.PI * 2);
     ctx.translate(0, 10 * u);
   } else if (isHurt) {
-    ctx.rotate(-facingX * 0.12);
+    ctx.rotate(-facingX * 0.13);
   } else if (opts.isZombie) {
-    ctx.rotate(facingX * (isSprinter ? 0.14 : 0.08));
+    ctx.rotate(facingX * (isSprinter ? 0.16 : 0.09) + Math.sin(phase * 0.7) * 0.03);
   } else if (isRunning) {
-    ctx.rotate(facingX * 0.08);
+    ctx.rotate(facingX * 0.095);
+  } else if (isAttacking) {
+    ctx.rotate(facingX * (0.04 + Math.sin(animP * Math.PI) * 0.08));
+  } else {
+    ctx.rotate(idleSway * 0.015);
   }
 
   // Helper: Backpack
   const drawBackpack = () => {
     if (!hasVisiblePack) return;
     const isMedicalPack = backpackStyle === 'Tas Medis';
-    const bx = isStraightBack ? 0 : -sideBias * (torsoW * 0.85);
-    const by = shoulderY + (hipY - shoulderY) * 0.45;
-    const pw = (isStraightBack ? torsoW * 1.55 : torsoW * 0.9) ;
-    const ph = (hipY - shoulderY) * 0.92;
+    const bx = isStraightBack ? hipSwayX * 0.5 : -sideBias * (torsoW * 0.86) + hipSwayX * 0.35;
+    const by = shoulderY + (hipY - shoulderY) * 0.46;
+    const pw = isStraightBack ? torsoW * 1.55 : torsoW * 0.92;
+    const ph = (hipY - shoulderY) * 0.94;
     const pGrad = ctx.createLinearGradient(bx - pw * 0.5, by - ph * 0.5, bx + pw * 0.5, by + ph * 0.5);
     pGrad.addColorStop(0, style === 'style_3d' ? packTone.specular : packTone.light);
     pGrad.addColorStop(0.55, packTone.base);
@@ -591,9 +743,16 @@ export function drawStyledCharacter32Bit(
     ctx.fill();
     ctx.stroke();
 
+    // Rolled canvas bedroll strapped across top of pack
+    ctx.fillStyle = packTone.shadow;
+    ctx.beginPath();
+    ctx.roundRect(bx - pw * 0.46, by - ph * 0.62, pw * 0.92, ph * 0.22, 1.1 * u);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.fillStyle = packTone.light;
     ctx.beginPath();
-    ctx.roundRect(bx - pw * 0.45, by - ph * 0.48, pw * 0.9, ph * 0.34, 1.2 * u);
+    ctx.roundRect(bx - pw * 0.45, by - ph * 0.44, pw * 0.9, ph * 0.34, 1.2 * u);
     ctx.fill();
     ctx.stroke();
 
@@ -603,24 +762,54 @@ export function drawStyledCharacter32Bit(
       ctx.fillRect(bx - 0.5 * u, by - 0.9 * u, 1.0 * u, 3.0 * u);
     } else {
       ctx.fillStyle = '#facc15';
-      ctx.fillRect(bx - pw * 0.25, by - 0.4 * u, 1.0 * u, 1.4 * u);
-      ctx.fillRect(bx + pw * 0.12, by - 0.4 * u, 1.0 * u, 1.4 * u);
+      ctx.fillRect(bx - pw * 0.25, by - 0.35 * u, 1.0 * u, 1.4 * u);
+      ctx.fillRect(bx + pw * 0.12, by - 0.35 * u, 1.0 * u, 1.4 * u);
     }
   };
 
   if (!isBack) drawBackpack();
 
-  // Back-layered Long Hair (Sebahu, Gondrong Liar, Kuncir Lapangan)
+  // Flowing wind-animated Anime scarf tail behind shoulders!
+  if (style === 'anime' && !opts.isZombie && !isBack) {
+    const scarfColor = hasVisibleJacket ? shirtTone.base : '#dc2626';
+    const tailDir = -facingX;
+    const flutter = windPhase * 2.2 * u;
+    ctx.save();
+    ctx.fillStyle = scarfColor;
+    ctx.strokeStyle = ink.color;
+    ctx.lineWidth = ink.width * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(tailDir * torsoW * 0.35, shoulderY + 0.4 * u);
+    ctx.quadraticCurveTo(
+      tailDir * (torsoW * 1.35) + flutter * 0.4,
+      shoulderY + 3.2 * u + flutter * 0.25,
+      tailDir * (torsoW * 1.95) + flutter,
+      shoulderY + 7.2 * u - Math.abs(flutter) * 0.3
+    );
+    ctx.lineTo(tailDir * (torsoW * 1.45) + flutter * 0.85, shoulderY + 8.6 * u);
+    ctx.quadraticCurveTo(
+      tailDir * (torsoW * 0.85),
+      shoulderY + 4.4 * u,
+      tailDir * torsoW * 0.1,
+      shoulderY + 2.2 * u
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Back-layered Long Hair with organic wind sway (Sebahu, Gondrong Liar, Kuncir Lapangan)
   if (!isBack && !opts.isZombie && (hairStyle === 'Sebahu' || hairStyle === 'Gondrong Liar' || hairStyle === 'Kuncir Lapangan')) {
-    const hairSway = Math.sin(phase * 0.9) * (style === 'anime' ? 1.8 : 1.1) * u;
+    const hairSway = windPhase * (style === 'anime' ? 2.2 : 1.35) * u;
     if (hairStyle === 'Kuncir Lapangan') {
-      drawStyledBlob(ctx, -sideBias * (headRx * 0.85) + hairSway, headY - 0.8 * u, headRx * 0.48, headRy * 0.78, hairTone, style, ink);
+      drawStyledBlob(ctx, -sideBias * (headRx * 0.86) + hairSway, headY - 0.6 * u, headRx * 0.48, headRy * 0.82, hairTone, style, ink);
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(-sideBias * (headRx * 0.6), headY - headRy * 0.5, 1.3 * u, 0, Math.PI * 2);
+      ctx.arc(-sideBias * (headRx * 0.6), headY - headRy * 0.48, 1.3 * u, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      const hLen = (hairStyle === 'Gondrong Liar' ? 11.8 : 8.5) * u;
+      const hLen = (hairStyle === 'Gondrong Liar' ? 12.2 : 8.8) * u;
       const bgGrad = ctx.createLinearGradient(0, headY, 0, headY + hLen);
       bgGrad.addColorStop(0, hairTone.base);
       bgGrad.addColorStop(1, hairTone.deep);
@@ -628,72 +817,127 @@ export function drawStyledCharacter32Bit(
       ctx.strokeStyle = ink.color;
       ctx.lineWidth = ink.width;
       ctx.beginPath();
-      ctx.roundRect(-headRx * 0.98 + hairSway * 0.35, headY - 1.2 * u, headRx * 1.96, hLen, 3.6 * u);
+      ctx.moveTo(-headRx * 1.02, headY - 0.8 * u);
+      ctx.quadraticCurveTo(-headRx * 1.12 + hairSway * 0.3, headY + hLen * 0.55, -headRx * 0.92 + hairSway * 0.7, headY + hLen);
+      ctx.lineTo(-headRx * 0.32 + hairSway * 0.5, headY + hLen - 1.5 * u);
+      ctx.lineTo(0 + hairSway * 0.65, headY + hLen + 0.5 * u);
+      ctx.lineTo(headRx * 0.38 + hairSway * 0.5, headY + hLen - 1.4 * u);
+      ctx.lineTo(headRx * 0.94 + hairSway * 0.7, headY + hLen);
+      ctx.quadraticCurveTo(headRx * 1.12 + hairSway * 0.3, headY + hLen * 0.55, headRx * 1.02, headY - 0.8 * u);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }
   }
 
-  // 2. Legs & Boots
-  const legSpread = torsoW * 0.46;
-  const strideAmp = (style === 'chibi' ? 3.1 : 4.2) * u;
+  // 2. Articulated 2-Segment Legs (Thigh + Knee Bend + Shin + Detailed Boots with Lug Soles!)
+  const legSpread = torsoW * (isWalking ? 0.44 : 0.48);
+  const strideAmp = (style === 'chibi' ? 3.2 : 4.6) * u;
   const leftSwingX = stride * strideAmp * facingX;
   const rightSwingX = -stride * strideAmp * facingX;
-  const leftLiftY = Math.max(0, stride) * 2.1 * u;
-  const rightLiftY = Math.max(0, -stride) * 2.1 * u;
+  const leftLiftY = Math.max(0, stride) * 2.3 * u;
+  const rightLiftY = Math.max(0, -stride) * 2.3 * u;
+  const kneePadAccent =
+    !opts.isZombie && (pantsStyle === 'Celana Taktis' || pantsStyle === 'Celana Lapangan')
+      ? { color: '#334155', radius: limbRad * 0.74 }
+      : undefined;
 
-  const drawLeg = (lx: number, swingX: number, liftY: number) => {
-    const footPosX = lx + swingX;
-    const footPosY = bodyBaseY - 1.3 * u - liftY;
-    drawStyledLimb(ctx, lx, hipY + 0.6 * u, footPosX, footPosY - 1.3 * u, limbRad, limbRad * 0.88, pantsTone, style, ink);
-    const bootW = (style === 'chibi' ? 3.1 : 2.7) * u;
-    const bootH = (style === 'chibi' ? 2.0 : 1.7) * u;
-    drawStyledBlob(ctx, footPosX + sideBias * 0.7 * u, footPosY, bootW, bootH, shoesTone, style, ink);
-    if (style === 'style_3d' || style === 'anime') {
-      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+  const drawLeg = (lx: number, swingX: number, liftY: number, isLead: boolean) => {
+    const hipPtX = lx + hipSwayX * 0.6;
+    const hipPtY = hipY + 0.4 * u;
+    const footPosX = lx + swingX + (isWalking ? 0 : isLead ? sideBias * 0.65 * u : -sideBias * 0.45 * u);
+    const footPosY = bodyBaseY - 1.35 * u - liftY;
+    // Natural forward knee bend during stride + relaxed slight stance knee bend in idle!
+    const kneeBendFwd = facingX * (isWalking ? (1.1 + Math.max(0, liftY / u) * 0.55) : 0.65) * u;
+    const kneeX = (hipPtX + footPosX) * 0.5 + kneeBendFwd;
+    const kneeY = (hipPtY + footPosY) * 0.5 - liftY * 0.3;
+
+    drawArticulatedLimb(
+      ctx,
+      hipPtX,
+      hipPtY,
+      kneeX,
+      kneeY,
+      footPosX,
+      footPosY - 1.3 * u,
+      limbRad * 1.08,
+      limbRad * 0.92,
+      limbRad * 0.82,
+      pantsTone,
+      pantsTone,
+      style,
+      ink,
+      kneePadAccent
+    );
+
+    // Rolled boot collar cuff + lugged survival boot silhouette
+    const bootW = (style === 'chibi' ? 3.1 : 2.85) * u;
+    const bootH = (style === 'chibi' ? 2.0 : 1.75) * u;
+    const bx = footPosX + sideBias * 0.78 * u;
+    const by = footPosY;
+    drawStyledBlob(ctx, bx, by, bootW, bootH, shoesTone, style, ink);
+    // Dark rubber tread sole under boot
+    ctx.fillStyle = '#111113';
+    ctx.beginPath();
+    ctx.ellipse(bx, by + bootH * 0.56, bootW * 0.92, bootH * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Metallic lace ticks & toe specular highlight
+    if (style === 'style_3d' || style === 'anime' || style === 'chibi') {
+      ctx.fillStyle = 'rgba(255,255,255,0.38)';
       ctx.beginPath();
-      ctx.ellipse(footPosX + sideBias * 1.2 * u, footPosY - 0.5 * u, 1.0 * u, 0.45 * u, 0, 0, Math.PI * 2);
+      ctx.ellipse(bx + sideBias * 1.15 * u, by - 0.48 * u, 1.05 * u, 0.42 * u, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   };
-  drawLeg(-legSpread, leftSwingX, leftLiftY);
-  drawLeg(legSpread, rightSwingX, rightLiftY);
+  drawLeg(-legSpread, leftSwingX, leftLiftY, sideBias < 0);
+  drawLeg(legSpread, rightSwingX, rightLiftY, sideBias >= 0);
 
-  // 3. Back Arm
-  const armLen = (hipY - shoulderY) * 0.78;
-  const armSwing = -stride * 3.4 * u;
-  const backArmX = -sideBias * (torsoW * 0.88) || -torsoW * 0.92;
+  // 3. Articulated Back Arm (Upper Arm + Elbow Bend + Forearm + Glove/Hand)
+  const armLen = (hipY - shoulderY) * 0.82;
+  const armSwing = -stride * 3.6 * u;
+  const backArmX = (-sideBias * (torsoW * 0.86) || -torsoW * 0.9) + hipSwayX * 0.3;
   const backHandX = opts.isZombie
-    ? backArmX + facingX * 5.2 * u
+    ? backArmX + facingX * 5.6 * u
     : isShooting
-    ? backArmX + facingX * 5.8 * u
-    : backArmX - armSwing * 0.55;
+    ? backArmX + facingX * 6.0 * u
+    : backArmX - armSwing * 0.6 - sideBias * 0.65 * u;
   const backHandY = opts.isZombie
-    ? shoulderY + 0.8 * u + Math.sin(phase) * 1.2 * u
+    ? shoulderY + 0.6 * u + Math.sin(phase) * 1.3 * u
     : isShooting
-    ? shoulderY + 2.0 * u
-    : shoulderY + armLen;
-  drawStyledLimb(
+    ? shoulderY + 1.9 * u
+    : shoulderY + armLen * 0.92 + breath * 0.35 * u;
+  const backElbowX = (backArmX + backHandX) * 0.5 - facingX * (opts.isZombie ? 0.5 : 1.15) * u;
+  const backElbowY = (shoulderY + 1.0 * u + backHandY) * 0.5 + 0.8 * u;
+  const sleeveRamp = hasVisibleJacket ? jacketTone : shirtTone;
+  const forearmRamp = topStyle === 'Tank Top' && !hasVisibleJacket ? skinTone : sleeveRamp;
+
+  drawArticulatedLimb(
     ctx,
     backArmX,
-    shoulderY + 1.0 * u,
+    shoulderY + 1.1 * u,
+    backElbowX,
+    backElbowY,
     backHandX,
     backHandY,
-    armRad,
-    armRad * 0.86,
-    hasVisibleJacket ? jacketTone : shirtTone,
+    armRad * 1.02,
+    armRad * 0.88,
+    armRad * 0.78,
+    sleeveRamp,
+    forearmRamp,
     style,
     ink
   );
-  drawStyledBlob(ctx, backHandX, backHandY, armRad * 0.9, armRad * 0.9, skinTone, style, ink);
+  drawStyledBlob(ctx, backHandX, backHandY, armRad * 0.86, armRad * 0.86, skinTone, style, ink);
 
-  // 4. Torso (Shirt + Jacket + Tactical Armor + Belt)
+  // 4. Sculpted Anatomical Torso (Contoured Waist + Layered Clothing Details + Belt & Pouches!)
   const torsoH = hipY - shoulderY + 2.8 * u;
+  const waistW = torsoW * (isTanker ? 0.96 : isFemale ? 0.78 : style === 'anime' ? 0.82 : style === 'chibi' ? 0.92 : 0.86);
+  const hipW = torsoW * (isFemale ? 0.96 : 0.92);
   const torsoGrad = ctx.createLinearGradient(-torsoW, shoulderY, torsoW, hipY + 2 * u);
   if (style === 'anime') {
     torsoGrad.addColorStop(0, shirtTone.light);
-    torsoGrad.addColorStop(0.55, shirtTone.base);
-    torsoGrad.addColorStop(0.58, shirtTone.shadow);
+    torsoGrad.addColorStop(0.54, shirtTone.base);
+    torsoGrad.addColorStop(0.57, shirtTone.shadow);
     torsoGrad.addColorStop(1, shirtTone.shadow);
   } else if (style === 'style_3d') {
     torsoGrad.addColorStop(0, shirtTone.specular);
@@ -709,9 +953,52 @@ export function drawStyledCharacter32Bit(
   ctx.strokeStyle = ink.color;
   ctx.lineWidth = ink.width;
   ctx.beginPath();
-  ctx.roundRect(-torsoW, shoulderY - 0.4 * u, torsoW * 2, torsoH, (style === 'chibi' ? 3.2 : 2.1) * u);
+  // Contoured anatomical silhouette (rounded shoulders -> tapered waist -> curved hem)
+  ctx.moveTo(-torsoW * 0.75 + hipSwayX * 0.25, shoulderY - 0.5 * u);
+  ctx.quadraticCurveTo(0 + hipSwayX * 0.25, shoulderY - 1.15 * u, torsoW * 0.75 + hipSwayX * 0.25, shoulderY - 0.5 * u);
+  ctx.quadraticCurveTo(torsoW * 1.04 + hipSwayX * 0.25, shoulderY + 0.9 * u, waistW + hipSwayX * 0.45, shoulderY + torsoH * 0.56);
+  ctx.quadraticCurveTo(hipW + hipSwayX * 0.55, hipY + 1.4 * u, hipW * 0.88 + hipSwayX * 0.55, hipY + 2.1 * u);
+  ctx.quadraticCurveTo(0 + hipSwayX * 0.55, hipY + 2.8 * u, -hipW * 0.88 + hipSwayX * 0.55, hipY + 2.1 * u);
+  ctx.quadraticCurveTo(-hipW + hipSwayX * 0.55, hipY + 1.4 * u, -waistW + hipSwayX * 0.45, shoulderY + torsoH * 0.56);
+  ctx.quadraticCurveTo(-torsoW * 1.04 + hipSwayX * 0.25, shoulderY + 0.9 * u, -torsoW * 0.75 + hipSwayX * 0.25, shoulderY - 0.5 * u);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  // Subtle fabric detail on shirt (plaid flannel lines, medical cross, collar V-neck, or zombie grime)
+  if (opts.isZombie) {
+    // Ripped decay stains & dark rib crease
+    ctx.fillStyle = 'rgba(72, 18, 22, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(-torsoW * 0.22, shoulderY + torsoH * 0.45, torsoW * 0.34, torsoH * 0.16, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (!isBack) {
+    if (topStyle === 'Kemeja Flanel') {
+      ctx.strokeStyle = 'rgba(18, 15, 18, 0.28)';
+      ctx.lineWidth = Math.max(0.55, 0.6 * u);
+      ctx.beginPath();
+      ctx.moveTo(-waistW * 0.8, shoulderY + torsoH * 0.34);
+      ctx.lineTo(waistW * 0.8, shoulderY + torsoH * 0.34);
+      ctx.moveTo(-waistW * 0.8, shoulderY + torsoH * 0.66);
+      ctx.lineTo(waistW * 0.8, shoulderY + torsoH * 0.66);
+      ctx.moveTo(0 + hipSwayX * 0.4, shoulderY + 0.5 * u);
+      ctx.lineTo(0 + hipSwayX * 0.5, hipY + 1.6 * u);
+      ctx.stroke();
+    } else if (topStyle === 'Seragam Medis') {
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-0.55 * u + hipSwayX * 0.35, shoulderY + 2.2 * u, 1.1 * u, 3.0 * u);
+      ctx.fillRect(-1.5 * u + hipSwayX * 0.35, shoulderY + 3.15 * u, 3.0 * u, 1.1 * u);
+    }
+    // Natural cloth fold crease lines near waist (breaks flat fill!)
+    ctx.strokeStyle = shirtTone.deep;
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = Math.max(0.55, 0.58 * u);
+    ctx.beginPath();
+    ctx.moveTo(-waistW * 0.6, hipY - 1.4 * u);
+    ctx.quadraticCurveTo(-waistW * 0.15, hipY - 0.8 * u, waistW * 0.2, hipY - 1.6 * u);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 
   if (hasVisibleJacket) {
     const jGrad = ctx.createLinearGradient(-torsoW, shoulderY, torsoW, hipY + 2 * u);
@@ -721,29 +1008,62 @@ export function drawStyledCharacter32Bit(
     ctx.fillStyle = jGrad;
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width;
+    const jSway = hipSwayX * 0.38;
+    const hemFlare = windPhase * 0.35 * u;
     if (isBack) {
       ctx.beginPath();
-      ctx.roundRect(-torsoW * 1.05, shoulderY - 0.5 * u, torsoW * 2.1, torsoH + 0.3 * u, 2.2 * u);
+      ctx.moveTo(-torsoW * 0.98 + jSway, shoulderY - 0.5 * u);
+      ctx.lineTo(torsoW * 0.98 + jSway, shoulderY - 0.5 * u);
+      ctx.quadraticCurveTo(torsoW * 1.05 + jSway, hipY + 1.2 * u, torsoW * 0.96 + jSway + hemFlare, hipY + 2.4 * u);
+      ctx.lineTo(-torsoW * 0.96 + jSway + hemFlare, hipY + 2.4 * u);
+      ctx.quadraticCurveTo(-torsoW * 1.05 + jSway, hipY + 1.2 * u, -torsoW * 0.98 + jSway, shoulderY - 0.5 * u);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
     } else {
-      ctx.beginPath();
-      ctx.roundRect(-torsoW * 1.05, shoulderY - 0.4 * u, torsoW * 0.82, torsoH + 0.2 * u, 1.8 * u);
-      ctx.roundRect(torsoW * 0.23, shoulderY - 0.4 * u, torsoW * 0.82, torsoH + 0.2 * u, 1.8 * u);
-      ctx.fill();
-      ctx.stroke();
+      // Tailored open survival jacket panels with folded collars & flap pockets!
+      const drawPanel = (sign: -1 | 1) => {
+        ctx.beginPath();
+        ctx.moveTo(sign * torsoW * 0.24 + jSway, shoulderY + 0.2 * u);
+        ctx.lineTo(sign * torsoW * 0.95 + jSway, shoulderY - 0.4 * u);
+        ctx.quadraticCurveTo(sign * torsoW * 1.04 + jSway, shoulderY + torsoH * 0.52, sign * (hipW * 0.98) + jSway + hemFlare, hipY + 2.3 * u);
+        ctx.lineTo(sign * torsoW * 0.24 + jSway + hemFlare * 0.5, hipY + 2.2 * u);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Folded lapel collar triangle
+        ctx.fillStyle = jacketTone.light;
+        ctx.beginPath();
+        ctx.moveTo(sign * torsoW * 0.24 + jSway, shoulderY + 0.1 * u);
+        ctx.lineTo(sign * torsoW * 0.62 + jSway, shoulderY - 0.6 * u);
+        ctx.lineTo(sign * torsoW * 0.52 + jSway, shoulderY + 2.3 * u);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Stitched chest/waist flap pocket
+        ctx.fillStyle = jacketTone.shadow;
+        ctx.fillRect(
+          (sign > 0 ? torsoW * 0.38 : -torsoW * 0.84) + jSway,
+          shoulderY + torsoH * 0.52,
+          torsoW * 0.46,
+          torsoH * 0.2
+        );
+        ctx.fillStyle = jGrad;
+      };
+      drawPanel(-1);
+      drawPanel(1);
     }
   }
 
-  // Anime Scarf / Collar Flair (adds unmistakable Japanese Anime hero silhouette!)
+  // Anime Collar / Scarf Wrap (adds unmistakable Japanese Anime hero silhouette!)
   if (style === 'anime' && !opts.isZombie) {
-    ctx.fillStyle = hasVisibleJacket ? shirtTone.light : '#f8fafc';
+    ctx.fillStyle = hasVisibleJacket ? shirtTone.light : '#dc2626';
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width * 0.85;
     ctx.beginPath();
-    ctx.moveTo(-torsoW * 0.65, shoulderY - 0.4 * u);
-    ctx.lineTo(0, shoulderY + 2.2 * u);
-    ctx.lineTo(torsoW * 0.65, shoulderY - 0.4 * u);
+    ctx.moveTo(-torsoW * 0.72 + hipSwayX * 0.25, shoulderY - 0.5 * u);
+    ctx.quadraticCurveTo(0 + hipSwayX * 0.25, shoulderY + 2.7 * u, torsoW * 0.72 + hipSwayX * 0.25, shoulderY - 0.5 * u);
+    ctx.quadraticCurveTo(0 + hipSwayX * 0.25, shoulderY + 0.6 * u, -torsoW * 0.72 + hipSwayX * 0.25, shoulderY - 0.5 * u);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -760,29 +1080,58 @@ export function drawStyledCharacter32Bit(
     ctx.strokeStyle = ink.color;
     ctx.lineWidth = ink.width;
     ctx.beginPath();
-    ctx.roundRect(-torsoW * 0.82, shoulderY + 0.6 * u, torsoW * 1.64, torsoH * 0.58, 1.4 * u);
+    ctx.roundRect(-torsoW * 0.82 + hipSwayX * 0.35, shoulderY + 0.6 * u, torsoW * 1.64, torsoH * 0.58, 1.4 * u);
     ctx.fill();
     ctx.stroke();
-    drawStyledBlob(ctx, -torsoW * 0.95, shoulderY + 0.9 * u, 2.1 * u, 1.8 * u, armorTone, style, ink);
-    drawStyledBlob(ctx, torsoW * 0.95, shoulderY + 0.9 * u, 2.1 * u, 1.8 * u, armorTone, style, ink);
+    // MOLLE webbing straps across tactical plate carrier
+    ctx.strokeStyle = armorTone.deep;
+    ctx.lineWidth = Math.max(0.55, 0.55 * u);
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.68 + hipSwayX * 0.35, shoulderY + torsoH * 0.26);
+    ctx.lineTo(torsoW * 0.68 + hipSwayX * 0.35, shoulderY + torsoH * 0.26);
+    ctx.moveTo(-torsoW * 0.68 + hipSwayX * 0.35, shoulderY + torsoH * 0.44);
+    ctx.lineTo(torsoW * 0.68 + hipSwayX * 0.35, shoulderY + torsoH * 0.44);
+    ctx.stroke();
+    drawStyledBlob(ctx, -torsoW * 0.94 + hipSwayX * 0.3, shoulderY + 0.9 * u, 2.1 * u, 1.8 * u, armorTone, style, ink);
+    drawStyledBlob(ctx, torsoW * 0.94 + hipSwayX * 0.3, shoulderY + 0.9 * u, 2.1 * u, 1.8 * u, armorTone, style, ink);
   }
 
+  // Contoured Utility Belt + Buckle + Side Holster Pouch
   ctx.fillStyle = '#36271d';
-  ctx.fillRect(-torsoW * 0.96, hipY - 0.1 * u, torsoW * 1.92, 1.5 * u);
+  ctx.strokeStyle = ink.color;
+  ctx.lineWidth = Math.max(0.5, ink.width * 0.65);
+  ctx.beginPath();
+  ctx.roundRect(-hipW * 0.96 + hipSwayX * 0.5, hipY - 0.15 * u, hipW * 1.92, 1.55 * u, 0.5 * u);
+  ctx.fill();
+  ctx.stroke();
   if (!isBack) {
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(-1.1 * u + sideBias * 0.7 * u, hipY - 0.2 * u, 2.2 * u, 1.6 * u);
+    ctx.fillRect(-1.05 * u + sideBias * 0.7 * u + hipSwayX * 0.5, hipY - 0.1 * u, 2.1 * u, 1.45 * u);
+    if (!opts.isZombie) {
+      // Side utility belt pouch
+      ctx.fillStyle = '#4e3b2b';
+      ctx.beginPath();
+      ctx.roundRect(-hipW * 0.82 + hipSwayX * 0.5, hipY + 0.1 * u, 2.2 * u, 2.3 * u, 0.5 * u);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   if (isToxic) {
     const toxicGlow = getStyleRamp('#4ade80', style);
-    drawStyledBlob(ctx, -torsoW * 0.85, shoulderY - 0.2 * u, 2.4 * u, 2.1 * u, toxicGlow, style, ink);
-    drawStyledBlob(ctx, torsoW * 0.78, shoulderY + 0.8 * u, 2.0 * u, 1.8 * u, toxicGlow, style, ink);
+    const pulse = 1 + Math.sin(phase * 1.3) * 0.12;
+    drawStyledBlob(ctx, -torsoW * 0.85, shoulderY - 0.2 * u, 2.4 * u * pulse, 2.1 * u * pulse, toxicGlow, style, ink);
+    drawStyledBlob(ctx, torsoW * 0.78, shoulderY + 0.8 * u, 2.0 * u * pulse, 1.8 * u * pulse, toxicGlow, style, ink);
   }
 
   if (isBack) drawBackpack();
 
-  // 5. Head (Chibi soft oval vs Anime sharp V-chin vs Watercolor gentle round vs 3D sculptural oval!)
+  // 5. Head (With subtle alive head-bob & natural head-tilt rotation!)
+  ctx.save();
+  ctx.translate(hipSwayX * 0.22, headY);
+  ctx.rotate(headTilt);
+  ctx.translate(0, -headY);
+
   // Neck & chin shadow
   ctx.fillStyle = skinTone.shadow;
   ctx.beginPath();
@@ -863,6 +1212,16 @@ export function drawStyledCharacter32Bit(
     const drawEye = (ex: number, ey: number, sideSign: number) => {
       const ew = headRx * (style === 'chibi' ? 0.26 : style === 'anime' ? 0.27 : style === 'style_3d' ? 0.21 : 0.23);
       const eh = headRy * (style === 'chibi' ? (isFemale ? 0.37 : 0.33) : style === 'anime' ? 0.24 : style === 'style_3d' ? 0.22 : 0.29);
+      if (isBlinking) {
+        ctx.strokeStyle = ink.color;
+        ctx.lineWidth = Math.max(0.95, 1.15 * u);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ex - ew * 0.9, ey + eh * 0.08);
+        ctx.quadraticCurveTo(ex, ey + eh * 0.36, ex + ew * 0.9, ey + eh * 0.06);
+        ctx.stroke();
+        return;
+      }
       if (isDead || isHurt) {
         ctx.strokeStyle = ink.color;
         ctx.lineWidth = Math.max(0.95, 1.1 * u);
@@ -1222,40 +1581,55 @@ export function drawStyledCharacter32Bit(
     }
   }
 
-  // 9. Front Arm & Equipped 32-Bit Weapon
-  const frontArmX = sideBias * (torsoW * 0.88) || torsoW * 0.92;
-  const attackSwing = isAttacking ? Math.sin(animP * Math.PI) * 1.95 - 0.55 : 0;
+  // Close Head Transform (headTilt + breath bob)
+  ctx.restore();
+
+  // 9. Articulated 2-Segment Front Arm & Equipped 32-Bit Weapon (Natural bent-elbow combat poise!)
+  const frontArmX = (sideBias * (torsoW * 0.86) || torsoW * 0.9) + hipSwayX * 0.32;
+  const attackSwing = isAttacking ? Math.sin(animP * Math.PI) * 2.1 - 0.55 : 0;
   const frontHandX = opts.isZombie
-    ? frontArmX + facingX * (isAttacking ? 7.0 : 5.4) * u
+    ? frontArmX + facingX * (isAttacking ? 7.2 : 5.6) * u
     : isShooting
-    ? frontArmX + facingX * 5.8 * u
+    ? frontArmX + facingX * 6.0 * u
     : isAttacking
-    ? frontArmX + facingX * (4.2 + Math.sin(animP * Math.PI) * 3.8) * u
-    : frontArmX + armSwing * 0.65 + sideBias * 1.1 * u;
+    ? frontArmX + facingX * (4.4 + Math.sin(animP * Math.PI) * 4.0) * u
+    : frontArmX + armSwing * 0.65 + facingX * 2.1 * u;
   const frontHandY = opts.isZombie
-    ? shoulderY + (isAttacking ? -1.4 : 0.8) * u - Math.sin(phase) * 1.2 * u
+    ? shoulderY + (isAttacking ? -1.4 : 0.7) * u - Math.sin(phase) * 1.3 * u
     : isShooting
     ? shoulderY + 1.8 * u
     : isAttacking
-    ? shoulderY + 1.4 * u - Math.sin(animP * Math.PI) * 3.6 * u
-    : shoulderY + armLen;
+    ? shoulderY + 1.3 * u - Math.sin(animP * Math.PI) * 3.8 * u
+    : shoulderY + armLen * 0.78 + breath * 0.45 * u;
+  const frontElbowX = (frontArmX + frontHandX) * 0.5 - facingX * (isShooting ? 0.4 : 1.45) * u;
+  const frontElbowY = (shoulderY + 1.1 * u + frontHandY) * 0.5 + (isAttacking ? 0.4 : 1.35) * u;
 
-  drawStyledLimb(
+  drawArticulatedLimb(
     ctx,
     frontArmX,
-    shoulderY + 1.0 * u,
+    shoulderY + 1.1 * u,
+    frontElbowX,
+    frontElbowY,
     frontHandX,
     frontHandY,
-    armRad * 1.04,
-    armRad * 0.9,
-    hasVisibleJacket ? jacketTone : shirtTone,
+    armRad * 1.06,
+    armRad * 0.92,
+    armRad * 0.82,
+    sleeveRamp,
+    forearmRamp,
     style,
     ink
   );
-  drawStyledBlob(ctx, frontHandX, frontHandY, armRad * 0.92, armRad * 0.92, skinTone, style, ink);
+  // Tactical fingerless glove / hand
+  drawStyledBlob(ctx, frontHandX, frontHandY, armRad * 0.88, armRad * 0.88, skinTone, style, ink);
 
   if (!opts.isZombie && opts.equippedWeaponCode) {
-    const wepAngle = isShooting ? 0.02 : isAttacking ? attackSwing : 0.25 + stride * 0.14;
+    // Natural angled combat-ready blade carry in idle (never stiff vertical!)
+    const wepAngle = isShooting
+      ? 0.02
+      : isAttacking
+      ? attackSwing
+      : 0.48 + breath * 0.045 + stride * 0.16;
     drawStyledWeapon32(
       ctx,
       frontHandX,

@@ -50,19 +50,20 @@ export function getWatercolorPaperOverlay(): HTMLCanvasElement | null {
 }
 
 /**
- * Returns a pre-baked 32-Bit Painterly Watercolor 3D tree/shrub offscreen stamp
- * with translucent botanical washes, sunlit cream-green highlights, cool shadows & sepia ink arcs!
+ * Returns a pre-baked 32-Bit Painterly Organic tree/shrub offscreen stamp
+ * with gnarled flared roots, textured bark, forked branches, scalloped multi-leaf botanical canopies,
+ * sunlit leaf flecks & soft dappled ground shadow (zero stiff circle lollipop trees!).
  */
 export function getWatercolorTreeStamp(kind: PixelTreeStampKind, variant = 0): PixelStampEntry | null {
   if (typeof document === 'undefined') return null;
   const v = Math.abs(variant) % 3;
-  const key = `wc_${kind}_${v}`;
+  const key = `wc2_${kind}_${v}`;
   const cached = WATERCOLOR_TREE_STAMP_CACHE.get(key);
   if (cached) return cached;
 
   const isBush = kind === 'bush_berry' || kind === 'bush_herb' || kind === 'bush_depleted';
-  const w = isBush ? 72 : kind === 'banyan' ? 140 : 116;
-  const h = isBush ? 52 : kind === 'banyan' ? 140 : 132;
+  const w = isBush ? 76 : kind === 'banyan' ? 148 : 124;
+  const h = isBush ? 56 : kind === 'banyan' ? 148 : 138;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -71,43 +72,103 @@ export function getWatercolorTreeStamp(kind: PixelTreeStampKind, variant = 0): P
   ctx.imageSmoothingEnabled = true;
 
   const cx = w * 0.5;
-  const baseY = h - 8;
-  const ink = '#292226';
+  const baseY = h - 10;
+  const ink = '#292124';
 
-  const paintBlob = (bx: number, by: number, rx: number, ry: number, hi: string, mid: string, sh: string) => {
-    const g = ctx.createRadialGradient(bx - rx * 0.34, by - ry * 0.38, rx * 0.1, bx, by, Math.max(rx, ry) * 1.15);
+  // Soft dappled ground shadow beneath roots
+  ctx.fillStyle = 'rgba(18, 22, 24, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(cx + 2, baseY + 1, isBush ? 22 : kind === 'banyan' ? 38 : 26, isBush ? 7 : 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Organic scalloped multi-lobe botanical leaf cluster (replaces flat ellipses!)
+  const paintOrganicCluster = (
+    bx: number,
+    by: number,
+    rx: number,
+    ry: number,
+    hi: string,
+    mid: string,
+    sh: string,
+    seed: number
+  ) => {
+    const lobes = 9;
+    const g = ctx.createRadialGradient(bx - rx * 0.32, by - ry * 0.42, rx * 0.08, bx, by, Math.max(rx, ry) * 1.18);
     g.addColorStop(0, hi);
-    g.addColorStop(0.58, mid);
+    g.addColorStop(0.55, mid);
     g.addColorStop(1, sh);
-    ctx.fillStyle = g;
+
     ctx.beginPath();
-    ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
+    for (let i = 0; i <= lobes; i++) {
+      const a0 = (i / lobes) * Math.PI * 2;
+      const aMid = ((i + 0.5) / lobes) * Math.PI * 2;
+      const a1 = ((i + 1) / lobes) * Math.PI * 2;
+      const jitter0 = 0.92 + Math.sin(seed * 3.1 + i * 2.7) * 0.1;
+      const puff = 1.16 + Math.cos(seed * 1.9 + i * 3.4) * 0.08;
+      const x0 = bx + Math.cos(a0) * rx * jitter0;
+      const y0 = by + Math.sin(a0) * ry * jitter0;
+      const xCtrl = bx + Math.cos(aMid) * rx * puff;
+      const yCtrl = by + Math.sin(aMid) * ry * puff;
+      const x1 = bx + Math.cos(a1) * rx * (0.92 + Math.sin(seed * 3.1 + (i + 1) * 2.7) * 0.1);
+      const y1 = by + Math.sin(a1) * ry * (0.92 + Math.sin(seed * 3.1 + (i + 1) * 2.7) * 0.1);
+      if (i === 0) ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(xCtrl, yCtrl, x1, y1);
+    }
+    ctx.closePath();
+    ctx.fillStyle = g;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(41, 34, 38, 0.52)';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(38, 30, 34, 0.52)';
+    ctx.lineWidth = 1.45;
     ctx.stroke();
+
+    // Sunlit painterly leaf flecks along top-left crown + shadow leaf notches at bottom
+    ctx.fillStyle = hi;
+    ctx.globalAlpha = 0.65;
+    for (let li = 0; li < 6; li++) {
+      const ang = -Math.PI * 0.88 + (li / 5) * Math.PI * 0.72;
+      const lx = bx + Math.cos(ang) * rx * (0.42 + (li % 2) * 0.24);
+      const ly = by + Math.sin(ang) * ry * (0.42 + ((li + 1) % 2) * 0.2);
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, Math.max(2.2, rx * 0.17), Math.max(1.4, ry * 0.11), ang * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = sh;
+    ctx.globalAlpha = 0.42;
+    for (let li = 0; li < 4; li++) {
+      const ang = Math.PI * 0.18 + (li / 3) * Math.PI * 0.64;
+      const lx = bx + Math.cos(ang) * rx * 0.54;
+      const ly = by + Math.sin(ang) * ry * 0.52;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, Math.max(2.0, rx * 0.16), Math.max(1.3, ry * 0.1), ang * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   };
 
   if (isBush) {
-    const hi = kind === 'bush_depleted' ? '#8c9c6b' : '#9ae66e';
+    const hi = kind === 'bush_depleted' ? '#8c9c6b' : '#b7f57a';
     const mid = kind === 'bush_depleted' ? '#5e6d47' : '#4fa357';
-    const sh = kind === 'bush_depleted' ? '#3a4630' : '#29634b';
-    paintBlob(cx - 12, baseY - 12, 14, 11, hi, mid, sh);
-    paintBlob(cx + 12, baseY - 11, 13, 10, hi, mid, sh);
-    paintBlob(cx, baseY - 17, 17, 13, hi, mid, sh);
+    const sh = kind === 'bush_depleted' ? '#3a4630' : '#215740';
+    paintOrganicCluster(cx - 13, baseY - 12, 15, 11, hi, mid, sh, 1 + v);
+    paintOrganicCluster(cx + 13, baseY - 11, 14, 10, hi, mid, sh, 2 + v);
+    paintOrganicCluster(cx, baseY - 18, 18, 13, hi, mid, sh, 3 + v);
     if (kind !== 'bush_depleted') {
       const bCol = kind === 'bush_herb' ? '#6ee7b7' : '#fb7185';
       for (const [ox, oy] of [[-12, -14], [9, -18], [-2, -11], [12, -10], [-6, -20]]) {
         ctx.fillStyle = bCol;
         ctx.strokeStyle = ink;
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 1.0;
         ctx.beginPath();
-        ctx.arc(cx + ox, baseY + oy, 3.2, 0, Math.PI * 2);
+        ctx.arc(cx + ox, baseY + oy, 2.9, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.beginPath();
+        ctx.arc(cx + ox - 0.9, baseY + oy - 0.9, 0.9, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
-    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 19, logicalH: 13.5 };
+    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 19, logicalH: 14 };
     WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
     return entry;
   }
@@ -116,119 +177,198 @@ export function getWatercolorTreeStamp(kind: PixelTreeStampKind, variant = 0): P
     ctx.strokeStyle = ink;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Trunk
-    const tGrad = ctx.createLinearGradient(cx - 8, baseY - 56, cx + 8, baseY);
+    const tGrad = ctx.createLinearGradient(cx - 10, baseY - 56, cx + 10, baseY);
     tGrad.addColorStop(0, '#9c7c63');
     tGrad.addColorStop(0.55, '#6e5340');
     tGrad.addColorStop(1, '#45332a');
     ctx.fillStyle = tGrad;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.moveTo(cx - 9, baseY);
-    ctx.quadraticCurveTo(cx - 5, baseY - 26, cx - 4, baseY - 54);
-    ctx.lineTo(cx + 4, baseY - 54);
-    ctx.quadraticCurveTo(cx + 5, baseY - 26, cx + 9, baseY);
+    ctx.moveTo(cx - 14, baseY + 1);
+    ctx.quadraticCurveTo(cx - 6, baseY - 18, cx - 4.5, baseY - 54);
+    ctx.lineTo(cx + 4.5, baseY - 54);
+    ctx.quadraticCurveTo(cx + 6, baseY - 18, cx + 14, baseY + 1);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Expressive dry branches
-    ctx.strokeStyle = '#5c4435';
-    ctx.lineWidth = 4.2;
+    // Expressive jagged dry branches + twigs
+    ctx.strokeStyle = '#4e392d';
+    ctx.lineWidth = 4.0;
     ctx.beginPath();
-    ctx.moveTo(cx, baseY - 46);
-    ctx.quadraticCurveTo(cx - 18, baseY - 62, cx - 26, baseY - 82);
-    ctx.moveTo(cx, baseY - 42);
-    ctx.quadraticCurveTo(cx + 16, baseY - 58, cx + 24, baseY - 76);
+    ctx.moveTo(cx - 1, baseY - 46);
+    ctx.quadraticCurveTo(cx - 18, baseY - 62, cx - 28, baseY - 84);
+    ctx.moveTo(cx + 1, baseY - 42);
+    ctx.quadraticCurveTo(cx + 16, baseY - 58, cx + 26, baseY - 78);
     ctx.stroke();
-    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 25, logicalH: 29 };
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(cx - 15, baseY - 64);
+    ctx.lineTo(cx - 10, baseY - 82);
+    ctx.moveTo(cx + 14, baseY - 60);
+    ctx.lineTo(cx + 28, baseY - 62);
+    ctx.stroke();
+    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 26, logicalH: 30 };
     WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
     return entry;
   }
 
-  // Sunlit Watercolor Painted Trunk (all lush tree species)
-  const trunkH = kind === 'coconut' ? 76 : kind === 'bamboo' ? 74 : kind === 'banana' ? 42 : 52;
-  const trunkW = kind === 'banyan' ? 16 : kind === 'bamboo' ? 7 : 12;
-  const lean = kind === 'coconut' ? (v === 1 ? -14 : 14) : 0;
-
+  // Bamboo Grove with segmented culms & crisp angled bamboo leaf sprays!
   if (kind === 'bamboo') {
-    for (const [ox, bh] of [[-12, 64], [-4, 78], [5, 70], [13, 58]]) {
+    for (const [ox, bh, curve] of [[-13, 66, -4], [-4, 82, 2], [5, 73, 4], [14, 60, 7]]) {
       const g = ctx.createLinearGradient(cx + ox - 3, baseY, cx + ox + 3, baseY);
-      g.addColorStop(0, '#bef264');
-      g.addColorStop(0.6, '#65a30d');
+      g.addColorStop(0, '#d9f99d');
+      g.addColorStop(0.55, '#65a30d');
       g.addColorStop(1, '#365314');
-      ctx.fillStyle = g;
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 5.4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.roundRect(cx + ox - 3, baseY - bh, 6, bh, 2);
-      ctx.fill();
+      ctx.moveTo(cx + ox, baseY);
+      ctx.quadraticCurveTo(cx + ox + curve * 0.4, baseY - bh * 0.5, cx + ox + curve, baseY - bh);
       ctx.stroke();
+      // Bamboo ring nodes
+      ctx.strokeStyle = '#ecfccb';
+      ctx.lineWidth = 1.4;
+      for (let ny = 12; ny < bh - 8; ny += 14) {
+        const t = ny / bh;
+        const nx = cx + ox + curve * t * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(nx - 2.8, baseY - ny);
+        ctx.lineTo(nx + 2.8, baseY - ny);
+        ctx.stroke();
+      }
     }
-    paintBlob(cx - 14, baseY - 68, 16, 12, '#d9f99d', '#84cc16', '#3f6212');
-    paintBlob(cx + 12, baseY - 72, 16, 12, '#ecfccb', '#84cc16', '#3f6212');
-    paintBlob(cx, baseY - 82, 19, 13, '#fef9c3', '#a3e635', '#4d7c0f');
-    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 23, logicalH: 29 };
+    paintOrganicCluster(cx - 14, baseY - 70, 17, 11, '#d9f99d', '#84cc16', '#3f6212', 11 + v);
+    paintOrganicCluster(cx + 13, baseY - 74, 17, 11, '#ecfccb', '#84cc16', '#3f6212', 12 + v);
+    paintOrganicCluster(cx + 1, baseY - 84, 20, 13, '#fef9c3', '#a3e635', '#4d7c0f', 13 + v);
+    const entry: PixelStampEntry = { canvas, anchorX: cx, anchorY: baseY, logicalW: 24, logicalH: 30 };
     WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
     return entry;
   }
+
+  // Gnarled Painted Trunk with Flared Roots & Bark Ridges
+  const trunkH = kind === 'coconut' ? 78 : kind === 'banana' ? 42 : 54;
+  const trunkW = kind === 'banyan' ? 18 : 13;
+  const lean = kind === 'coconut' ? (v === 1 ? -15 : 15) : (v - 1) * 3;
 
   const tGrad = ctx.createLinearGradient(cx - trunkW, baseY - trunkH, cx + trunkW, baseY);
-  tGrad.addColorStop(0, '#b5845a');
-  tGrad.addColorStop(0.55, '#7c5134');
-  tGrad.addColorStop(1, '#4a3026');
+  tGrad.addColorStop(0, '#c08e62');
+  tGrad.addColorStop(0.52, '#7c5134');
+  tGrad.addColorStop(1, '#442b21');
   ctx.fillStyle = tGrad;
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 2.0;
+  ctx.lineWidth = 1.9;
   ctx.beginPath();
-  ctx.moveTo(cx - trunkW * 0.78, baseY);
-  ctx.quadraticCurveTo(cx - trunkW * 0.4 + lean * 0.5, baseY - trunkH * 0.5, cx - trunkW * 0.35 + lean, baseY - trunkH);
-  ctx.lineTo(cx + trunkW * 0.35 + lean, baseY - trunkH);
-  ctx.quadraticCurveTo(cx + trunkW * 0.4 + lean * 0.5, baseY - trunkH * 0.5, cx + trunkW * 0.78, baseY);
+  // Flared organic roots anchoring into soil!
+  ctx.moveTo(cx - trunkW * 1.12, baseY + 1);
+  ctx.quadraticCurveTo(cx - trunkW * 0.62, baseY - 9, cx - trunkW * 0.44 + lean * 0.45, baseY - trunkH * 0.52);
+  ctx.quadraticCurveTo(cx - trunkW * 0.4 + lean * 0.85, baseY - trunkH * 0.85, cx - trunkW * 0.58 + lean, baseY - trunkH - 4);
+  ctx.lineTo(cx + trunkW * 0.58 + lean, baseY - trunkH - 4);
+  ctx.quadraticCurveTo(cx + trunkW * 0.4 + lean * 0.85, baseY - trunkH * 0.85, cx + trunkW * 0.44 + lean * 0.45, baseY - trunkH * 0.52);
+  ctx.quadraticCurveTo(cx + trunkW * 0.62, baseY - 9, cx + trunkW * 1.12, baseY + 1);
+  ctx.quadraticCurveTo(cx + trunkW * 0.35, baseY - 2.5, cx, baseY + 2);
+  ctx.quadraticCurveTo(cx - trunkW * 0.35, baseY - 2.5, cx - trunkW * 1.12, baseY + 1);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Lush Ghibli-style 32-bit watercolor foliage clusters
+  // Textured vertical bark grooves & moss patch at root collar
+  ctx.strokeStyle = 'rgba(42, 24, 18, 0.42)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(cx - 2 + lean * 0.2, baseY - 8);
+  ctx.quadraticCurveTo(cx - 3 + lean * 0.5, baseY - trunkH * 0.5, cx - 1 + lean * 0.8, baseY - trunkH + 6);
+  ctx.moveTo(cx + 3 + lean * 0.2, baseY - 6);
+  ctx.quadraticCurveTo(cx + 4 + lean * 0.5, baseY - trunkH * 0.45, cx + 2 + lean * 0.75, baseY - trunkH + 10);
+  ctx.stroke();
+
+  // Lush Botanical Foliage Palette
   const palettes = [
-    { hi: '#d9f99d', mid: '#4ade80', sh: '#1e6448' },
-    { hi: '#fef08a', mid: '#65a30d', sh: '#285234' },
-    { hi: '#a7f3d0', mid: '#34d399', sh: '#1b4f4a' },
+    { hi: '#d9f99d', mid: '#4ade80', sh: '#1b5e43' },
+    { hi: '#fef08a', mid: '#65a30d', sh: '#264d2f' },
+    { hi: '#a7f3d0', mid: '#34d399', sh: '#174a45' },
   ];
   const pal = palettes[v];
   const crownX = cx + lean;
   const crownY = baseY - trunkH - 8;
 
   if (kind === 'coconut' || kind === 'banana') {
-    const frondCount = kind === 'coconut' ? 6 : 5;
-    for (let i = 0; i < frondCount; i++) {
-      const ang = -Math.PI * 0.92 + (i / (frondCount - 1)) * Math.PI * 1.1;
-      const fx = crownX + Math.cos(ang) * 28;
-      const fy = crownY + Math.sin(ang) * 14 + 6;
-      paintBlob((crownX + fx) * 0.5, (crownY + fy) * 0.5 - 4, 16, 7, pal.hi, pal.mid, pal.sh);
+    // Sweeping arched serrated palm/banana fronds with golden midribs!
+    const frondAngles =
+      kind === 'coconut'
+        ? [-2.85, -2.25, -1.55, -0.75, -0.15, 0.45]
+        : [-2.65, -2.0, -1.35, -0.65, 0.1];
+    for (let i = 0; i < frondAngles.length; i++) {
+      const ang = frondAngles[i];
+      const len = kind === 'coconut' ? 38 : 32;
+      const tipX = crownX + Math.cos(ang) * len;
+      const tipY = crownY + Math.sin(ang) * len * 0.55 + 14;
+      const ctrlX = crownX + Math.cos(ang) * len * 0.58;
+      const ctrlY = crownY + Math.sin(ang) * len * 0.58 - 10;
+      const fGrad = ctx.createLinearGradient(crownX, crownY, tipX, tipY);
+      fGrad.addColorStop(0, pal.hi);
+      fGrad.addColorStop(0.55, pal.mid);
+      fGrad.addColorStop(1, pal.sh);
+      ctx.fillStyle = fGrad;
+      ctx.strokeStyle = 'rgba(38, 30, 34, 0.52)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(crownX, crownY);
+      ctx.quadraticCurveTo(ctrlX - Math.sin(ang) * 7, ctrlY + Math.cos(ang) * 7, tipX, tipY);
+      ctx.quadraticCurveTo(ctrlX + Math.sin(ang) * 7, ctrlY - Math.cos(ang) * 7, crownX, crownY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Central sunlit frond midrib
+      ctx.strokeStyle = 'rgba(254, 249, 195, 0.65)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(crownX, crownY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+      ctx.stroke();
     }
-    paintBlob(crownX, crownY - 6, 15, 11, pal.hi, pal.mid, pal.sh);
+    if (kind === 'coconut') {
+      for (const [cxo, cyo] of [[-4, 4], [4, 5], [0, 8]]) {
+        ctx.fillStyle = '#78350f';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(crownX + cxo, crownY + cyo, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
   } else if (kind === 'banyan') {
-    paintBlob(crownX - 28, crownY + 4, 24, 18, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX + 28, crownY + 6, 23, 17, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX, crownY + 8, 28, 20, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX - 18, crownY - 12, 24, 18, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX + 18, crownY - 10, 23, 18, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX, crownY - 22, 26, 19, '#fef9c3', pal.hi, pal.mid);
+    // Hanging tropical banyan aerial roots descending from wide canopy!
+    ctx.strokeStyle = 'rgba(110, 78, 52, 0.65)';
+    ctx.lineWidth = 1.6;
+    for (const [vx, vh] of [[-26, 36], [-16, 44], [18, 42], [28, 32]]) {
+      ctx.beginPath();
+      ctx.moveTo(crownX + vx, crownY + 8);
+      ctx.quadraticCurveTo(crownX + vx + (vx < 0 ? -3 : 3), crownY + vh * 0.5, crownX + vx, crownY + vh);
+      ctx.stroke();
+    }
+    paintOrganicCluster(crownX - 30, crownY + 5, 25, 18, pal.mid, pal.sh, '#12382b', 21 + v);
+    paintOrganicCluster(crownX + 30, crownY + 6, 24, 18, pal.mid, pal.sh, '#12382b', 22 + v);
+    paintOrganicCluster(crownX, crownY + 8, 30, 20, pal.hi, pal.mid, pal.sh, 23 + v);
+    paintOrganicCluster(crownX - 19, crownY - 12, 24, 18, pal.hi, pal.mid, pal.sh, 24 + v);
+    paintOrganicCluster(crownX + 19, crownY - 11, 24, 18, pal.hi, pal.mid, pal.sh, 25 + v);
+    paintOrganicCluster(crownX - 2, crownY - 24, 26, 18, '#fef9c3', pal.hi, pal.mid, 26 + v);
   } else {
-    paintBlob(crownX - 20, crownY + 4, 20, 15, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX + 20, crownY + 5, 20, 15, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX, crownY + 6, 23, 16, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX - 11, crownY - 12, 19, 15, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX + 11, crownY - 11, 19, 15, pal.hi, pal.mid, pal.sh);
-    paintBlob(crownX, crownY - 22, 20, 15, '#fef9c3', pal.hi, pal.mid);
+    paintOrganicCluster(crownX - 21, crownY + 5, 21, 15, pal.mid, pal.sh, '#12382b', 31 + v);
+    paintOrganicCluster(crownX + 21, crownY + 6, 21, 15, pal.mid, pal.sh, '#12382b', 32 + v);
+    paintOrganicCluster(crownX, crownY + 6, 24, 16, pal.hi, pal.mid, pal.sh, 33 + v);
+    paintOrganicCluster(crownX - 12, crownY - 12, 19, 15, pal.hi, pal.mid, pal.sh, 34 + v);
+    paintOrganicCluster(crownX + 12, crownY - 11, 19, 15, pal.hi, pal.mid, pal.sh, 35 + v);
+    paintOrganicCluster(crownX - 1, crownY - 23, 20, 15, '#fef9c3', pal.hi, pal.mid, 36 + v);
   }
 
   const entry: PixelStampEntry = {
     canvas,
     anchorX: cx,
     anchorY: baseY,
-    logicalW: kind === 'banyan' ? 35 : 29,
-    logicalH: kind === 'banyan' ? 35 : 33,
+    logicalW: kind === 'banyan' ? 37 : 31,
+    logicalH: kind === 'banyan' ? 37 : 34.5,
   };
   WATERCOLOR_TREE_STAMP_CACHE.set(key, entry);
   return entry;
@@ -929,17 +1069,18 @@ export function drawDistinctLootContainer2D(
     rectPx(ctx, px - 3.0 * s, py - 4.2 * s, 2.2 * s, 1, '#facc15');
     topLabelY = 0.62;
   } else {
-    // Braced Military / Wooden Supply Crate with iron corner bands & diagonal bracing
+    // Braced Military / Wooden Supply Crate with beveled overhanging lid, diagonal timber slats & iron corner clasps!
     const isMilitary =
       c.zone === 'Pos Keamanan' || nameLower.includes('militer') || nameLower.includes('amunisi');
+    const crateTopH = searched ? 0.52 : 0.64;
     drawIsoBox(
       ctx,
-      c.x - 0.46,
-      c.z - 0.42,
-      c.x + 0.46,
-      c.z + 0.42,
+      c.x - 0.44,
+      c.z - 0.4,
+      c.x + 0.44,
+      c.z + 0.4,
       0,
-      searched ? 0.56 : 0.68,
+      crateTopH,
       camX,
       camZ,
       bufferW,
@@ -950,11 +1091,37 @@ export function drawDistinctLootContainer2D(
       isMilitary ? '#2b3623' : '#6b3410',
       outline
     );
-    const lidPt = worldToIsoPixel(c.x, searched ? 0.58 : 0.7, c.z, camX, camZ, bufferW, bufferH, zoom);
-    // Steel latch band & stencil stripe across lid
-    rectPx(ctx, lidPt.px - 4.2 * s, lidPt.py - 0.5 * s, 8.4 * s, 1.2 * s, isMilitary ? '#facc15' : '#451a03');
-    rectPx(ctx, lidPt.px - 1.2 * s, lidPt.py + 1.8 * s, 2.4 * s, 1.4 * s, '#94a3b8', '#090c0a');
-    topLabelY = 0.8;
+    // Slightly wider overhanging crate lid rim for authentic non-cube silhouette
+    drawIsoBox(
+      ctx,
+      c.x - 0.48,
+      c.z - 0.44,
+      c.x + 0.48,
+      c.z + 0.44,
+      crateTopH,
+      crateTopH + 0.1,
+      camX,
+      camZ,
+      bufferW,
+      bufferH,
+      zoom,
+      isMilitary ? '#5c6e4b' : searched ? '#9e6a3e' : '#d68945',
+      isMilitary ? '#455438' : '#a1531a',
+      isMilitary ? '#313d28' : '#783a0f',
+      outline
+    );
+    const lidPt = worldToIsoPixel(c.x, crateTopH + 0.11, c.z, camX, camZ, bufferW, bufferH, zoom);
+    const frontFacePt = worldToIsoPixel(c.x + 0.08, crateTopH * 0.5, c.z + 0.4, camX, camZ, bufferW, bufferH, zoom);
+    // Steel latch clasp + stencil stripe + diagonal wooden crate brace on front face
+    rectPx(ctx, lidPt.px - 4.2 * s, lidPt.py - 0.4 * s, 8.4 * s, 1.1 * s, isMilitary ? '#facc15' : '#451a03');
+    rectPx(ctx, lidPt.px - 1.2 * s, lidPt.py + 2.0 * s, 2.4 * s, 1.5 * s, '#94a3b8', '#090c0a');
+    ctx.strokeStyle = isMilitary ? '#1f291a' : '#451a03';
+    ctx.lineWidth = Math.max(1, 1.15 * s);
+    ctx.beginPath();
+    ctx.moveTo(frontFacePt.px - 3.2 * s, frontFacePt.py - 2.0 * s);
+    ctx.lineTo(frontFacePt.px + 2.4 * s, frontFacePt.py + 2.4 * s);
+    ctx.stroke();
+    topLabelY = 0.85;
   }
 
   const labelPt = worldToIsoPixel(c.x, topLabelY, c.z, camX, camZ, bufferW, bufferH, zoom);

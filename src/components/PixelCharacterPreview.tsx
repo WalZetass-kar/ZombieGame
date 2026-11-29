@@ -238,92 +238,247 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
           fillPixelRect(ctx, w - 44, 18, 5, 4, '#dc2626');
         }
 
+        // Distant atmospheric mountain/hill ridge behind the ruined skyline (depth parallax!)
+        ctx.fillStyle =
+          spriteMode === 'watercolor'
+            ? 'rgba(56, 48, 72, 0.42)'
+            : spriteMode === 'anime'
+            ? 'rgba(30, 22, 62, 0.62)'
+            : 'rgba(14, 18, 22, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY);
+        ctx.quadraticCurveTo(w * 0.16, horizonY - 48, w * 0.36, horizonY - 24);
+        ctx.quadraticCurveTo(w * 0.56, horizonY - 56, w * 0.78, horizonY - 30);
+        ctx.quadraticCurveTo(w * 0.9, horizonY - 46, w, horizonY - 18);
+        ctx.lineTo(w, horizonY);
+        ctx.closePath();
+        ctx.fill();
+
         const skyline = [
-          [4, 42, 26],
-          [28, 58, 22],
-          [52, 34, 28],
-          [84, 50, 22],
-          [112, 28, 20],
-          [w - 118, 38, 24],
-          [w - 92, 62, 28],
-          [w - 60, 40, 26],
-          [w - 30, 52, 26],
-        ];
-        for (const [bx, bh, bw] of skyline) {
-          fillPixelRect(ctx, bx, horizonY - bh, bw, bh, '#0f1314', '#080a0b');
-          ctx.fillStyle = '#1c1518';
-          ctx.fillRect(bx + 5, horizonY - bh, 6, 5);
-          ctx.fillRect(bx + bw - 9, horizonY - bh + 2, 5, 4);
-          ctx.fillStyle = '#472914';
-          ctx.fillRect(bx + 5, horizonY - bh + 11, 3, 3);
-          ctx.fillRect(bx + 12, horizonY - bh + 19, 3, 3);
+          [4, 46, 28, true],
+          [30, 62, 24, false],
+          [54, 36, 30, true],
+          [86, 52, 24, false],
+          [112, 30, 22, true],
+          [w - 122, 42, 26, false],
+          [w - 94, 66, 30, true],
+          [w - 60, 44, 28, false],
+          [w - 30, 56, 28, true],
+        ] as const;
+        for (const [bx, bh, bw, cracked] of skyline) {
+          const bGrad = ctx.createLinearGradient(bx, horizonY - bh, bx, horizonY);
+          bGrad.addColorStop(0, '#181e24');
+          bGrad.addColorStop(1, '#0b0e11');
+          ctx.fillStyle = bGrad;
+          ctx.beginPath();
+          ctx.moveTo(bx, horizonY);
+          ctx.lineTo(bx, horizonY - bh + (cracked ? 4 : 0));
+          if (cracked) {
+            ctx.lineTo(bx + bw * 0.28, horizonY - bh - 2);
+            ctx.lineTo(bx + bw * 0.52, horizonY - bh + 7);
+            ctx.lineTo(bx + bw * 0.76, horizonY - bh + 2);
+          }
+          ctx.lineTo(bx + bw, horizonY - bh + (cracked ? 5 : 0));
+          ctx.lineTo(bx + bw, horizonY);
+          ctx.closePath();
+          ctx.fill();
+          // Subtle lit/broken windows + rim highlight
+          ctx.fillStyle = 'rgba(255, 220, 175, 0.14)';
+          ctx.fillRect(bx + 1, horizonY - bh + 5, 1, bh - 5);
+          ctx.fillStyle = '#5c3317';
+          ctx.fillRect(bx + 5, horizonY - bh + 13, 3, 3);
+          ctx.fillRect(bx + 13, horizonY - bh + 22, 3, 3);
+          if (bw >= 26) ctx.fillRect(bx + 19, horizonY - bh + 15, 3, 2);
+        }
+
+        // Swaying foliage ridge along distant horizon to break harsh horizontal seam
+        const bushSway = Math.sin(now * 0.002) * 2.2;
+        ctx.fillStyle = '#121c15';
+        for (let bx = 18; bx < w; bx += 38) {
+          ctx.beginPath();
+          ctx.ellipse(bx + bushSway * 0.5, horizonY + 1, 18 + (bx % 9), 7 + (bx % 5), 0, 0, Math.PI * 2);
+          ctx.fill();
         }
 
         const mastX = Math.round(w * 0.68);
-        ctx.fillStyle = '#161b1d';
-        ctx.fillRect(mastX, horizonY - 68, 2, 68);
-        ctx.fillRect(mastX - 5, horizonY - 56, 12, 1);
-        ctx.fillRect(mastX - 3, horizonY - 44, 8, 1);
-        if (Math.sin(now * 0.004) > 0.25) {
-          ctx.fillStyle = '#dc2626';
-          ctx.fillRect(mastX, horizonY - 70, 2, 2);
+        ctx.strokeStyle = '#182026';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(mastX, horizonY);
+        ctx.lineTo(mastX, horizonY - 70);
+        ctx.moveTo(mastX - 6, horizonY - 56);
+        ctx.lineTo(mastX + 6, horizonY - 56);
+        ctx.moveTo(mastX - 4, horizonY - 44);
+        ctx.lineTo(mastX + 4, horizonY - 44);
+        ctx.stroke();
+        // Diagonal guide wires
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(mastX, horizonY - 62);
+        ctx.lineTo(mastX - 24, horizonY);
+        ctx.moveTo(mastX, horizonY - 62);
+        ctx.lineTo(mastX + 24, horizonY);
+        ctx.stroke();
+        if (Math.sin(now * 0.004) > 0.2) {
+          const bGlow = ctx.createRadialGradient(mastX, horizonY - 71, 0.5, mastX, horizonY - 71, 8);
+          bGlow.addColorStop(0, 'rgba(248, 113, 113, 0.95)');
+          bGlow.addColorStop(1, 'rgba(220, 38, 38, 0)');
+          ctx.fillStyle = bGlow;
+          ctx.beginPath();
+          ctx.arc(mastX, horizonY - 71, 8, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
-      ctx.fillStyle = '#141916';
+      // Ground plane with soft depth gradient & weathered cracked road surface (not flat black-green!)
+      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+      if (spriteMode === 'watercolor') {
+        groundGrad.addColorStop(0, '#2a3629');
+        groundGrad.addColorStop(0.45, '#1f2b22');
+        groundGrad.addColorStop(1, '#141c18');
+      } else if (spriteMode === 'style_3d') {
+        groundGrad.addColorStop(0, '#1e2936');
+        groundGrad.addColorStop(0.4, '#151e28');
+        groundGrad.addColorStop(1, '#0d141c');
+      } else {
+        groundGrad.addColorStop(0, '#1f2822');
+        groundGrad.addColorStop(0.45, '#161c18');
+        groundGrad.addColorStop(1, '#0f1311');
+      }
+      ctx.fillStyle = groundGrad;
       ctx.fillRect(0, horizonY, w, h - horizonY);
-      ctx.fillStyle = '#1d2420';
-      ctx.fillRect(0, horizonY, w, 9);
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+      // Subtle atmospheric horizon mist band softening sky-to-ground transition
+      const mistGrad = ctx.createLinearGradient(0, horizonY - 10, 0, horizonY + 18);
+      mistGrad.addColorStop(0, 'rgba(255, 232, 200, 0)');
+      mistGrad.addColorStop(0.45, 'rgba(255, 224, 190, 0.1)');
+      mistGrad.addColorStop(1, 'rgba(20, 26, 22, 0)');
+      ctx.fillStyle = mistGrad;
+      ctx.fillRect(0, horizonY - 10, w, 28);
+
+      // Subtle isometric tactical floor grid (softer & faded toward horizon)
+      ctx.strokeStyle = 'rgba(255,255,255,0.035)';
       ctx.lineWidth = 1;
-      for (let gx = -h; gx < w + h; gx += 24) {
+      for (let gx = -h; gx < w + h; gx += 28) {
         ctx.beginPath();
-        ctx.moveTo(gx, horizonY);
-        ctx.lineTo(gx - 42, h);
+        ctx.moveTo(gx, horizonY + 4);
+        ctx.lineTo(gx - 46, h);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(gx, horizonY);
-        ctx.lineTo(gx + 42, h);
+        ctx.moveTo(gx, horizonY + 4);
+        ctx.lineTo(gx + 46, h);
         ctx.stroke();
       }
 
       if (variant === 'diorama') {
-        fillPixelRect(ctx, 6, horizonY - 34, 58, 54, '#2c2723', '#090b0a');
-        fillPixelRect(ctx, 10, horizonY - 30, 50, 9, '#5e1a1a', '#090b0a');
-        fillPixelRect(ctx, 14, horizonY - 16, 18, 20, '#0f1214', '#090b0a');
-        fillPixelRect(ctx, 15, horizonY - 12, 16, 3, '#6b4222');
-        fillPixelRect(ctx, 14, horizonY - 4, 18, 3, '#57341a');
-        fillPixelRect(ctx, 12, horizonY + 18, 8, 4, '#3a3a37', '#090b0a');
-        fillPixelRect(ctx, 50, horizonY + 16, 6, 4, '#2f322e', '#090b0a');
+        // Detailed weathered roadside shelter/warung facade on left with sloped awning & boarded planks
+        ctx.save();
+        const wallGrad = ctx.createLinearGradient(6, horizonY - 36, 66, horizonY + 20);
+        wallGrad.addColorStop(0, '#3d352e');
+        wallGrad.addColorStop(1, '#1e1a17');
+        ctx.fillStyle = wallGrad;
+        ctx.strokeStyle = '#090b0a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(6, horizonY - 34, 60, 54, 2);
+        ctx.fill();
+        ctx.stroke();
+        // Corrugated rusted red awning roof
+        ctx.fillStyle = '#6b2220';
+        ctx.beginPath();
+        ctx.moveTo(4, horizonY - 32);
+        ctx.lineTo(68, horizonY - 32);
+        ctx.lineTo(72, horizonY - 22);
+        ctx.lineTo(2, horizonY - 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Boarded window with diagonal timber planks
+        ctx.fillStyle = '#0d1012';
+        ctx.fillRect(14, horizonY - 16, 20, 21);
+        ctx.fillStyle = '#7c4e28';
+        ctx.fillRect(13, horizonY - 12, 22, 3.5);
+        ctx.fillRect(14, horizonY - 4, 20, 3.5);
+        ctx.restore();
 
-        const carX = w - 82;
-        const carY = horizonY + 10;
-        fillPixelRect(ctx, carX + 4, carY + 17, 64, 5, 'rgba(0,0,0,0.45)');
-        fillPixelRect(ctx, carX, carY + 5, 66, 13, '#2d3742', '#090b0a');
-        fillPixelRect(ctx, carX + 10, carY - 6, 30, 11, '#3b4856', '#090b0a');
-        fillPixelRect(ctx, carX + 14, carY - 4, 16, 6, '#111820');
-        ctx.fillStyle = '#6b341b';
-        ctx.fillRect(carX + 4, carY + 10, 12, 4);
-        ctx.fillRect(carX + 44, carY + 8, 14, 5);
-        fillPixelRect(ctx, carX + 9, carY + 14, 10, 8, '#141517', '#090b0a');
-        fillPixelRect(ctx, carX + 47, carY + 14, 10, 8, '#141517', '#090b0a');
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(carX + 12, carY + 17, 4, 3);
-        ctx.fillRect(carX + 50, carY + 17, 4, 3);
-
-        for (let s = 0; s < 4; s++) {
-          const phase = (now * 0.0009 + s * 0.25) % 1;
-          const sx = carX + 52 + Math.sin(phase * 5 + s) * 5;
-          const sy = carY - 1 - phase * 34;
-          ctx.fillStyle = `rgba(148, 158, 168, ${(1 - phase) * 0.34})`;
-          ctx.fillRect(
-            Math.round(sx),
-            Math.round(sy),
-            Math.round(5 + phase * 8),
-            Math.round(4 + phase * 5)
-          );
+        // Sculpted ruined sedan on right (sloped hood/windshield, wheel arches, rust patches & curved smoke!)
+        const carX = w - 92;
+        const carY = horizonY + 9;
+        ctx.save();
+        // Soft grounded shadow under car
+        ctx.fillStyle = 'rgba(0,0,0,0.48)';
+        ctx.beginPath();
+        ctx.ellipse(carX + 38, carY + 21, 39, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Sloped sedan body silhouette
+        const carGrad = ctx.createLinearGradient(carX, carY - 8, carX, carY + 19);
+        carGrad.addColorStop(0, '#4a5a6b');
+        carGrad.addColorStop(0.55, '#2f3b47');
+        carGrad.addColorStop(1, '#1b222a');
+        ctx.fillStyle = carGrad;
+        ctx.strokeStyle = '#0a0d10';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(carX + 2, carY + 17);
+        ctx.lineTo(carX + 2, carY + 8);
+        ctx.quadraticCurveTo(carX + 6, carY + 5, carX + 16, carY + 4);
+        ctx.lineTo(carX + 25, carY - 7);
+        ctx.lineTo(carX + 52, carY - 7);
+        ctx.lineTo(carX + 61, carY + 4);
+        ctx.quadraticCurveTo(carX + 74, carY + 5, carX + 76, carY + 11);
+        ctx.lineTo(carX + 75, carY + 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Sloped cracked windshield & side window glass reflection
+        ctx.fillStyle = '#111a24';
+        ctx.beginPath();
+        ctx.moveTo(carX + 27, carY - 4);
+        ctx.lineTo(carX + 49, carY - 4);
+        ctx.lineTo(carX + 56, carY + 4);
+        ctx.lineTo(carX + 20, carY + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 197, 232, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(carX + 28, carY - 2);
+        ctx.lineTo(carX + 35, carY + 3);
+        ctx.moveTo(carX + 41, carY - 2);
+        ctx.lineTo(carX + 46, carY + 3);
+        ctx.stroke();
+        // Rust streak on fender + broken amber headlight
+        ctx.fillStyle = 'rgba(130, 62, 28, 0.65)';
+        ctx.beginPath();
+        ctx.ellipse(carX + 64, carY + 10, 7, 2.8, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        // Rounded rubber tires with metallic hubcaps
+        for (const wx of [carX + 16, carX + 58]) {
+          ctx.fillStyle = '#111316';
+          ctx.strokeStyle = '#07080a';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(wx, carY + 17, 6.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#64748b';
+          ctx.beginPath();
+          ctx.arc(wx, carY + 17, 2.7, 0, Math.PI * 2);
+          ctx.fill();
         }
+        // Soft billowing circular smoke plumes curling from damaged hood
+        for (let s = 0; s < 5; s++) {
+          const sp = (now * 0.00075 + s * 0.2) % 1;
+          const sx = carX + 64 + Math.sin(sp * 5.2 + s * 1.4) * (4 + sp * 7);
+          const sy = carY + 2 - sp * 38;
+          const sr = 4.2 + sp * 9.5;
+          ctx.fillStyle = `rgba(176, 188, 198, ${(1 - sp) * 0.26})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
 
         const z1X = Math.round(w * 0.25 + Math.sin(now * 0.0007) * 16);
         const z2X = Math.round(w * 0.72 + Math.cos(now * 0.00055) * 14);
@@ -413,20 +568,60 @@ export const PixelCharacterPreview: React.FC<PixelCharacterPreviewProps> = ({
 
         const fireX = Math.round(w * 0.27);
         const fireY = Math.round(h * 0.84);
-        const fireFlicker = Math.sin(now * 0.015) * 2;
-        const fireGlow = ctx.createRadialGradient(fireX, fireY - 10, 2, fireX, fireY - 10, 48 + fireFlicker);
-        fireGlow.addColorStop(0, 'rgba(234, 88, 12, 0.32)');
+        const fireFlicker = Math.sin(now * 0.015) * 2.2;
+        const fireSway = Math.cos(now * 0.019) * 1.8;
+        const fireGlow = ctx.createRadialGradient(fireX, fireY - 12, 2, fireX, fireY - 12, 62 + fireFlicker * 2);
+        fireGlow.addColorStop(0, 'rgba(249, 115, 22, 0.36)');
+        fireGlow.addColorStop(0.55, 'rgba(234, 88, 12, 0.14)');
         fireGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
         ctx.fillStyle = fireGlow;
-        ctx.fillRect(fireX - 52, fireY - 60, 104, 104);
+        ctx.fillRect(fireX - 66, fireY - 78, 132, 132);
 
-        fillPixelRect(ctx, fireX - 7, fireY - 14, 14, 15, '#3b3936', '#090b0a');
-        ctx.fillStyle = '#57534e';
-        ctx.fillRect(fireX - 6, fireY - 10, 12, 1);
-        ctx.fillRect(fireX - 6, fireY - 5, 12, 1);
-        fillPixelRect(ctx, fireX - 5, fireY - 22 - fireFlicker * 0.6, 10, 9 + fireFlicker * 0.6, '#ea580c');
-        fillPixelRect(ctx, fireX - 3, fireY - 19 - fireFlicker * 0.4, 6, 6, '#facc15');
-        fillPixelRect(ctx, fireX - 1, fireY - 17, 2, 3, '#fef9c3');
+        // Grounded steel fire barrel with corrugated ribs & rounded rim
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(fireX, fireY + 2, 10, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const barrelGrad = ctx.createLinearGradient(fireX - 8, fireY - 15, fireX + 8, fireY);
+        barrelGrad.addColorStop(0, '#57534e');
+        barrelGrad.addColorStop(0.5, '#3b3733');
+        barrelGrad.addColorStop(1, '#1c1917');
+        ctx.fillStyle = barrelGrad;
+        ctx.strokeStyle = '#090b0a';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(fireX - 7.5, fireY - 15, 15, 16, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#78716c';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(fireX - 7, fireY - 10);
+        ctx.lineTo(fireX + 7, fireY - 10);
+        ctx.moveTo(fireX - 7, fireY - 5);
+        ctx.lineTo(fireX + 7, fireY - 5);
+        ctx.stroke();
+        // Smooth organic dancing teardrop flames (outer orange + mid gold + hot white-yellow core)
+        ctx.fillStyle = '#ea580c';
+        ctx.beginPath();
+        ctx.moveTo(fireX - 6, fireY - 14);
+        ctx.quadraticCurveTo(fireX - 7 + fireSway * 0.4, fireY - 22, fireX + fireSway, fireY - 27 - fireFlicker);
+        ctx.quadraticCurveTo(fireX + 7 + fireSway * 0.4, fireY - 22, fireX + 6, fireY - 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.moveTo(fireX - 3.8, fireY - 14);
+        ctx.quadraticCurveTo(fireX - 4, fireY - 20, fireX + fireSway * 0.65, fireY - 23 - fireFlicker * 0.6);
+        ctx.quadraticCurveTo(fireX + 4, fireY - 20, fireX + 3.8, fireY - 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.ellipse(fireX + fireSway * 0.25, fireY - 16.5, 2.1, 3.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       const charX = Math.round(w * (variant === 'studio' ? 0.5 : 0.52));

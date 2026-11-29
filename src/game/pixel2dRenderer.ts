@@ -412,6 +412,21 @@ function drawIsoBox(
 
   const heightUnits = topY - bottomY;
 
+  // Ground contact ambient occlusion under ALL ground-resting walls, crates & furniture!
+  if (bottomY <= 0.05 && heightUnits >= 0.22) {
+    const aoPad = Math.max(1.5, Math.min(4.5, 2.2 * zoom));
+    ctx.beginPath();
+    ctx.moveTo(bLeft.px - aoPad, bLeft.py + aoPad * 0.45);
+    ctx.lineTo(bFront.px, bFront.py + aoPad * 0.95);
+    ctx.lineTo(bRight.px + aoPad, bRight.py + aoPad * 0.45);
+    ctx.lineTo(bRight.px, bRight.py);
+    ctx.lineTo(bFront.px, bFront.py);
+    ctx.lineTo(bLeft.px, bLeft.py);
+    ctx.closePath();
+    ctx.fillStyle = activeArtStyle === 'watercolor' ? 'rgba(28, 22, 42, 0.26)' : 'rgba(6, 10, 14, 0.34)';
+    ctx.fill();
+  }
+
   // STYLE 3D: Volumetric directional 3D ground cast shadow beside walls/structures!
   if (activeArtStyle === 'style_3d' && bottomY <= 0.05 && heightUnits >= 0.35) {
     const shOffX = Math.round(heightUnits * 5.2 * zoom);
@@ -436,16 +451,29 @@ function drawIsoBox(
   ctx.fillStyle = leftColor;
   ctx.fill();
   if (activeArtStyle === 'watercolor') {
-    ctx.fillStyle = 'rgba(255, 246, 224, 0.16)';
+    const wcL = ctx.createLinearGradient(tLeft.px, tLeft.py, bFront.px, bFront.py);
+    wcL.addColorStop(0, 'rgba(255, 248, 226, 0.22)');
+    wcL.addColorStop(0.75, 'rgba(255, 246, 224, 0.06)');
+    wcL.addColorStop(1, 'rgba(38, 32, 56, 0.18)');
+    ctx.fillStyle = wcL;
     ctx.fill();
   } else if (activeArtStyle === 'style_3d') {
     const lGrad = ctx.createLinearGradient(tLeft.px, tLeft.py, bFront.px, bFront.py);
-    lGrad.addColorStop(0, 'rgba(255, 252, 242, 0.22)');
-    lGrad.addColorStop(1, 'rgba(10, 14, 26, 0.18)');
+    lGrad.addColorStop(0, 'rgba(255, 252, 242, 0.24)');
+    lGrad.addColorStop(0.6, 'rgba(255, 255, 255, 0.04)');
+    lGrad.addColorStop(1, 'rgba(10, 14, 26, 0.22)');
     ctx.fillStyle = lGrad;
     ctx.fill();
   } else if (activeArtStyle === 'anime') {
-    ctx.fillStyle = 'rgba(255, 250, 232, 0.12)';
+    ctx.fillStyle = 'rgba(255, 250, 232, 0.14)';
+    ctx.fill();
+  } else {
+    // Subtle vertical weathering gradient (brighter top sunlit edge, darker grounded base)
+    const defL = ctx.createLinearGradient(tLeft.px, tLeft.py, bLeft.px, bLeft.py);
+    defL.addColorStop(0, 'rgba(255, 252, 236, 0.12)');
+    defL.addColorStop(0.72, 'rgba(0, 0, 0, 0)');
+    defL.addColorStop(1, 'rgba(8, 12, 10, 0.24)');
+    ctx.fillStyle = defL;
     ctx.fill();
   }
 
@@ -459,17 +487,54 @@ function drawIsoBox(
   ctx.fillStyle = rightColor;
   ctx.fill();
   if (activeArtStyle === 'watercolor') {
-    ctx.fillStyle = 'rgba(34, 28, 62, 0.2)';
+    const wcR = ctx.createLinearGradient(tFront.px, tFront.py, bRight.px, bRight.py);
+    wcR.addColorStop(0, 'rgba(34, 28, 62, 0.14)');
+    wcR.addColorStop(1, 'rgba(22, 18, 46, 0.3)');
+    ctx.fillStyle = wcR;
     ctx.fill();
   } else if (activeArtStyle === 'style_3d') {
     const rGrad = ctx.createLinearGradient(tFront.px, tFront.py, bRight.px, bRight.py);
     rGrad.addColorStop(0, 'rgba(18, 22, 38, 0.18)');
-    rGrad.addColorStop(1, 'rgba(6, 10, 22, 0.36)');
+    rGrad.addColorStop(1, 'rgba(6, 10, 22, 0.38)');
     ctx.fillStyle = rGrad;
     ctx.fill();
   } else if (activeArtStyle === 'anime') {
     ctx.fillStyle = 'rgba(20, 18, 42, 0.22)';
     ctx.fill();
+  } else {
+    const defR = ctx.createLinearGradient(tFront.px, tFront.py, bFront.px, bFront.py);
+    defR.addColorStop(0, 'rgba(0, 0, 0, 0.04)');
+    defR.addColorStop(1, 'rgba(6, 10, 14, 0.28)');
+    ctx.fillStyle = defR;
+    ctx.fill();
+  }
+
+  // Perspective-aligned architectural plank / masonry seam lines & grounded baseboard weathering!
+  const facePxH = Math.abs(bFront.py - tFront.py);
+  if (facePxH >= 7) {
+    const courseCount = facePxH >= 18 ? 3 : 2;
+    ctx.beginPath();
+    for (let c = 1; c < courseCount; c++) {
+      const f = c / courseCount;
+      const ly0 = bLeft.py + (tLeft.py - bLeft.py) * f;
+      const fy0 = bFront.py + (tFront.py - bFront.py) * f;
+      const ry0 = bRight.py + (tRight.py - bRight.py) * f;
+      ctx.moveTo(bLeft.px, ly0);
+      ctx.lineTo(bFront.px, fy0);
+      ctx.lineTo(bRight.px, ry0);
+    }
+    ctx.strokeStyle =
+      activeArtStyle === 'watercolor' ? 'rgba(54, 38, 30, 0.22)' : 'rgba(8, 12, 14, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Subtle sunlit bevel along the front vertical corner (breaks flat polygonal look!)
+    ctx.beginPath();
+    ctx.moveTo(tFront.px - 0.8, tFront.py + 1);
+    ctx.lineTo(bFront.px - 0.8, bFront.py - 1);
+    ctx.strokeStyle = 'rgba(255, 252, 238, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   // Top face
@@ -483,6 +548,12 @@ function drawIsoBox(
   ctx.fill();
   if (activeArtStyle === 'watercolor' || activeArtStyle === 'style_3d' || activeArtStyle === 'chibi') {
     ctx.fillStyle = activeArtStyle === 'style_3d' ? 'rgba(255, 255, 255, 0.24)' : 'rgba(255, 250, 232, 0.16)';
+    ctx.fill();
+  } else {
+    const topGrad = ctx.createLinearGradient(tBack.px, tBack.py, tFront.px, tFront.py);
+    topGrad.addColorStop(0, 'rgba(255, 252, 238, 0.14)');
+    topGrad.addColorStop(1, 'rgba(0, 0, 0, 0.08)');
+    ctx.fillStyle = topGrad;
     ctx.fill();
   }
 
@@ -514,17 +585,20 @@ function drawIsoBox(
     ctx.lineWidth = activeArtStyle === 'anime' ? 1.25 : activeArtStyle === 'style_3d' ? 0.85 : 1;
     ctx.stroke();
 
-    if (activeArtStyle === 'style_3d' || activeArtStyle === 'anime' || activeArtStyle === 'watercolor') {
+    // Crisp sunlit top-edge rim highlight across all 32-bit & stylized modes
+    if (activeArtStyle !== 'custom_pixel') {
       ctx.beginPath();
       ctx.moveTo(tLeft.px, tLeft.py);
       ctx.lineTo(tFront.px, tFront.py);
       ctx.lineTo(tRight.px, tRight.py);
       ctx.strokeStyle =
         activeArtStyle === 'style_3d'
-          ? 'rgba(255, 255, 255, 0.48)'
+          ? 'rgba(255, 255, 255, 0.5)'
           : activeArtStyle === 'anime'
-          ? 'rgba(224, 242, 254, 0.36)'
-          : 'rgba(255, 252, 236, 0.32)';
+          ? 'rgba(224, 242, 254, 0.38)'
+          : activeArtStyle === 'watercolor'
+          ? 'rgba(255, 252, 236, 0.34)'
+          : 'rgba(255, 250, 232, 0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
     }
@@ -2861,27 +2935,52 @@ export function renderPixel2DWorld(
         pushBucket2(diamondFillBuckets, info.fill, px, py);
         if (info.roadCrosswalk) {
           pushRect4(groundRectBuckets, '#d6d3d1', px - Math.floor(halfTileW * 0.45), py - Math.floor(halfTileH * 0.45), Math.max(2, Math.floor(halfTileW * 0.9)), Math.max(2, Math.floor(halfTileH * 0.9)));
+          pushRect4(groundRectBuckets, 'rgba(28, 32, 36, 0.25)', px - 2, py, 3, 1);
         } else if (info.roadDash) {
-          pushRect4(groundRectBuckets, '#eab308', px - 1, py - 1, 3, 2);
+          pushRect4(groundRectBuckets, '#eab308', px - 2, py - 1, 4, 2);
+          pushRect4(groundRectBuckets, '#fef08a', px - 1, py - 1, 2, 1);
         } else if (info.roadDetail === 'crack') {
-          pushRect4(groundRectBuckets, '#181c20', px - 2, py, 3, 1);
-          pushRect4(groundRectBuckets, '#181c20', px, py + 1, 2, 1);
+          // Branching weathered asphalt cracks with tiny grass weeds poking through!
+          pushRect4(groundRectBuckets, '#14171c', px - 3, py - 1, 3, 1);
+          pushRect4(groundRectBuckets, '#14171c', px - 1, py, 3, 1);
+          pushRect4(groundRectBuckets, '#14171c', px + 1, py + 1, 2, 1);
+          if ((info.hash & 3) === 0) {
+            pushRect4(groundRectBuckets, '#4d7c2c', px - 1, py - 1, 1, 2);
+          }
         } else if (info.roadDetail === 'grate') {
-          pushRect4(groundRectBuckets, '#1e293b', px - 2, py - 1, 4, 2);
-          pushRect4(groundRectBuckets, '#64748b', px - 1, py - 1, 1, 2);
-          pushRect4(groundRectBuckets, '#64748b', px + 1, py - 1, 1, 2);
+          pushRect4(groundRectBuckets, '#1e293b', px - 3, py - 1, 6, 3);
+          pushRect4(groundRectBuckets, '#64748b', px - 2, py - 1, 1, 3);
+          pushRect4(groundRectBuckets, '#64748b', px, py - 1, 1, 3);
+          pushRect4(groundRectBuckets, '#64748b', px + 2, py - 1, 1, 3);
         } else if (info.roadDetail === 'pebble') {
-          pushRect4(groundRectBuckets, '#475569', px - 1, py, 2, 1);
+          pushRect4(groundRectBuckets, '#475569', px - 2, py, 2, 1);
+          pushRect4(groundRectBuckets, '#64748b', px + 1, py - 1, 1, 1);
+        } else if ((info.hash & 7) === 2) {
+          // Subtle asphalt tire wear scuff & oil smudge
+          pushRect4(groundRectBuckets, 'rgba(15, 19, 24, 0.28)', px - 3, py, 6, 2);
         }
         if (info.roadEdge) {
-          pushRect4(groundRectBuckets, '#4b5563', px - 2, py - 1, 4, 1);
+          pushRect4(groundRectBuckets, '#525b66', px - 3, py - 1, 6, 1);
+          if ((info.hash & 3) === 1) {
+            // Fallen dry leaves & roadside weed clump softening the rigid road border
+            pushRect4(groundRectBuckets, '#715b37', px + 1, py, 2, 1);
+            pushRect4(groundRectBuckets, '#4f7a32', px - 2, py - 2, 1, 2);
+          }
         }
       } else if (info.kind === 'sidewalk') {
         pushBucket2(diamondFillBuckets, info.fill, px, py);
         if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, py);
+        // Sidewalk concrete expansion joint + light top edge bevel
+        pushRect4(groundRectBuckets, 'rgba(255, 255, 255, 0.1)', px - 3, py - 2, 5, 1);
+        if ((info.hash & 7) === 3) {
+          pushRect4(groundRectBuckets, '#3f4752', px - 2, py, 4, 1);
+        } else if ((info.hash & 15) === 4) {
+          pushRect4(groundRectBuckets, '#5b7f36', px + 1, py - 1, 2, 1);
+        }
       } else if (info.kind === 'dirt') {
         pushBucket2(diamondFillBuckets, info.fill, px, py);
-        if ((info.hash & 7) === 0) pushRect4(groundRectBuckets, '#786048', px - 1, py, 2, 1);
+        if ((info.hash & 3) === 0) pushRect4(groundRectBuckets, '#786048', px - 2, py, 3, 1);
+        if ((info.hash & 7) === 3) pushRect4(groundRectBuckets, '#3e2d1e', px + 1, py + 1, 2, 1);
       } else if (info.kind === 'farm') {
         pushBucket2(diamondFillBuckets, info.fill, px, py);
         if (info.stroke) pushBucket2(diamondStrokeBuckets, info.stroke, px, py);
@@ -2896,18 +2995,32 @@ export function renderPixel2DWorld(
           pushRect4(groundRectBuckets, info.fill, px - halfTileW, py - halfTileH, halfTileW * 2, halfTileH * 2);
         }
         if (info.turfPatchColor) {
-          pushRect4(groundRectBuckets, info.turfPatchColor, px - 4, py - 2, 8, 4);
+          // Layered organic meadow turf cluster (breaks repetitive flat grass grid!)
+          pushRect4(groundRectBuckets, info.turfPatchColor, px - 6, py - 2, 12, 4);
+          pushRect4(groundRectBuckets, info.turfPatchColor, px - 3, py - 4, 7, 2);
         }
         if (info.grassBladeColor) {
           const bladeSway = swayLut[(tx * 3 + tz) & 7];
-          const bh = info.grassTall ? 3 : 2;
-          pushRect4(groundRectBuckets, info.grassBladeColor, px - 1 + bladeSway, py - bh + 1, 1, bh);
-          pushRect4(groundRectBuckets, info.grassBladeColor, px + 1 + bladeSway, py - bh, 1, bh);
+          const bh = info.grassTall ? 4 : 3;
+          // Natural fanned 3-blade swaying grass tuft instead of stiff vertical sticks
+          pushRect4(groundRectBuckets, '#223819', px - 2, py, 5, 1);
+          pushRect4(groundRectBuckets, info.grassBladeColor, px - 2 + bladeSway, py - bh + 1, 1, bh);
+          pushRect4(groundRectBuckets, info.grassBladeColor, px + bladeSway, py - bh, 1, bh + 1);
+          pushRect4(groundRectBuckets, info.grassBladeColor, px + 2 + bladeSway, py - bh + 1, 1, Math.max(2, bh - 1));
           if (info.grassTall) {
-            pushRect4(groundRectBuckets, '#65a30d', px + bladeSway, py - bh - 1, 1, 2);
+            pushRect4(groundRectBuckets, '#7cc043', px + bladeSway, py - bh - 1, 2, 2);
+          }
+          // Occasional tiny meadow wildflower bud (golden dandelion / white clover / violet petal)
+          if ((info.hash & 31) === 0) {
+            const flowerCol = (info.hash & 64) === 0 ? '#fde047' : (info.hash & 128) === 0 ? '#f8fafc' : '#e879f9';
+            pushRect4(groundRectBuckets, flowerCol, px + 2 + bladeSway, py - bh, 2, 2);
           }
         } else if ((info.hash & 15) === 1) {
-          pushRect4(groundRectBuckets, '#4a3b2c', px - 1, py, 2, 1);
+          // Scattered natural pebbles & fallen dry leaf litter
+          pushRect4(groundRectBuckets, '#5e4a35', px - 2, py, 3, 1);
+          pushRect4(groundRectBuckets, '#7c5d3b', px + 2, py - 1, 2, 1);
+        } else if ((info.hash & 15) === 6) {
+          pushRect4(groundRectBuckets, 'rgba(134, 198, 92, 0.22)', px - 3, py - 1, 6, 2);
         }
       }
     }
@@ -4608,17 +4721,61 @@ export function renderPixel2DWorld(
   }
 
   if (sim.weather !== 'Badai') {
-    const moteCount = isNight ? 18 : 10;
+    const moteCount = isNight ? 20 : 14;
     const tSec = now * 0.001;
     ctx.save();
     for (let m = 0; m < moteCount; m++) {
-      const mx = ((m * 97 + Math.sin(tSec * 0.7 + m * 1.3) * 28 + tSec * (isNight ? 4 : 9)) % bufferW + bufferW) % bufferW;
-      const my = ((m * 61 + Math.cos(tSec * 0.9 + m * 1.7) * 18) % bufferH + bufferH) % bufferH;
+      const mx = ((m * 97 + Math.sin(tSec * 0.7 + m * 1.3) * 28 + tSec * (isNight ? 4 : 11)) % bufferW + bufferW) % bufferW;
+      const my = ((m * 61 + Math.cos(tSec * 0.9 + m * 1.7) * 18 + tSec * (isNight ? 0 : 4.5)) % bufferH + bufferH) % bufferH;
       const blink = 0.35 + 0.65 * Math.abs(Math.sin(tSec * (isNight ? 2.6 : 1.1) + m));
-      ctx.globalAlpha = isNight ? blink * 0.85 : blink * 0.28;
+      ctx.globalAlpha = isNight ? blink * 0.85 : blink * 0.34;
       ctx.fillStyle = isNight ? (m % 2 === 0 ? '#fde047' : '#86efac') : '#fef9c3';
       ctx.fillRect(Math.round(mx), Math.round(my), isNight ? 2 : 1, isNight ? 2 : 1);
     }
+
+    // Gentle wind-drifting tropical leaves (adds living motion across the whole world!)
+    if (!isNight) {
+      for (let li = 0; li < 6; li++) {
+        const lx = ((li * 163 + tSec * (24 + li * 4) + Math.sin(tSec * 1.5 + li) * 16) % (bufferW + 40) + bufferW + 40) % (bufferW + 40) - 20;
+        const ly = ((li * 87 + tSec * (11 + (li % 3) * 3) + Math.cos(tSec * 2.1 + li * 1.7) * 10) % (bufferH + 30) + bufferH + 30) % (bufferH + 30) - 15;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(Math.sin(tSec * 2.4 + li * 2) * 0.9);
+        ctx.globalAlpha = 0.58;
+        ctx.fillStyle = li % 3 === 0 ? '#84cc16' : li % 3 === 1 ? '#4ade80' : '#d97706';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 2.8, 1.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Subtle diagonal warm sunlight shafts during clear daytime (gives lush depth & stops flat look!)
+  if (sim.weather === 'Cerah' && !isNight) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const rayAlpha = activeArtStyle === 'watercolor' ? 0.065 : activeArtStyle === 'style_3d' ? 0.075 : 0.045;
+    const drift = Math.sin(now * 0.0003) * 18;
+    const rayGrad = ctx.createLinearGradient(0, 0, bufferW * 0.65, bufferH * 0.85);
+    rayGrad.addColorStop(0, `rgba(255, 248, 212, ${rayAlpha})`);
+    rayGrad.addColorStop(1, 'rgba(255, 248, 212, 0)');
+    ctx.fillStyle = rayGrad;
+    ctx.beginPath();
+    ctx.moveTo(bufferW * 0.05 + drift, 0);
+    ctx.lineTo(bufferW * 0.28 + drift, 0);
+    ctx.lineTo(bufferW * 0.52 + drift, bufferH);
+    ctx.lineTo(bufferW * 0.24 + drift, bufferH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(bufferW * 0.56 - drift * 0.5, 0);
+    ctx.lineTo(bufferW * 0.74 - drift * 0.5, 0);
+    ctx.lineTo(bufferW * 0.94 - drift * 0.5, bufferH);
+    ctx.lineTo(bufferW * 0.72 - drift * 0.5, bufferH);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
