@@ -538,21 +538,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {screen !== 'landing' && <div className="relative z-10 h-1 sm:h-3 shrink-0" />}
 
-      {/* 1. REDESIGNED LANDING HERO SECTION */}
+      {/* 1. REDESIGNED LANDING HERO SECTION (Locked 1-Screen Responsive) */}
       {screen === 'landing' && !previewWorldOnly && (
         <main
           data-testid="stage-landing"
-          className="relative z-10 flex-1 min-h-0 flex items-center w-full max-w-6xl mx-auto safe-px sm:px-8 py-2 pointer-events-auto overflow-y-auto"
+          className="relative z-10 flex-1 min-h-0 flex items-center w-full max-w-6xl mx-auto safe-px sm:px-8 py-1.5 sm:py-2 pointer-events-auto overflow-hidden"
         >
-          <div className="w-full grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-center my-auto">
+          <div className="w-full grid grid-cols-1 md:grid-cols-12 gap-3 lg:gap-6 items-center">
             {/* Left Hero Column */}
-            <div className="md:col-span-7 space-y-2.5 sm:space-y-4">
+            <div className="md:col-span-7 space-y-2 sm:space-y-3.5">
               <div>
-                <h1 className="text-[clamp(2.75rem,10vw,5.25rem)] font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-white leading-[0.88]">
+                <h1 className="text-[clamp(2.25rem,9vw,5rem)] font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-white leading-[0.88]">
                   AFTERFALL
                 </h1>
-                <div className="flex items-center gap-3 mt-2">
-                  <div className="h-1 w-24 sm:w-36 bg-[#b91c1c]" />
+                <div className="flex items-center gap-2.5 mt-1.5">
+                  <div className="h-1 w-20 sm:w-36 bg-[#b91c1c]" />
                   <span className="text-[10px] sm:text-xs font-mono uppercase tracking-[0.2em] text-[#a8a29e] flex items-center gap-1.5">
                     <Shield className="w-3.5 h-3.5 text-[#dc2626] shrink-0" />
                     <span>2D Pixel Art Survival</span>
@@ -560,12 +560,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               </div>
 
-              <p className="text-xs sm:text-sm font-mono text-[#d6d3cd] max-w-xl leading-relaxed">
+              <p className="text-[11px] sm:text-sm font-mono text-[#d6d3cd] max-w-xl leading-snug sm:leading-relaxed line-clamp-3 sm:line-clamp-none">
                 Survive the collapse across ruined cities, hospitals, industrial zones, and wild forests. Scavenge gear, fortify your base, lead rescued survivors, and fight the infected solo or in real-time co-op.
               </p>
 
               {/* Primary Hero CTAs */}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
                 <GameButton
                   variant="primary"
                   size="lg"
@@ -630,20 +630,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Right Feature Strip (Clean Compact Cards — No Clutter) */}
-            <div className="md:col-span-5 grid grid-cols-2 gap-2 sm:gap-2.5">
+            {/* Right Feature Strip (Clean Compact Cards — Always fits 1 viewport) */}
+            <div className="md:col-span-5 grid grid-cols-2 gap-1.5 sm:gap-2.5 [@media(max-height:460px)]:hidden">
               {FEATURE_CARDS.map((feat) => {
                 const Icon = feat.icon;
                 return (
                   <div
                     key={feat.title}
-                    className="p-2.5 sm:p-3 bg-[#101512]/88 border border-[#28332a] rounded space-y-1"
+                    className="p-2 sm:p-3 bg-[#101512]/88 border border-[#28332a] rounded space-y-0.5 sm:space-y-1"
                   >
-                    <Icon className={`w-4 h-4 ${feat.accent}`} />
-                    <div className="text-xs sm:text-sm font-bold uppercase font-['Big_Shoulders_Display'] tracking-wide text-white leading-tight">
+                    <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${feat.accent}`} />
+                    <div className="text-[11px] sm:text-sm font-bold uppercase font-['Big_Shoulders_Display'] tracking-wide text-white leading-tight truncate">
                       {feat.title}
                     </div>
-                    <div className="text-[10px] sm:text-[11px] font-mono text-[#949e95] leading-snug">
+                    <div className="text-[9px] sm:text-[11px] font-mono text-[#949e95] leading-tight line-clamp-2">
                       {feat.desc}
                     </div>
                   </div>
@@ -654,22 +654,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </main>
       )}
 
-      {/* 2. MAIN MENU (Responsive: Compact 2-Col on Landscape Phones >=640px, Balanced Stack on Portrait <640px, Full Showcase on Desktop >=1024px) */}
+      {/* 2. MAIN MENU (Locked Single-Screen Responsive — Zero downward scroll on Mobile Portrait, Landscape & Desktop!) */}
       {screen === 'main_menu' && (
         <div
           data-testid="screen-main-menu"
-          className="relative z-10 flex-1 min-h-0 flex items-center w-full max-w-5xl mx-auto safe-px sm:px-6 lg:px-10 py-2 pointer-events-auto overflow-y-auto"
+          className="relative z-10 flex-1 min-h-0 flex items-center w-full max-w-5xl mx-auto safe-px sm:px-6 lg:px-10 py-1 sm:py-2 pointer-events-auto overflow-hidden"
         >
-          <div className="w-full grid grid-cols-1 sm:grid-cols-12 gap-3.5 sm:gap-4 lg:gap-6 items-center my-auto">
+          <div className="w-full grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 lg:gap-6 items-center">
             {/* Left: Main Menu Navigation */}
             <div className="sm:col-span-6 lg:col-span-5 flex flex-col justify-center">
-              <div className="mb-2.5 lg:mb-5">
-                <h1 className="text-[clamp(2.4rem,7vw,4.25rem)] font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-white leading-none">
+              <div className="mb-1.5 sm:mb-2 lg:mb-4 [@media(max-height:460px)]:mb-1 flex sm:block items-baseline justify-between">
+                <h1 className="text-[clamp(1.75rem,5.5vw,4.1rem)] [@media(max-height:460px)]:text-2xl font-black uppercase font-['Big_Shoulders_Display'] tracking-[0.12em] text-white leading-none">
                   AFTERFALL
                 </h1>
-                <div className="flex items-center gap-2.5 mt-1.5">
-                  <div className="h-1 w-20 lg:w-28 bg-[#b91c1c]" />
-                  <span className="text-[9px] lg:text-[11px] font-mono uppercase tracking-[0.2em] text-[#8a948c]">
+                <div className="flex items-center gap-2 sm:mt-1 [@media(max-height:460px)]:hidden">
+                  <div className="hidden sm:block h-1 w-16 lg:w-28 bg-[#b91c1c]" />
+                  <span className="text-[9px] lg:text-[11px] font-mono uppercase tracking-[0.18em] text-[#8a948c]">
                     SURVIVAL SANDBOX
                   </span>
                 </div>
@@ -677,7 +677,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
               <nav
                 aria-label="Main Menu"
-                className="w-full lg:max-w-[296px] flex flex-col gap-2"
+                className="w-full lg:max-w-[296px] grid grid-cols-2 sm:flex sm:flex-col [@media(max-height:460px)]:grid [@media(max-height:460px)]:grid-cols-2 gap-1.5 sm:gap-1.5"
               >
                 <GameButton
                   variant="primary"
@@ -687,11 +687,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-testid="menu-continue-game"
                   disabled={!hasSavedProgress && savedWorlds.filter((w) => !w.corrupted).length === 0}
                   onClick={onContinueGame}
-                  className="justify-start px-4 min-h-11"
+                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11"
                 >
-                  <span className="flex-1 text-left">Continue</span>
+                  <span className="flex-1 text-left truncate">Continue</span>
                   {savedWorlds[0] && !savedWorlds[0].corrupted && (
-                    <span className="text-[10px] font-mono opacity-85 truncate max-w-[110px]">
+                    <span className="text-[9px] sm:text-[10px] font-mono opacity-85 truncate max-w-[80px]">
                       Day {savedWorlds[0].currentDay}
                     </span>
                   )}
@@ -707,10 +707,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     soundEngine.playButtonClick();
                     setScreen('game_mode');
                   }}
-                  className="justify-start px-4 min-h-11"
+                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11"
                 >
-                  <span className="flex-1 text-left mr-2">New Game</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/20 text-[#2a1702] font-bold">
+                  <span className="flex-1 text-left mr-1.5 truncate">New Game</span>
+                  <span className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/20 text-[#2a1702] font-bold">
                     Pilih Mode
                   </span>
                 </GameButton>
@@ -726,10 +726,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       soundEngine.playButtonClick();
                       onOpenLevelSelect();
                     }}
-                    className="justify-start px-4 min-h-11"
+                    className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8"
                   >
-                    <span className="flex-1 text-left">Kampanye (30 Lv)</span>
-                    <span className="text-[10px] font-mono bg-[#0b1f13] px-1.5 py-0.5 rounded border border-[#4ade80]/50 text-[#bbf7d0]">
+                    <span className="flex-1 text-left truncate">Kampanye</span>
+                    <span className="hidden sm:inline [@media(max-height:460px)]:hidden text-[10px] font-mono bg-[#0b1f13] px-1.5 py-0.5 rounded border border-[#4ade80]/50 text-[#bbf7d0] shrink-0">
                       Lv.1–{metaProfile?.unlockedLevel || 1}
                     </span>
                   </GameButton>
@@ -746,10 +746,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       soundEngine.playButtonClick();
                       onOpenSquadLobby();
                     }}
-                    className="justify-start px-4 min-h-11 border-[#38bdf8]/50 hover:border-[#7dd3fc]"
+                    className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8 border-[#38bdf8]/50 hover:border-[#7dd3fc]"
                   >
-                    <span className="flex-1 text-left">Multiplayer</span>
-                    <span className="text-[10px] font-mono flex items-center gap-1">
+                    <span className="flex-1 text-left truncate">Multiplayer</span>
+                    <span className="hidden sm:flex [@media(max-height:460px)]:hidden text-[10px] font-mono items-center gap-1 shrink-0">
                       <span className="px-1.5 py-0.5 rounded bg-[#0c2130] border border-[#38bdf8]/50 text-[#7dd3fc]">
                         Squad {squadMemberCount}/4
                       </span>
@@ -773,10 +773,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       soundEngine.playButtonClick();
                       onOpenShop();
                     }}
-                    className="justify-start px-4 min-h-11"
+                    className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8"
                   >
-                    <span className="flex-1 text-left">Shop & Armory</span>
-                    <span className="text-[10px] font-mono text-[#fde047] font-bold flex items-center gap-1">
+                    <span className="flex-1 text-left truncate">Shop</span>
+                    <span className="hidden sm:flex [@media(max-height:460px)]:hidden text-[10px] font-mono text-[#fde047] font-bold items-center gap-1 shrink-0">
                       <Coins className="w-3 h-3" />
                       {metaProfile?.coins ?? 250} KPN
                     </span>
@@ -794,7 +794,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     if (onOpenSettings) onOpenSettings();
                     else setActiveSubModal('settings');
                   }}
-                  className="justify-start px-4 min-h-11"
+                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8"
                 >
                   Settings
                 </GameButton>
@@ -806,13 +806,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   icon={<LogOut className="w-4 h-4" />}
                   data-testid="menu-exit-game"
                   onClick={() => setExitConfirmOpen(true)}
-                  className="justify-start px-4 min-h-11"
+                  className="justify-start px-3 sm:px-4 min-h-9 sm:min-h-10 lg:min-h-11 [@media(max-height:460px)]:min-h-8 col-span-2 sm:col-span-1 [@media(max-height:460px)]:col-span-2"
                 >
                   Exit Game
                 </GameButton>
 
                 {/* Secondary Compact Utility Strip (Zero clutter — keeps 5 primary menu actions dominant) */}
-                <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-[#242e27]/80">
+                <div className="col-span-2 sm:col-span-1 [@media(max-height:460px)]:col-span-2 grid grid-cols-4 sm:grid-cols-2 [@media(max-height:460px)]:grid-cols-4 gap-1 pt-1 border-t border-[#242e27]/80">
                   <GameButton
                     variant="ghost"
                     size="sm"
@@ -925,7 +925,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 variant="diorama"
                 width={480}
                 height={300}
-                className="w-full rounded border border-[#2c3830] bg-[#090b0d]"
+                className="w-full max-h-[126px] sm:max-h-[180px] lg:max-h-[265px] [@media(max-height:430px)]:max-h-[110px] object-contain rounded border border-[#2c3830] bg-[#090b0d]"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 font-mono text-[10px] lg:text-[11px]">
@@ -960,7 +960,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {/* Concise World Status Info Strip (World Status, Survivors, Difficulty, Version) */}
               <div
                 data-testid="main-menu-world-info-panel"
-                className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-[#242f28] font-mono text-[10px]"
+                className="hidden sm:grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-[#242f28] font-mono text-[10px] [@media(max-height:460px)]:hidden"
               >
                 <div className="px-2 py-1.5 rounded bg-[#0c100e] border border-[#232d26]">
                   <div className="text-[8px] uppercase tracking-wider text-[#7c8a80]">Status Dunia</div>
@@ -1114,7 +1114,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <span className="hidden md:inline">
             WASD Move · Space/Click Attack · Q Dodge · X Switch Weapon · E Interact
           </span>
-          <span className="md:hidden">Touch & Landscape Ready</span>
+          <span className="hidden sm:inline md:hidden">Touch &amp; Landscape Ready</span>
         </footer>
       )}
 

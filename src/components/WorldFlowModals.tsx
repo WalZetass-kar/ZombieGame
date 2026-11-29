@@ -222,14 +222,14 @@ export const GameModeSelectScreen: React.FC<{
   return (
     <div
       data-testid="screen-game-mode"
-      className="relative z-10 w-[calc(100%-1rem)] max-w-4xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-4 sm:p-6 text-[#e7e5df] pointer-events-auto max-h-[92dvh] overflow-y-auto shadow-2xl"
+      className="relative z-10 w-[calc(100%-0.75rem)] max-w-4xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-3 sm:p-5 text-[#e7e5df] pointer-events-auto max-h-[95dvh] flex flex-col overflow-hidden shadow-2xl"
     >
-      <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#242e27]">
+      <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-[#242e27] shrink-0">
         <div>
           <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#86efac]">
             STEP 1 · PLAY
           </div>
-          <h2 className="text-2xl sm:text-3xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
+          <h2 className="text-xl sm:text-3xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wider text-white">
             Pilih Mode Permainan
           </h2>
         </div>
@@ -252,29 +252,29 @@ export const GameModeSelectScreen: React.FC<{
             soundEngine.playButtonClick();
             onOpenCampaignLevels();
           }}
-          className="w-full mb-3 text-left p-4 bg-gradient-to-r from-[#221909] via-[#171c15] to-[#141a16] border-2 border-[#eab308]/80 hover:border-[#fde047] rounded-md transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg"
+          className="w-full mb-2 sm:mb-3 text-left p-2.5 sm:p-3.5 bg-gradient-to-r from-[#221909] via-[#171c15] to-[#141a16] border-2 border-[#eab308]/80 hover:border-[#fde047] rounded-md transition-all cursor-pointer flex items-center justify-between gap-2 shadow-lg shrink-0"
         >
-          <div className="space-y-1">
+          <div className="space-y-0.5 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wide text-[#fde047]">
-                👑 Kampanye 30 Level (5 Chapter · Boss Unlock)
+              <span className="text-base sm:text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wide text-[#fde047] truncate">
+                👑 Kampanye 30 Level
               </span>
-              <span className="px-2 py-0.5 text-[9px] font-mono font-bold uppercase rounded border text-[#fde047] bg-[#362608] border-[#eab308]/70">
-                TERBUKA: LV.1–{unlockedCampaignLevel} / 30
+              <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase rounded border text-[#fde047] bg-[#362608] border-[#eab308]/70">
+                LV.1–{unlockedCampaignLevel}/30
               </span>
             </div>
-            <p className="text-xs font-mono text-[#d6d3cd]">
-              Pilih Level 1 s/d 30 across 5 Chapter · Pertahankan Markas dari serangan horde berkala, capai target zombie & kalahkan Boss Zombie untuk membuka level berikutnya + dapat Koin KPN!
+            <p className="hidden sm:block text-[11px] font-mono text-[#d6d3cd] line-clamp-1">
+              Pertahankan Markas dari horde, kalahkan Boss Zombie & kumpulkan Koin KPN.
             </p>
           </div>
           <div className="flex items-center gap-1 text-xs font-mono font-bold text-[#fde047] shrink-0">
-            <span>Pilih Level</span>
+            <span>Pilih</span>
             <ChevronRight className="w-4 h-4" />
           </div>
         </button>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 flex-1 min-h-0">
         {modes.map((m) => (
           <button
             key={m.id}
@@ -284,30 +284,30 @@ export const GameModeSelectScreen: React.FC<{
               soundEngine.playButtonClick();
               onSelectMode(m.id);
             }}
-            className={`text-left p-4 bg-[#141a16] border rounded-md transition-all cursor-pointer flex flex-col justify-between gap-3 ${m.accent}`}
+            className={`text-left p-2.5 sm:p-3.5 bg-[#141a16] border rounded-md transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${m.accent}`}
           >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5 min-w-0">
                   {m.icon}
-                  <span className="text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wide text-white">
+                  <span className="text-sm sm:text-xl font-black uppercase font-['Big_Shoulders_Display'] tracking-wide text-white truncate">
                     {m.title}
                   </span>
                 </div>
-                <span className={`px-2 py-0.5 text-[9px] font-mono font-bold uppercase rounded border ${m.badgeColor}`}>
+                <span className={`hidden sm:inline px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase rounded border shrink-0 ${m.badgeColor}`}>
                   {m.badge}
                 </span>
               </div>
-              <p className="text-xs font-mono text-[#c5cac6] leading-relaxed">{m.summary}</p>
-              <ul className="space-y-1 text-[11px] font-mono text-[#8e9890]">
+              <p className="text-[10px] sm:text-xs font-mono text-[#c5cac6] leading-snug line-clamp-2">{m.summary}</p>
+              <ul className="hidden md:block space-y-0.5 text-[10px] font-mono text-[#8e9890]">
                 {m.bullets.map((b) => (
                   <li key={b}>• {b}</li>
                 ))}
               </ul>
             </div>
-            <div className="flex items-center justify-end text-xs font-mono font-bold text-[#fde047]">
-              <span>Pilih Dunia</span>
-              <ChevronRight className="w-4 h-4 ml-1" />
+            <div className="flex items-center justify-end text-[10px] sm:text-xs font-mono font-bold text-[#fde047]">
+              <span>Pilih</span>
+              <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
             </div>
           </button>
         ))}
@@ -386,7 +386,7 @@ export const WorldSelectionScreen: React.FC<{
   return (
     <div
       data-testid="screen-world-select"
-      className="relative z-10 w-[calc(100%-1rem)] max-w-4xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-4 sm:p-6 text-[#e7e5df] pointer-events-auto max-h-[92dvh] overflow-y-auto shadow-2xl space-y-4"
+      className="relative z-10 w-[calc(100%-0.75rem)] max-w-4xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-3 sm:p-5 text-[#e7e5df] pointer-events-auto max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#242e27]">
         <div>
@@ -607,6 +607,7 @@ export const WorldConfigScreen: React.FC<{
   onBack: () => void;
 }> = ({ config, onChange, onNext, onBack }) => {
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [mobileSection, setMobileSection] = useState<'basic' | 'advanced'>('basic');
 
   const update = (patch: Partial<WorldConfiguration>) => {
     const next = { ...config, ...patch };
@@ -630,9 +631,9 @@ export const WorldConfigScreen: React.FC<{
   return (
     <div
       data-testid="screen-world-config"
-      className="relative z-10 w-[calc(100%-1rem)] max-w-4xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-4 sm:p-6 text-[#e7e5df] pointer-events-auto max-h-[92dvh] overflow-y-auto shadow-2xl space-y-4 font-mono text-xs"
+      className="relative z-10 w-[calc(100%-0.75rem)] max-w-4xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-3 sm:p-5 text-[#e7e5df] pointer-events-auto max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl space-y-2.5 sm:space-y-3 font-mono text-xs"
     >
-      <div className="flex items-center justify-between pb-3 border-b border-[#242e27]">
+      <div className="flex items-center justify-between pb-2 border-b border-[#242e27] shrink-0">
         <div>
           <div className="text-[10px] uppercase tracking-[0.2em] text-[#fde047]">
             STEP 3 · WORLD CONFIGURATION · {config.gameMode.toUpperCase()}
@@ -655,15 +656,41 @@ export const WorldConfigScreen: React.FC<{
       {validationErrors.length > 0 && (
         <div
           data-testid="wc-validation-error"
-          className="px-3 py-2 bg-[#3b1212] border border-[#ef4444]/70 rounded text-[#fecaca]"
+          className="px-3 py-1.5 bg-[#3b1212] border border-[#ef4444]/70 rounded text-[#fecaca] shrink-0"
         >
           {validationErrors.join(' ')}
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Mobile Section Tabs so WorldConfig fits in 1 screen with zero vertical scrolling */}
+      <div className="grid grid-cols-2 gap-1.5 md:hidden shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileSection('basic')}
+          className={`py-1.5 rounded border text-[11px] font-bold ${
+            mobileSection === 'basic'
+              ? 'bg-[#1a2c20] border-[#4ade80] text-white'
+              : 'bg-[#0d110e] border-[#252e27] text-[#949e95]'
+          }`}
+        >
+          1. Dasar & Kesulitan
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileSection('advanced')}
+          className={`py-1.5 rounded border text-[11px] font-bold ${
+            mobileSection === 'advanced'
+              ? 'bg-[#1a2c20] border-[#4ade80] text-white'
+              : 'bg-[#0d110e] border-[#252e27] text-[#949e95]'
+          }`}
+        >
+          2. Populasi & Aturan
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5 flex-1 min-h-0 overflow-hidden">
         {/* Left column: Name, Difficulty, World Size, Seed */}
-        <div className="space-y-3.5 p-3.5 bg-[#141a16] border border-[#263129] rounded">
+        <div className={`${mobileSection === 'basic' ? 'flex' : 'hidden'} md:flex flex-col justify-between space-y-2.5 p-2.5 sm:p-3 bg-[#141a16] border border-[#263129] rounded`}>
           <div>
             <label className="block text-[#fde047] font-bold uppercase mb-1">World Name</label>
             <input
@@ -765,8 +792,8 @@ export const WorldConfigScreen: React.FC<{
         </div>
 
         {/* Right column: Population, Loot, Day Length, Additional Rules */}
-        <div className="space-y-3.5 p-3.5 bg-[#141a16] border border-[#263129] rounded flex flex-col justify-between">
-          <div className="space-y-3">
+        <div className={`${mobileSection === 'advanced' ? 'flex' : 'hidden'} md:flex flex-col justify-between space-y-2.5 p-2.5 sm:p-3 bg-[#141a16] border border-[#263129] rounded min-h-0`}>
+          <div className="space-y-2 overflow-y-auto md:overflow-visible pr-0.5">
             <div>
               <div className="text-[#e7e5df] font-bold uppercase mb-1">Zombie Population</div>
               <div className="grid grid-cols-3 gap-1.5">
@@ -891,21 +918,21 @@ export const WorldConfigScreen: React.FC<{
               })}
             </div>
           </div>
-
-          <div className="pt-3 border-t border-[#232c25] flex items-center gap-2">
-            <GameButton variant="secondary" onClick={onBack}>
-              Back
-            </GameButton>
-            <GameButton
-              variant="primary"
-              fullWidth
-              data-testid="wc-next-character-btn"
-              onClick={handleContinue}
-            >
-              Lanjut: Character Setup →
-            </GameButton>
-          </div>
         </div>
+      </div>
+
+      <div className="pt-2 border-t border-[#232c25] flex items-center gap-2 shrink-0">
+        <GameButton variant="secondary" onClick={onBack}>
+          Back
+        </GameButton>
+        <GameButton
+          variant="primary"
+          fullWidth
+          data-testid="wc-next-character-btn"
+          onClick={handleContinue}
+        >
+          Lanjut: Character Setup →
+        </GameButton>
       </div>
     </div>
   );
@@ -938,6 +965,7 @@ export const CharacterSetupScreen: React.FC<{
   const [dirIdx, setDirIdx] = useState(1); // SE default
   const [pose, setPose] = useState<'idle' | 'walk'>('idle');
   const [nameErr, setNameErr] = useState<string | null>(null);
+  const [mobileCharTab, setMobileCharTab] = useState<'identity' | 'style'>('identity');
 
   const patchApp = (patch: Partial<CharacterAppearance>) => {
     setAppearance((prev) => ({ ...prev, ...patch }));
@@ -956,9 +984,9 @@ export const CharacterSetupScreen: React.FC<{
   return (
     <div
       data-testid="screen-character-setup"
-      className="relative z-10 w-[calc(100%-1rem)] max-w-5xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-4 sm:p-5 text-[#e7e5df] pointer-events-auto max-h-[93dvh] overflow-y-auto shadow-2xl space-y-3.5 font-mono text-xs"
+      className="relative z-10 w-[calc(100%-0.75rem)] max-w-5xl mx-auto my-auto bg-[#101412]/96 border border-[#2c372f] rounded-md p-3 sm:p-4 text-[#e7e5df] pointer-events-auto max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl space-y-2.5 font-mono text-xs"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#242e27]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#242e27] shrink-0">
         <div>
           <div className="text-[10px] uppercase tracking-[0.2em] text-[#fde047]">
             STEP 4 · CHARACTER SETUP · {worldConfig.worldName.toUpperCase()}
@@ -978,9 +1006,71 @@ export const CharacterSetupScreen: React.FC<{
         </GameButton>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {/* Always-visible Character Name & Gender bar (zero tab switching needed to name survivor) */}
+      {nameErr && (
+        <div className="px-2.5 py-1 bg-[#3b1212] border border-[#ef4444]/70 rounded text-[#fecaca] shrink-0">
+          {nameErr}
+        </div>
+      )}
+      <div className="grid grid-cols-12 gap-2 items-end shrink-0">
+        <div className="col-span-7 sm:col-span-8">
+          <label className="block text-[10px] text-[#fde047] font-bold uppercase mb-0.5">Character Name</label>
+          <input
+            type="text"
+            data-testid="char-setup-name-input"
+            value={characterName}
+            onChange={(e) => setCharacterName(e.target.value)}
+            placeholder="Nama Penyintas"
+            className="w-full h-8 px-2.5 bg-[#0c100e] border border-[#2e3a31] rounded text-white focus:outline-none focus:border-[#4ade80]"
+          />
+        </div>
+        <div className="col-span-5 sm:col-span-4 grid grid-cols-2 gap-1">
+          {(['Pria', 'Wanita'] as const).map((g) => (
+            <button
+              key={g}
+              type="button"
+              onClick={() => patchApp({ gender: g })}
+              className={`h-8 rounded border cursor-pointer text-[11px] ${
+                appearance.gender === g
+                  ? 'bg-[#1a2c20] border-[#4ade80] text-white font-bold'
+                  : 'bg-[#0d110e] border-[#252e27] text-[#a8a29e]'
+              }`}
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Mobile Tabs so Character Setup stays strictly 1 viewport with zero page scroll */}
+      <div className="grid grid-cols-2 gap-1.5 lg:hidden shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileCharTab('identity')}
+          className={`py-1.5 rounded border text-[11px] font-bold ${
+            mobileCharTab === 'identity'
+              ? 'bg-[#1a2c20] border-[#4ade80] text-white'
+              : 'bg-[#0d110e] border-[#252e27] text-[#949e95]'
+          }`}
+        >
+          1. Preview & Nama
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileCharTab('style')}
+          className={`py-1.5 rounded border text-[11px] font-bold ${
+            mobileCharTab === 'style'
+              ? 'bg-[#1a2c20] border-[#4ade80] text-white'
+              : 'bg-[#0d110e] border-[#252e27] text-[#949e95]'
+          }`}
+        >
+          2. Profesi & Kostum
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3.5 flex-1 min-h-0 overflow-hidden">
         {/* Left: Live Full-Body Isometric Preview + 8-Dir Rotation */}
-        <div className="lg:col-span-5 p-3.5 bg-[#141a16] border border-[#28332a] rounded flex flex-col justify-between gap-3">
+        <div className={`${mobileCharTab === 'identity' ? 'flex' : 'hidden'} lg:flex lg:col-span-5 p-2.5 sm:p-3 bg-[#141a16] border border-[#28332a] rounded flex-col justify-between gap-2 min-h-0`}>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[10px] uppercase text-[#86efac] font-bold">
@@ -1023,7 +1113,7 @@ export const CharacterSetupScreen: React.FC<{
               variant="diorama"
               width={440}
               height={320}
-              className="w-full rounded border border-[#2c3830] bg-[#090b0d]"
+              className="w-full max-h-[145px] sm:max-h-[195px] lg:max-h-[245px] [@media(max-height:460px)]:max-h-[110px] object-contain rounded border border-[#2c3830] bg-[#090b0d]"
             />
 
             {/* Quick Preset Survivors */}
@@ -1062,47 +1152,7 @@ export const CharacterSetupScreen: React.FC<{
         </div>
 
         {/* Right: Detailed Appearance, Clothing, Backpack & Profession Controls */}
-        <div className="lg:col-span-7 p-3.5 bg-[#141a16] border border-[#28332a] rounded space-y-3">
-          {nameErr && (
-            <div className="px-2.5 py-1.5 bg-[#3b1212] border border-[#ef4444]/70 rounded text-[#fecaca]">
-              {nameErr}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[#fde047] font-bold uppercase mb-1">Character Name</label>
-              <input
-                type="text"
-                data-testid="char-setup-name-input"
-                value={characterName}
-                onChange={(e) => setCharacterName(e.target.value)}
-                placeholder="Nama Penyintas"
-                className="w-full h-9 px-2.5 bg-[#0c100e] border border-[#2e3a31] rounded text-white focus:outline-none focus:border-[#4ade80]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[#fde047] font-bold uppercase mb-1">Gender & Profesi Awal</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['Pria', 'Wanita'] as const).map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => patchApp({ gender: g })}
-                    className={`h-9 rounded border cursor-pointer ${
-                      appearance.gender === g
-                        ? 'bg-[#1a2c20] border-[#4ade80] text-white font-bold'
-                        : 'bg-[#0d110e] border-[#252e27] text-[#a8a29e]'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
+        <div className={`${mobileCharTab === 'style' ? 'flex' : 'hidden'} lg:flex lg:col-span-7 p-2.5 sm:p-3 bg-[#141a16] border border-[#28332a] rounded flex-col justify-between gap-2 min-h-0 overflow-y-auto lg:overflow-hidden`}>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {PROFESSIONS.map((p) => (
               <button
@@ -1266,23 +1316,23 @@ export const CharacterSetupScreen: React.FC<{
               </div>
             ))}
           </div>
-
-          <div className="pt-2.5 border-t border-[#232c25] flex items-center gap-2">
-            <GameButton variant="secondary" onClick={onBack}>
-              Back
-            </GameButton>
-            <GameButton
-              variant="primary"
-              fullWidth
-              size="md"
-              icon={<Play className="w-4 h-4" />}
-              data-testid="char-setup-start-game-btn"
-              onClick={handleLaunch}
-            >
-              START GAME
-            </GameButton>
-          </div>
         </div>
+      </div>
+
+      <div className="pt-2 border-t border-[#232c25] flex items-center gap-2 shrink-0">
+        <GameButton variant="secondary" onClick={onBack}>
+          Back
+        </GameButton>
+        <GameButton
+          variant="primary"
+          fullWidth
+          size="md"
+          icon={<Play className="w-4 h-4" />}
+          data-testid="char-setup-start-game-btn"
+          onClick={handleLaunch}
+        >
+          START GAME
+        </GameButton>
       </div>
     </div>
   );

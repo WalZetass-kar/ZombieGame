@@ -301,7 +301,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   cloudSyncState,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [mobileMinimapExpanded, setMobileMinimapExpanded] = useState(false);
   const { isTouchDevice, isPortrait, viewportW, viewportH } = useMobileDeviceState();
   const hud: HudSettings = hudSettings || sim.hudSettings || DEFAULT_HUD_SETTINGS;
   const activeQuickSlots: QuickSlotBinding[] = quickSlots || sim.quickSlots || DEFAULT_QUICK_SLOTS;
@@ -401,13 +400,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   if (attrs.fatigue > 75) statusEffects.push({ id: 'fatigue', label: 'EXHAUSTED', tone: 'bg-[#27272a] border-[#71717a] text-[#e4e4e7]' });
   if (sim.isCrouching) statusEffects.push({ id: 'stealth', label: 'STEALTH', tone: 'bg-[#17211a] border-[#4ade80]/60 text-[#bbf7d0]' });
 
-  // Live Loot Feed (auto-dismisses after durationMs)
+  // Live Loot Feed (auto-dismisses after durationMs — keep ultra slim on mobile)
   const nowMs = Date.now();
   const visibleLootFeed =
     (hud.showLootFeed ?? true)
       ? (sim.lootNotifications || [])
           .filter((n) => nowMs - n.createdAt < n.durationMs)
-          .slice(0, 4)
+          .slice(0, isTouchDevice ? 2 : 4)
       : [];
 
   const WeatherIcon =
@@ -528,7 +527,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       {sim.pendingBuildPlacement && (
         <div
           data-testid="hud-build-placement-bar"
-          className={`fixed bottom-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-md border shadow-2xl font-mono text-xs ${
+          className={`fixed bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-md border shadow-2xl font-mono text-xs max-w-[92vw] ${
             sim.pendingBuildPlacement.isValid
               ? 'bg-[#0d1f14]/95 border-[#4ade80] text-[#dcfce7]'
               : 'bg-[#280e10]/95 border-[#f87171] text-[#fee2e2]'
@@ -578,9 +577,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* TOP BAR: Vitals + Minimap (Left), Clock/Weather + Threat + Pause/Menu (Right) */}
       <div className="flex items-start justify-between safe-pt safe-px sm:px-3 sm:pt-2.5 gap-1.5 sm:gap-2">
-        {/* TOP-LEFT COLUMN: Survival Vitals Module + Pixel Minimap + Contextual Building Bar */}
+        {/* TOP-LEFT COLUMN: Desktop Vitals + Minimap, OR Clean Free Fire Mobile Minimap-Only Corner */}
         <div className="flex flex-col items-start gap-1.5 min-w-0">
-          {/* 1. VITALS MODULE (HP, Stamina, Hunger, Thirst, Infection + Contextual Debuffs) */}
+          {/* 1. DESKTOP VITALS MODULE (Hidden on touch devices — Free Fire mobile uses 1 single compact HP box at bottom!) */}
+          {!isTouchDevice && (
           <DraggableHudModule
             elementKey="vitals"
             label="Vitals"
@@ -806,8 +806,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </div>
             </div>
           </DraggableHudModule>
+          )}
 
-          {/* 2. MINIMAP MODULE (Collapsible on phones so ~80% of mobile screen stays unobstructed!) */}
+          {/* 2. MINIMAP MODULE (Always visible top-left Free Fire radar — tap to open World Map) */}
           <DraggableHudModule
             elementKey="minimap"
             label="Minimap"
@@ -819,44 +820,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             onSelect={onSelectHudElement}
             onUpdateHud={onUpdateHudSettings}
           >
-            {isTouchDevice && !mobileMinimapExpanded && !isEditingHud ? (
-              <button
-                type="button"
-                data-testid="mobile-minimap-toggle-btn"
-                onClick={() => {
-                  soundEngine.playButtonClick();
-                  setMobileMinimapExpanded(true);
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0c0f0d]/82 border border-[#2a332d] rounded text-[10px] font-mono font-bold text-[#86efac] shadow cursor-pointer"
-              >
-                <MapIcon className="w-3.5 h-3.5" />
-                <span>Peta</span>
-              </button>
-            ) : (
-              <div className="relative">
-                <PixelMinimap
-                  sim={sim}
-                  compact={isTouchDevice}
-                  onClickMap={() => {
-                    if (!isEditingHud) onOpenModal('map');
-                  }}
-                />
-                {isTouchDevice && !isEditingHud && (
-                  <button
-                    type="button"
-                    aria-label="Sembunyikan Minimap"
-                    onClick={() => setMobileMinimapExpanded(false)}
-                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#111613] border border-[#3a473d] text-[#cbd5e1] flex items-center justify-center shadow"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            )}
+            <PixelMinimap
+              sim={sim}
+              compact={isTouchDevice}
+              onClickMap={() => {
+                if (!isEditingHud) onOpenModal('map');
+              }}
+            />
           </DraggableHudModule>
 
-          {/* CONTEXTUAL BUILDING INSPECTOR (Only when clicked or base under attack) */}
-          {inspectedBuilding && !isEditingHud && (
+          {/* CONTEXTUAL BUILDING INSPECTOR (Hidden on mobile unless actively under siege!) */}
+          {inspectedBuilding && !isEditingHud && (!isTouchDevice || siege?.phase === 'SIEGE_ACTIVE') && (
             <div
               data-testid="hud-markas-status"
               className="pointer-events-auto flex items-center gap-2 bg-[#0c0f0d]/95 border border-[#d97706]/80 rounded px-2.5 py-1 text-[11px] font-mono"
@@ -945,7 +919,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </div>
                 <div className="hidden xs:flex sm:flex items-center gap-1 border-l border-[#252e28] pl-2" title={`Weather: ${weatherMeta.label}`}>
                   <WeatherIcon className="w-3.5 h-3.5 text-[#7dd3fc] shrink-0" />
-                  <span className="hidden md:inline text-[#cbd5e1]">{weatherMeta.label}</span>
+                  {!isTouchDevice && <span className="hidden md:inline text-[#cbd5e1]">{weatherMeta.label}</span>}
                 </div>
               </div>
             </DraggableHudModule>
@@ -1142,7 +1116,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* TOP-CENTER CONTEXTUAL BOSS HP BAR, STAGE DEFENSE LEVEL BAR & EVACUATION COUNTDOWN */}
       {!isEditingHud && (
-        <div className="fixed top-12 sm:top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 pointer-events-none w-[min(86vw,290px)]">
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 pointer-events-none w-[min(86vw,290px)]">
           {(() => {
             const activeBoss = sim.activeBossId
               ? sim.zombies.find(

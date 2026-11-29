@@ -2132,11 +2132,17 @@ export default function App() {
 
   const handleQuickUseHotbarItem = useCallback(
     (category: 'Food' | 'Medical') => {
-      const candidate = simRef.current.inventory.find((i) => {
-        const cat = INDONESIAN_ITEMS[i.itemCode]?.category;
-        return category === 'Food' ? cat === 'Food' || cat === 'Drink' : cat === 'Medical';
-      });
-      if (candidate) handleUseItem(candidate);
+      const sim = simRef.current;
+      if (category === 'Food') {
+        const preferDrink = (sim.attributes.thirst ?? 100) < (sim.attributes.hunger ?? 100);
+        const drinkCand = sim.inventory.find((i) => INDONESIAN_ITEMS[i.itemCode]?.category === 'Drink');
+        const foodCand = sim.inventory.find((i) => INDONESIAN_ITEMS[i.itemCode]?.category === 'Food');
+        const candidate = preferDrink ? (drinkCand || foodCand) : (foodCand || drinkCand);
+        if (candidate) handleUseItem(candidate);
+        return;
+      }
+      const medCand = sim.inventory.find((i) => INDONESIAN_ITEMS[i.itemCode]?.category === 'Medical');
+      if (medCand) handleUseItem(medCand);
     },
     [handleUseItem]
   );

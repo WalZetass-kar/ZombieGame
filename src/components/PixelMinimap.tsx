@@ -23,7 +23,7 @@ export const PixelMinimap: React.FC<PixelMinimapProps> = ({
   onClickMap,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const size = compact ? 74 : 104;
+  const size = compact ? 64 : 104;
   const loc = getLocationAt(sim.playerX, sim.playerZ);
 
   useEffect(() => {
@@ -182,9 +182,11 @@ export const PixelMinimap: React.FC<PixelMinimapProps> = ({
         <span className="truncate font-bold" style={{ color: loc.accentColor }}>
           {loc.name}
         </span>
-        <span className="text-[#949e95] tabular-nums shrink-0">
-          {Math.round(sim.playerX)},{Math.round(sim.playerZ)}
-        </span>
+        {!compact && (
+          <span className="text-[#949e95] tabular-nums shrink-0">
+            {Math.round(sim.playerX)},{Math.round(sim.playerZ)}
+          </span>
+        )}
       </div>
     </button>
   );
