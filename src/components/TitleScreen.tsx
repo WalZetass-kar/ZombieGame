@@ -37,7 +37,12 @@ import { PersistentMetaProfile } from '../game/campaignShopSystem';
 import { DIFFICULTY_CONFIGS } from '../game/deathRevival';
 import { INDONESIAN_ITEMS } from '../game/itemsData';
 import { getPixelResolutionMeta } from '../game/rules';
-import { getSpriteAtlasMode, setSpriteAtlasMode, SpriteAtlasMode } from '../game/spriteAtlasLoader';
+import {
+  getSpriteAtlasMode,
+  GRAPHICS_ART_STYLES,
+  setSpriteAtlasMode,
+  SpriteAtlasMode,
+} from '../game/spriteAtlasLoader';
 import { soundEngine } from '../game/sound';
 import {
   AudioSettings,
@@ -1650,7 +1655,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
-                    'PIXEL_32BIT_WATERCOLOR',
+                    'PIXEL_32BIT',
                     'PIXEL_2D_RETRO',
                     'PIXEL_2D_STD',
                     'PIXEL_2D_HD',
@@ -1672,36 +1677,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Sprite Renderer Mode (32-Bit Chibi Watercolor 3D Default vs Sprite-Gen HD Atlas vs Classic Pixel) */}
+            {/* Art Style Selector (32-Bit Default, Chibi, Anime, Watercolor, Style 3D, Pixel) */}
             <div className="space-y-1.5 text-xs font-mono">
-              <div className="text-[#fde047] font-bold">CHARACTER & ZOMBIE ART STYLE</div>
-              <div className="grid grid-cols-1 gap-1.5">
-                <GameButton
-                  size="sm"
-                  data-testid="title-sprite-mode-chibi32"
-                  variant={spriteStyleMode === 'chibi_watercolor_3d' ? 'success' : 'secondary'}
-                  onClick={() => handleSelectSpriteMode('chibi_watercolor_3d')}
-                >
-                  Chibi Anime Watercolor 3D (32-Bit Default)
-                </GameButton>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <GameButton
-                    size="sm"
-                    data-testid="title-sprite-mode-atlas"
-                    variant={spriteStyleMode === 'atlas_hd' ? 'success' : 'secondary'}
-                    onClick={() => handleSelectSpriteMode('atlas_hd')}
-                  >
-                    Sprite-Gen HD Atlas
-                  </GameButton>
-                  <GameButton
-                    size="sm"
-                    data-testid="title-sprite-mode-custom"
-                    variant={spriteStyleMode === 'custom_pixel' ? 'success' : 'secondary'}
-                    onClick={() => handleSelectSpriteMode('custom_pixel')}
-                  >
-                    Custom Pixel Avatar
-                  </GameButton>
-                </div>
+              <div className="text-[#fde047] font-bold">GAYA GRAFIS / ART STYLE</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {GRAPHICS_ART_STYLES.map((style) => {
+                  const active =
+                    spriteStyleMode === style.id ||
+                    (style.id === 'style_32bit' && spriteStyleMode === 'atlas_hd');
+                  return (
+                    <GameButton
+                      key={style.id}
+                      size="sm"
+                      data-testid={`title-artstyle-${style.id}`}
+                      variant={active ? 'success' : 'secondary'}
+                      onClick={() => handleSelectSpriteMode(style.id)}
+                    >
+                      {style.label}
+                    </GameButton>
+                  );
+                })}
               </div>
             </div>
 

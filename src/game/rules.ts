@@ -1129,16 +1129,17 @@ export function appendSurvivalLog(
 
 export function getPixelResolutionMeta(mode: PixelResolutionMode): PixelResolutionMeta {
   switch (mode) {
+    case 'PIXEL_32BIT':
     case 'PIXEL_32BIT_WATERCOLOR':
       return {
-        mode: 'PIXEL_32BIT_WATERCOLOR',
-        label: '32-BIT CHIBI WATERCOLOR 3D (960×540)',
-        shortLabel: '32-BIT · CHIBI 3D',
+        mode: 'PIXEL_32BIT',
+        label: '32-BIT DEFAULT (960×540)',
+        shortLabel: '32-BIT (DEFAULT)',
         targetHeight: 540,
         isPixel2D: false,
         scanlines: false,
         description:
-          'Grafis 32-Bit Chibi Anime Watercolor 3D (Default · Warna 32-Bit Kaya, Cel-Shading 3D & Tekstur Cat Air)',
+          'Resolusi 32-Bit Default (Warna 32-Bit Penuh, Tajam 540p, Tanpa Scanline — Ideal untuk 32-Bit, Chibi, Anime, Watercolor & Style 3D)',
       };
     case 'PIXEL_2D_RETRO':
       return {
@@ -1197,7 +1198,7 @@ export function calculatePixelBufferDimensions(
   const safeH = Math.max(200, Math.floor(viewportHeight || 900));
   const meta = getPixelResolutionMeta(mode);
 
-  if (mode === 'PIXEL_32BIT_WATERCOLOR') {
+  if (mode === 'PIXEL_32BIT' || mode === 'PIXEL_32BIT_WATERCOLOR') {
     const aspect = safeW / safeH;
     const bufferHeight = Math.min(safeH, meta.targetHeight);
     const bufferWidth = Math.max(320, Math.round(bufferHeight * aspect));
@@ -1233,7 +1234,7 @@ export function calculatePixelBufferDimensions(
 }
 
 export function cycleNextPixelResolution(current: PixelResolutionMode): PixelResolutionMode {
-  if (current === 'PIXEL_32BIT_WATERCOLOR') {
+  if (current === 'PIXEL_32BIT' || current === 'PIXEL_32BIT_WATERCOLOR') {
     return 'PIXEL_2D_HD';
   }
   const order: PixelResolutionMode[] = [

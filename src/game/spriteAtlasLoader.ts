@@ -51,7 +51,60 @@ export interface SpriteGenManifest {
   };
 }
 
-export type SpriteAtlasMode = 'chibi_watercolor_3d' | 'atlas_hd' | 'custom_pixel';
+export type SpriteAtlasMode =
+  | 'style_32bit'   // DEFAULT: 32-Bit High-Color Survival (Sprite-Gen HD Atlas + 32-Bit Lighting)
+  | 'chibi'         // Chibi Style (Cute compact proportions, oversized head & shiny eyes)
+  | 'anime'         // Anime Style (Tall cel-shaded Japanese anime proportions & rim lighting)
+  | 'watercolor'    // Watercolor Style (Painterly wet-edge washes, painted trees & cold-press paper)
+  | 'style_3d'      // Style 3D (Volumetric 3D shading, specular highlights & directional cast shadows)
+  | 'atlas_hd'      // Alias for 32-Bit Sprite-Gen HD Atlas
+  | 'custom_pixel'; // Classic 16-Bit Pixel Art
+
+export interface GraphicsArtStyleOption {
+  id: SpriteAtlasMode;
+  label: string;
+  shortLabel: string;
+  desc: string;
+}
+
+export const GRAPHICS_ART_STYLES: GraphicsArtStyleOption[] = [
+  {
+    id: 'style_32bit',
+    label: '32-Bit (Default)',
+    shortLabel: '32-Bit',
+    desc: 'Grafis 32-Bit HD-2D tajam & kaya warna (Default)',
+  },
+  {
+    id: 'chibi',
+    label: 'Chibi Style',
+    shortLabel: 'Chibi',
+    desc: 'Karakter & zombie proporsi Chibi imut bermata besar',
+  },
+  {
+    id: 'anime',
+    label: 'Anime Style',
+    shortLabel: 'Anime',
+    desc: 'Gaya Anime Jepang cel-shaded proporsi tinggi & rim-light',
+  },
+  {
+    id: 'watercolor',
+    label: 'Watercolor',
+    shortLabel: 'Watercolor',
+    desc: 'Lukisan cat air lembut dengan pohon cat air & tekstur kertas',
+  },
+  {
+    id: 'style_3d',
+    label: 'Style 3D',
+    shortLabel: 'Style 3D',
+    desc: 'Shading volumetrik 3D, kilau specular & bayangan berarah',
+  },
+  {
+    id: 'custom_pixel',
+    label: '16-Bit Pixel',
+    shortLabel: 'Pixel',
+    desc: 'Pixel art klasik 16-bit retro',
+  },
+];
 
 export type SpriteAtlasId =
   | 'survivor_male'
@@ -233,23 +286,33 @@ export const SPRITE_ATLAS_REGISTRY: Record<SpriteAtlasId, SpriteAtlasAssetSpec> 
   },
 };
 
-const SPRITE_MODE_STORAGE_KEY = 'afterfall_sprite_atlas_mode_v32';
+const SPRITE_MODE_STORAGE_KEY = 'afterfall_art_style_mode_v32b';
 let cachedSpriteMode: SpriteAtlasMode | null = null;
+
+const VALID_ART_STYLES: ReadonlySet<string> = new Set([
+  'style_32bit',
+  'chibi',
+  'anime',
+  'watercolor',
+  'style_3d',
+  'atlas_hd',
+  'custom_pixel',
+]);
 
 export function getSpriteAtlasMode(): SpriteAtlasMode {
   if (cachedSpriteMode) return cachedSpriteMode;
   if (typeof window !== 'undefined') {
     try {
       const saved = window.localStorage.getItem(SPRITE_MODE_STORAGE_KEY);
-      if (saved === 'chibi_watercolor_3d' || saved === 'atlas_hd' || saved === 'custom_pixel') {
-        cachedSpriteMode = saved;
-        return saved;
+      if (saved && VALID_ART_STYLES.has(saved)) {
+        cachedSpriteMode = saved as SpriteAtlasMode;
+        return cachedSpriteMode;
       }
     } catch {
       // Ignore storage errors in private browsing
     }
   }
-  cachedSpriteMode = 'chibi_watercolor_3d';
+  cachedSpriteMode = 'style_32bit';
   return cachedSpriteMode;
 }
 

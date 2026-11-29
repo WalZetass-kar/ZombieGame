@@ -11,6 +11,8 @@ import {
 } from './animationController';
 import { PixelParticlePool } from './particlePool';
 import {
+  getSpriteAtlasMode,
+  GRAPHICS_ART_STYLES,
   resolveEntitySpriteAtlasId,
   resolveSpriteGenStateName,
   selectSpriteGenFrameIndex,
@@ -3250,15 +3252,26 @@ test('Gameplay Polish Overhaul: 3x3 Minecraft Grid Craft, Toroidal Wrap-Around, 
   assert.equal(upToIron.updatedStructures[0].type, 'iron_wall');
   assert.ok(upToIron.updatedStructures[0].maxHealth >= 850);
 
-  // 9. 32-Bit Chibi Anime Watercolor 3D Default Resolution & Buffer Scaling
-  const wcMeta = getPixelResolutionMeta('PIXEL_32BIT_WATERCOLOR');
-  assert.equal(wcMeta.targetHeight, 540);
-  assert.equal(wcMeta.scanlines, false);
-  assert.equal(wcMeta.isPixel2D, false);
+  // 9. 32-Bit Default Resolution & Multi-Style Graphics (32-Bit, Chibi, Anime, Watercolor, Style 3D)
+  const bit32Meta = getPixelResolutionMeta('PIXEL_32BIT');
+  assert.equal(bit32Meta.targetHeight, 540);
+  assert.equal(bit32Meta.scanlines, false);
+  assert.equal(bit32Meta.isPixel2D, false);
+  assert.equal(bit32Meta.shortLabel, '32-BIT (DEFAULT)');
+  const bit32Dims = calculatePixelBufferDimensions(1280, 720, 'PIXEL_32BIT');
+  assert.equal(bit32Dims.bufferHeight, 540);
+  assert.equal(bit32Dims.bufferWidth, 960);
+  assert.equal(bit32Dims.isPixel2D, false);
+  // Legacy alias remains compatible
   const wcDims = calculatePixelBufferDimensions(1280, 720, 'PIXEL_32BIT_WATERCOLOR');
   assert.equal(wcDims.bufferHeight, 540);
   assert.equal(wcDims.bufferWidth, 960);
-  assert.equal(wcDims.isPixel2D, false);
+  // Default art style is 32-Bit, with Chibi, Anime, Watercolor, Style 3D & Classic Pixel selectable separately
+  assert.equal(getSpriteAtlasMode(), 'style_32bit');
+  const styleIds = GRAPHICS_ART_STYLES.map((s) => s.id);
+  for (const required of ['style_32bit', 'chibi', 'anime', 'watercolor', 'style_3d', 'custom_pixel'] as const) {
+    assert.ok(styleIds.includes(required), `GRAPHICS_ART_STYLES must include ${required}`);
+  }
 });
 
 

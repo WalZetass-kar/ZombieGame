@@ -55,6 +55,7 @@ import {
   stepZombieAI,
 } from './rules';
 import { computeSpatialAudio, MusicIntensity, soundEngine } from './sound';
+import { getSpriteAtlasMode } from './spriteAtlasLoader';
 import {
   AchievementDefinition,
   ActiveFoodBuff,
@@ -636,17 +637,19 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
     const initialW = container.clientWidth || window.innerWidth;
     const initialH = container.clientHeight || window.innerHeight;
     let currentPixelMode: PixelResolutionMode =
-      simRef.current.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR';
+      simRef.current.pixelResolutionMode || 'PIXEL_32BIT';
+    let currentArtStyle = getSpriteAtlasMode();
     const initialBuffer = calculatePixelBufferDimensions(initialW, initialH, currentPixelMode);
     let currentBufferW = initialBuffer.bufferWidth;
     let currentBufferH = initialBuffer.bufferHeight;
 
-    // Pure 2D Isometric 32-Bit Watercolor / Pixel Art Canvas
+    // Pure 2D Isometric 32-Bit / Multi-Style / Pixel Art Canvas
     const pixel2dCanvas = document.createElement('canvas');
     pixel2dCanvas.width = currentBufferW;
     pixel2dCanvas.height = currentBufferH;
     pixel2dCanvas.dataset.testid = 'pixel-2d-canvas';
     pixel2dCanvas.dataset.pixelMode = currentPixelMode;
+    pixel2dCanvas.dataset.artStyle = currentArtStyle;
     pixel2dCanvas.dataset.pixelBuffer = `${currentBufferW}x${currentBufferH}`;
     pixel2dCanvas.style.width = '100%';
     pixel2dCanvas.style.height = '100%';
@@ -827,6 +830,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         actionTriggerRef.current.attackHeld = true;
       } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
         const maxZ =
+          sim.pixelResolutionMode === 'PIXEL_32BIT' ||
           sim.pixelResolutionMode === 'PIXEL_32BIT_WATERCOLOR' ||
           sim.pixelResolutionMode === 'PIXEL_2D_HD' ||
           sim.pixelResolutionMode === 'NATIVE_HD'
@@ -836,6 +840,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         callbacksRef.current.onTutorialAction?.('camera_zoomed');
       } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
         const maxZ =
+          sim.pixelResolutionMode === 'PIXEL_32BIT' ||
           sim.pixelResolutionMode === 'PIXEL_32BIT_WATERCOLOR' ||
           sim.pixelResolutionMode === 'PIXEL_2D_HD' ||
           sim.pixelResolutionMode === 'NATIVE_HD'
@@ -952,6 +957,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       if (simRef.current.gameState !== 'playing' || simRef.current.isEditingHud) return;
       const zoomSens = clamp(simRef.current.cameraSensitivity ?? 1.0, 0.5, 2.0);
       const maxZ =
+        simRef.current.pixelResolutionMode === 'PIXEL_32BIT' ||
         simRef.current.pixelResolutionMode === 'PIXEL_32BIT_WATERCOLOR' ||
         simRef.current.pixelResolutionMode === 'PIXEL_2D_HD' ||
         simRef.current.pixelResolutionMode === 'NATIVE_HD'
@@ -985,6 +991,8 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         if (pinchPrevDist !== null && Math.abs(dist - pinchPrevDist) > 1.5) {
           const zoomSens = clamp(simRef.current.cameraSensitivity ?? 1.0, 0.5, 2.0);
           const maxZ =
+            simRef.current.pixelResolutionMode === 'PIXEL_32BIT' ||
+            simRef.current.pixelResolutionMode === 'PIXEL_32BIT_WATERCOLOR' ||
             simRef.current.pixelResolutionMode === 'PIXEL_2D_HD' ||
             simRef.current.pixelResolutionMode === 'NATIVE_HD'
               ? 2.85
@@ -1004,7 +1012,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
-      const activeMode = simRef.current.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR';
+      const activeMode = simRef.current.pixelResolutionMode || 'PIXEL_32BIT';
       const dims = calculatePixelBufferDimensions(w, h, activeMode);
       currentPixelMode = activeMode;
       currentBufferW = dims.bufferWidth;
@@ -1387,10 +1395,15 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
 
       const sim = simRef.current;
 
-      // Check for live resolution preset changes
+      // Check for live resolution preset or art style changes
       const w = container?.clientWidth || window.innerWidth;
       const h = container?.clientHeight || window.innerHeight;
-      const activeMode = sim.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR';
+      const activeMode = sim.pixelResolutionMode || 'PIXEL_32BIT';
+      const activeArtStyle = getSpriteAtlasMode();
+      if (activeArtStyle !== currentArtStyle) {
+        currentArtStyle = activeArtStyle;
+        pixel2dCanvas.dataset.artStyle = currentArtStyle;
+      }
       const targetDims = calculatePixelBufferDimensions(w, h, activeMode);
       if (
         activeMode !== currentPixelMode ||
@@ -4428,6 +4441,7 @@ export const IsometricEngine: React.FC<IsometricEngineProps> = ({
         // Smooth anti-nausea camera follow: velocity-driven look-ahead (zero whip-snap on rotation flips!)
         const camSens = clamp(sim.cameraSensitivity ?? 1.0, 0.5, 2.0);
         const maxCamZoom =
+          sim.pixelResolutionMode === 'PIXEL_32BIT' ||
           sim.pixelResolutionMode === 'PIXEL_32BIT_WATERCOLOR' ||
           sim.pixelResolutionMode === 'PIXEL_2D_HD' ||
           sim.pixelResolutionMode === 'NATIVE_HD'

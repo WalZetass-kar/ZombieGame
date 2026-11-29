@@ -62,6 +62,12 @@ import {
 } from '../game/rules';
 import { SimulationSharedState } from '../game/IsometricEngine';
 import { soundEngine } from '../game/sound';
+import {
+  getSpriteAtlasMode,
+  GRAPHICS_ART_STYLES,
+  setSpriteAtlasMode,
+  SpriteAtlasMode,
+} from '../game/spriteAtlasLoader';
 import { HudElementKey, HudSettings, QuickSlotBinding, TacticalPingKind } from '../game/types';
 import { DEFAULT_HUD_SETTINGS, DEFAULT_QUICK_SLOTS } from '../game/worldEnvironment';
 import { CloudSyncState } from '../lib/firebaseSync';
@@ -298,6 +304,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     if (isEditingHud) setMenuOpen(false);
   }, [isEditingHud]);
 
+  useEffect(() => {
+    if (menuOpen) setArtStyle(getSpriteAtlasMode());
+  }, [menuOpen]);
+
   const attrs = sim.attributes;
   const equippedWeapon =
     sim.inventory.find((i) => i.isEquipped && INDONESIAN_ITEMS[i.itemCode]?.weaponStats) ||
@@ -322,9 +332,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       )
     : 100;
 
+  const [artStyle, setArtStyle] = useState<SpriteAtlasMode>(() => getSpriteAtlasMode());
   const weatherMeta = getWeatherIndicatorMeta(sim.weather);
   const dayPhaseMeta = getDayNightPhaseMeta(sim.timeOfDay);
-  const pixelMeta = getPixelResolutionMeta(sim.pixelResolutionMode || 'PIXEL_32BIT_WATERCOLOR');
+  const pixelMeta = getPixelResolutionMeta(sim.pixelResolutionMode || 'PIXEL_32BIT');
 
   const mainBase = (sim.buildings || []).find((b) => b.isMainBase) || (sim.buildings || [])[0];
   const selectedBuilding =
@@ -1467,6 +1478,38 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
+            </div>
+          </div>
+
+          {/* Live Graphics Art Style Switcher (32-Bit Default, Chibi, Anime, Watercolor, Style 3D, Pixel) */}
+          <div className="p-2 bg-[#111613] border border-[#242e27] rounded space-y-1.5">
+            <div className="text-[10px] font-bold uppercase text-[#fde047]">
+              Gaya Grafik (32-Bit / Chibi / Anime / 3D)
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {GRAPHICS_ART_STYLES.map((st) => {
+                const active =
+                  artStyle === st.id || (st.id === 'style_32bit' && artStyle === 'atlas_hd');
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    data-testid={`hud-artstyle-${st.id}`}
+                    onClick={() => {
+                      soundEngine.playButtonClick();
+                      setSpriteAtlasMode(st.id);
+                      setArtStyle(st.id);
+                    }}
+                    className={`h-7 px-1 rounded border text-[10px] font-bold truncate cursor-pointer ${
+                      active
+                        ? 'bg-[#14532d] border-[#22c55e] text-white'
+                        : 'bg-[#161d18] border-[#2b362e] text-[#cbd5e1] hover:text-white'
+                    }`}
+                  >
+                    {st.shortLabel}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

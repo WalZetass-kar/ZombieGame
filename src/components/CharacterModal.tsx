@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   User,
   RotateCcw,
@@ -19,6 +19,12 @@ import {
 import { INDONESIAN_ITEMS } from '../game/itemsData';
 import { calculateEquipmentBonuses, calculateInventoryWeight } from '../game/rules';
 import { soundEngine } from '../game/sound';
+import {
+  getSpriteAtlasMode,
+  GRAPHICS_ART_STYLES,
+  setSpriteAtlasMode,
+  SpriteAtlasMode,
+} from '../game/spriteAtlasLoader';
 import {
   CharacterAccessoryStyle,
   CharacterAppearance,
@@ -174,6 +180,13 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   const [tab, setTab] = useState<'look' | 'outfit' | 'stats' | 'gear'>('look');
   const [dirIndex, setDirIndex] = useState(1); // SE 3/4 isometric default
   const [pose, setPose] = useState<CharacterPreviewPose>('idle');
+  const [artStyle, setArtStyle] = useState<SpriteAtlasMode>(() => getSpriteAtlasMode());
+
+  useEffect(() => {
+    if (isOpen) {
+      setArtStyle(getSpriteAtlasMode());
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -269,6 +282,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               hasBackpack={hasBackpack}
               compassDir={currentDir}
               pose={pose}
+              artStyleOverride={artStyle}
               variant="diorama"
               width={480}
               height={320}
@@ -368,6 +382,37 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   {p.label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="text-[10px] font-mono uppercase text-[#fde047]">
+              Gaya Grafik (32-Bit / Chibi / Anime / Watercolor / 3D)
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {GRAPHICS_ART_STYLES.map((st) => {
+                const active =
+                  artStyle === st.id || (st.id === 'style_32bit' && artStyle === 'atlas_hd');
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    data-testid={`char-artstyle-${st.id}`}
+                    onClick={() => {
+                      soundEngine.playButtonClick();
+                      setSpriteAtlasMode(st.id);
+                      setArtStyle(st.id);
+                    }}
+                    className={`px-2 py-1 text-[10px] font-mono uppercase rounded border cursor-pointer truncate ${
+                      active
+                        ? 'bg-[#14532d] text-white border-[#22c55e] font-bold'
+                        : 'bg-[#141916] text-[#a8a29e] border-[#28312b] hover:text-white'
+                    }`}
+                  >
+                    {st.shortLabel}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

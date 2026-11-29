@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -20,7 +20,12 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { getPixelResolutionMeta } from '../game/rules';
-import { getSpriteAtlasMode, setSpriteAtlasMode, SpriteAtlasMode } from '../game/spriteAtlasLoader';
+import {
+  getSpriteAtlasMode,
+  GRAPHICS_ART_STYLES,
+  setSpriteAtlasMode,
+  SpriteAtlasMode,
+} from '../game/spriteAtlasLoader';
 import { soundEngine } from '../game/sound';
 import { TUTORIAL_MODULES } from '../game/tutorialSystem';
 import {
@@ -134,6 +139,12 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
   );
   const [resetNotice, setResetNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setSpriteStyleModeState(getSpriteAtlasMode());
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleToggleFullscreen = async () => {
@@ -181,8 +192,8 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
       targetPriority: 'facing',
     });
     setGraphicsPreset('HIGH');
-    setPixelResolutionMode('PIXEL_32BIT_WATERCOLOR');
-    handleSelectSpriteMode('chibi_watercolor_3d');
+    setPixelResolutionMode('PIXEL_32BIT');
+    handleSelectSpriteMode('style_32bit');
     setResetNotice(
       gameLang === 'EN'
         ? 'All Graphics, Audio, Camera & Control settings have been restored to default.'
@@ -425,11 +436,11 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                 </div>
 
                 <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
-                  <div className="font-bold text-[#86efac]">RESOLUSI & GRAFIS (DEFAULT 32-BIT CHIBI WATERCOLOR 3D)</div>
+                  <div className="font-bold text-[#86efac]">RESOLUSI & BUFFER GRAFIS (DEFAULT 32-BIT)</div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {(
                       [
-                        'PIXEL_32BIT_WATERCOLOR',
+                        'PIXEL_32BIT',
                         'PIXEL_2D_RETRO',
                         'PIXEL_2D_STD',
                         'PIXEL_2D_HD',
@@ -452,51 +463,62 @@ export const FullScreenSettingsPage: React.FC<FullScreenSettingsPageProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
-                    <div className="font-bold text-white">KUALITAS EFEK & KABUT</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {(['LOW', 'MEDIUM', 'HIGH', 'AUTO'] as GraphicsPreset[]).map((preset) => (
-                        <GameButton
-                          key={preset}
-                          size="sm"
-                          variant={graphicsPreset === preset ? 'primary' : 'secondary'}
-                          onClick={() => setGraphicsPreset(preset)}
-                        >
-                          {preset}
-                        </GameButton>
-                      ))}
+                <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
+                  <div>
+                    <div className="font-bold text-[#fde047]">
+                      GAYA GRAFIS / ART STYLE (32-BIT DEFAULT · CHIBI · ANIME · WATERCOLOR · STYLE 3D)
+                    </div>
+                    <div className="text-[10px] text-[#8a948c] mt-0.5">
+                      Pilih gaya visual karakter, zombie, pepohonan, dan lingkungan secara terpisah kapan saja.
                     </div>
                   </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {GRAPHICS_ART_STYLES.map((style) => {
+                      const active =
+                        spriteStyleMode === style.id ||
+                        (style.id === 'style_32bit' && spriteStyleMode === 'atlas_hd');
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          data-testid={`settings-artstyle-${style.id}`}
+                          onClick={() => handleSelectSpriteMode(style.id)}
+                          className={`p-2.5 rounded border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#13291b] border-[#22c55e] text-white shadow-[0_0_0_1px_rgba(34,197,94,0.35)]'
+                              : 'bg-[#151c17] border-[#2a362e] text-[#cbd5e1] hover:border-[#4ade80]/60 hover:text-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-xs">{style.label}</span>
+                            {active && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#16a34a] text-white font-bold uppercase">
+                                Aktif
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-[#94a3b8] mt-1 leading-snug">
+                            {style.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                  <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
-                    <div className="font-bold text-[#fde047]">GAYA SPRITE ZOMBIE & KARAKTER</div>
-                    <div className="grid grid-cols-1 gap-1.5">
+                <div className="p-4 bg-[#111714] border border-[#26322a] rounded-md space-y-2.5">
+                  <div className="font-bold text-white">KUALITAS EFEK & KABUT</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(['LOW', 'MEDIUM', 'HIGH', 'AUTO'] as GraphicsPreset[]).map((preset) => (
                       <GameButton
+                        key={preset}
                         size="sm"
-                        data-testid="title-sprite-mode-chibi32"
-                        variant={spriteStyleMode === 'chibi_watercolor_3d' ? 'success' : 'secondary'}
-                        onClick={() => handleSelectSpriteMode('chibi_watercolor_3d')}
+                        variant={graphicsPreset === preset ? 'primary' : 'secondary'}
+                        onClick={() => setGraphicsPreset(preset)}
                       >
-                        Chibi Anime Watercolor 3D (32-Bit Default)
+                        {preset}
                       </GameButton>
-                      <GameButton
-                        size="sm"
-                        data-testid="title-sprite-mode-atlas"
-                        variant={spriteStyleMode === 'atlas_hd' ? 'success' : 'secondary'}
-                        onClick={() => handleSelectSpriteMode('atlas_hd')}
-                      >
-                        Sprite-Gen HD Atlas (Custom Warna & Senjata)
-                      </GameButton>
-                      <GameButton
-                        size="sm"
-                        data-testid="title-sprite-mode-custom"
-                        variant={spriteStyleMode === 'custom_pixel' ? 'success' : 'secondary'}
-                        onClick={() => handleSelectSpriteMode('custom_pixel')}
-                      >
-                        Full Classic Pixel Art
-                      </GameButton>
-                    </div>
+                    ))}
                   </div>
                 </div>
               </>
